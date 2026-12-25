@@ -1,0 +1,14 @@
+{
+  "name": "huskyline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chats, code copies and todos in one Tern page",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\" && node --test \"test/alone/*.test.mjs\"",
+    "start": "node src/cli.mjs up"
+  }
+}

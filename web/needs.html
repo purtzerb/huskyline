@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="needs-key" content="__PAGE_KEY__">
+<title>Needs you</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f4f6, #111113);
+    --panel: light-dark(#ffffff, #1e1e21);
+    --line: light-dark(#dcdce1, #38383f);
+    --fg: light-dark(#1b1b1f, #ececf0);
+    --muted: light-dark(#5c5c66, #a4a4af);
+    --accent: light-dark(#0b63ce, #6fb1ff);
+    --warn: light-dark(#8f5200, #f0b35a);
+    --bad: light-dark(#b3212a, #ff8087);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; }
+  header, main { max-width: 560px; margin: 0 auto; padding: 0 12px; }
+  header { padding-top: max(14px, env(safe-area-inset-top)); }
+  h1 { font-size: 22px; margin: 0; }
+  main { padding-bottom: 40px; }
+  article { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; overflow-wrap: anywhere; }
+  h2 { font-size: 18px; line-height: 1.35; margin: 4px 0 8px; }
+  p { margin: 0 0 8px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .urgent { color: var(--bad); font-weight: 600; }
+  .warn { color: var(--warn); }
+  dl { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0 0 6px; white-space: pre-wrap; }
+  dd:last-child { margin: 0; }
+  button, textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  button { min-height: 48px; padding: 8px 14px; cursor: pointer; touch-action: manipulation; }
+  button:disabled { opacity: .55; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .choices { display: grid; gap: 8px; margin: 10px 0; }
+  .recommended { border: 2px solid var(--accent); }
+  .armed { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  textarea { display: block; width: 100%; padding: 10px; background: var(--bg); resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .row > button { flex: 1 1 40%; }
+  .status { margin: 8px 0 0; font-size: 14px; }
+  .status:empty { display: none; }
+  details > summary { min-height: 48px; display: flex; align-items: center; margin-top: 12px; color: var(--muted); cursor: pointer; }
+  blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; }
+  #toast { position: fixed; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); max-width: 536px; margin: 0 auto; padding: 12px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); }
+  #toast:empty { display: none; }
+  a { color: var(--accent); }
+  h3 { font-size: 15px; margin: 22px 0 0; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips > button { border-radius: 999px; font-size: 14px; }
+  .tick { display: none; width: 100%; margin-bottom: 8px; }
+  .selecting .tick { display: block; }
+  .tick[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  /* While ticking, the card's own buttons and field are out of the way, so a thumb cannot send one by mistake. */
+  .selecting #open article > :is(.choices, textarea, .chips, .row) { display: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; max-height: 70vh; overflow: auto; padding: 10px 12px max(10px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 2px solid var(--accent); }
+  #bar > * { max-width: 536px; margin-inline: auto; }
+  #bar .row > button { flex: 1 1 28%; min-height: 52px; }
+  #undo { position: fixed; z-index: 1; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); max-width: 536px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--fg); color: var(--bg); }
+  #undo > span { flex: 1; }
+  #undo > button { color: var(--fg); min-width: 96px; }
+</style>
+<header>
+  <h1 id="count" aria-live="polite">Reading…</h1>
+  <p class="meta" id="note"></p>
+  <button type="button" id="select">Select</button>
+  <div class="chips" id="groups"></div>
+</header>
+<main>
+  <section id="ready"></section>
+  <section id="open"></section>
+  <section id="orphans"></section>
+  <section id="lead"></section>
+  <details id="snoozed-box" hidden><summary id="snoozed-title"></summary><div id="snoozed"></div></details>
+  <details id="rejected-box" hidden><summary id="rejected-title"></summary><div id="rejected"></div></details>
+  <details id="history-box" hidden><summary>Answered and closed</summary><div id="history"></div></details>
+</main>
+<div id="bar" hidden>
+  <p class="meta" id="bar-title"></p>
+  <textarea id="bar-words" rows="1" maxlength="4000" placeholder="Comment for all (optional)" aria-label="Comment for all"></textarea>
+  <div class="chips" id="bar-chips"></div>
+  <div class="row"><button type="button" id="bar-accept">Accept</button><button type="button" id="bar-reject">Reject</button><button type="button" id="bar-snooze">Snooze</button></div>
+  <div class="row" id="bar-times" hidden></div>
+</div>
+<div id="undo" hidden role="status"><span id="undo-text"></span><button type="button" id="undo-button">Undo</button></div>
+<div id="toast" role="status"></div>
+<script type="module">
+import {forChat, place, steady} from '/keep.js';
+const $ = id => document.getElementById(id);
+const KEY = document.querySelector('meta[name=needs-key]').content;
+const SLOW = 20_000;
+
+// Questions and answers are other people's words, so they are only ever set as text, never as HTML.
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(k => k != null && k !== false && k !== ''));
+  return node;
+};
+const button = (text, onclick, className = '') => el('button', {type: 'button', textContent: text, onclick, className});
+
+/**
+ * What was typed or tapped and the server has not confirmed. It outlives reloads and a closed tab. Each item has its own
+ * storage key, so two open tabs never save over each other.
+ */
+const STORE = 'needsDraft:';
+const drafts = Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(STORE)).map(k => [k.slice(STORE.length), JSON.parse(localStorage.getItem(k))]));
+const save = id => (drafts[id] ? localStorage.setItem(STORE + id, JSON.stringify(drafts[id])) : localStorage.removeItem(STORE + id));
+const draftOf = item => (drafts[item.id] ??= {words: '', question: item.question});
+const forget = id => {
+  delete drafts[id];
+  save(id);
+};
+addEventListener('storage', ({key, newValue}) => {
+  if (!key?.startsWith(STORE)) return;
+  const id = key.slice(STORE.length);
+  if (newValue) drafts[id] = JSON.parse(newValue);
+  else delete drafts[id];
+  const made = cards.get(id);
+  if (made && document.activeElement !== made.text) made.text.value = drafts[id]?.words ?? '';
+  paint(id);
+});
+
+const post = async (url, body) => {
+  const res = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json', 'x-needs-key': KEY}, body: JSON.stringify(body), signal: AbortSignal.timeout(SLOW)});
+  const value = await res.json();
+  if (!res.ok) throw Object.assign(new Error(value.error), {refused: true});
+  return value;
+};
+
+let toastTimer;
+const toast = text => {
+  $('toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($('toast').textContent = ''), 5000);
+};
+
+const when = at => new Date(at).toLocaleString('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+const dayName = day => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
+
+const COVERS = {commit: 'Commit', changes: 'What changes', risk: 'Risk', tested: 'How it was tested'};
+const coversList = (project, covers) =>
+  el('dl', {}, el('dt', {textContent: 'Your yes covers exactly this'}), el('dd', {textContent: project}),
+    ...Object.entries(COVERS).filter(([k]) => covers[k]).flatMap(([k, label]) => [el('dt', {textContent: label}), el('dd', {textContent: covers[k]})]));
+
+const sending = new Set();
+
+/** Sends what the draft holds. The same words keep the same id, so a retry is never a second answer. */
+const send = async id => {
+  const draft = drafts[id];
+  if (!draft?.pending || sending.has(id)) return;
+  sending.add(id);
+  paint(id, 'Sending…');
+  try {
+    const {manual, ...answer} = draft.pending;
+    await post('/needs/answer', {id, ...answer, undoable: true});
+    const {words, question} = draft;
+    forget(id);
+    // Nothing is left to type, and a focused field would keep the answered card on the list.
+    cards.get(id)?.text.blur();
+    const said = answer.reject ? 'Rejected' : manual && answer.choice === 'Yes' && !answer.words ? 'Ready: confirm in the lead chat' : answer.choice === 'Accept' ? 'Accepted' : 'Sent';
+    offerUndo(answer.submission, said, words ? {[id]: {words, question}} : {});
+    await load();
+  } catch (error) {
+    if (error.refused) {
+      // The server said no, so nothing is waiting to be sent. The words stay.
+      delete draft.pending;
+      draft.problem = error.message;
+      save(id);
+      await load();
+    } else paint(id, waiting(draft));
+  } finally {
+    sending.delete(id);
+    paint(id);
+  }
+};
+
+const waiting = draft =>
+  draft.pending.manual
+    ? `Not sent: the connection is slow or down. Nothing sends an approval by itself, so ${draft.pending.reject ? 'tap Reject' : draft.pending.choice ? 'tap Accept' : 'press Send reply'} again.`
+    : 'Not sent yet. Your answer is kept here and will be tried again.';
+
+const submit = (item, choice, reject) => {
+  const draft = draftOf(item);
+  const words = draft.words.trim();
+  if (!choice && !words && !reject) return toast('Write a reply first');
+  delete draft.problem;
+  const last = draft.pending;
+  const sameAsLast = last && last.choice === choice && last.reject === reject && last.words === words && last.version === item.version;
+  draft.pending = {version: item.version, choice, reject, words, submission: sameAsLast ? last.submission : crypto.randomUUID(), ...(item.kind === 'approval' && {manual: true})};
+  save(item.id);
+  send(item.id);
+};
+
+let undoTimer;
+/** Ten seconds in which what one tap did can be taken back; `kept` is what was typed for it. */
+const offerUndo = (submission, said, kept) => {
+  clearTimeout(undoTimer);
+  $('undo-text').textContent = said;
+  $('undo').hidden = false;
+  undoTimer = setTimeout(() => ($('undo').hidden = true), 10_000);
+  $('undo-button').onclick = async () => {
+    $('undo').hidden = true;
+    try {
+      await post('/needs/undo', {submission});
+      Object.assign(drafts, kept);
+      Object.keys(kept).forEach(save);
+      toast('Undone');
+    } catch (error) {
+      toast(error.refused ? error.message : 'Not undone: no connection.');
+    }
+    await load().catch(() => {});
+  };
+};
+
+const bringBack = async id => {
+  try {
+    await post('/needs/undo', {id});
+    toast('Back on the list');
+  } catch (error) {
+    toast(error.refused ? error.message : 'Not brought back: no connection.');
+  }
+  await load().catch(() => {});
+};
+
+/** Comments that need no keyboard. A tap only writes them into the field; it sends nothing. */
+const READY = ['old, not needed', 'later', 'ask me tomorrow'];
+const readyWords = field => el('div', {className: 'chips'}, ...READY.map(words => button(words, () => {
+  field.value = field.value.trim() ? `${field.value.trim()}, ${words}` : words;
+  field.oninput();
+})));
+
+const snoozeTimes = () => {
+  const at = (days, hour) => {
+    const day = new Date();
+    day.setDate(day.getDate() + days);
+    day.setHours(hour, 0, 0, 0);
+    return day;
+  };
+  const monday = (8 - new Date().getDay()) % 7 || 7;
+  return [
+    ['1 hour', new Date(Date.now() + 3_600_000)],
+    ...(new Date().getHours() < 17 ? [['This evening', at(0, 18)]] : []),
+    ['Tomorrow', at(1, 8)],
+    ['Next week', at(monday, 8)],
+  ];
+};
+
+const snooze = async (item, until) => {
+  cards.get(item.id)?.text.blur();
+  try {
+    await post('/needs/snooze', {id: item.id, version: item.version, ...(until && {until: until.toISOString()})});
+    toast(until ? `Back ${when(until)}` : 'Back on the list');
+  } catch (error) {
+    toast(error.refused ? error.message : 'Not snoozed: no connection. Try again.');
+  }
+  await load().catch(() => {});
+};
+
+const cards = new Map();
+
+/** Builds a card, or rebuilds one around its own reply field: replacing the field would close the phone's keyboard. */
+const card = (item, old) => {
+  const words = drafts[item.id]?.words ?? '';
+  const text = old?.text ?? el('textarea', {rows: 2, maxLength: 4000});
+  if (document.activeElement !== text) text.value = words;
+  Object.assign(text, {placeholder: item.kind === 'approval' ? 'Add a condition or a reason (optional)' : 'Type a reply', ariaLabel: `Reply to: ${item.question}`});
+  text.oninput = () => {
+    const mine = draftOf(item);
+    mine.words = text.value;
+    // What was waiting to be sent is not what they means any more.
+    if (mine.pending) {
+      delete mine.pending;
+      paint(item.id, 'You changed it, so nothing is being sent. Send it again when ready.');
+    }
+    if (!text.value) forget(item.id);
+    else save(item.id);
+  };
+  // An approval and a to-do a chat can do have Accept; an item with answers of its own keeps those. All have Reject.
+  const plain = item.kind === 'approval' || item.accepts === 'Accept';
+  const offered = plain ? [[item.accepts, 'Accept']] : item.choices.filter(c => c !== 'Not mine').map(c => [c, c === item.recommended ? `${c} · recommended` : c]);
+  const choices = offered.map(([choice, label]) => {
+    const node = button(label, null, choice === item.recommended || plain ? 'recommended' : '');
+    node.onclick = () => {
+      // An approval takes two taps, so a stray one never becomes a yes.
+      if (item.kind === 'approval' && !node.classList.contains('armed')) {
+        node.classList.add('armed');
+        node.textContent = 'Tap again: you are ready';
+        return;
+      }
+      submit(item, choice);
+    };
+    return node;
+  });
+  choices.push(button('Reject · not required', () => submit(item, undefined, true)));
+  const tick = old?.tick ?? button('', () => {
+    // The button outlives a rebuilt card, so the version is read from the list as it is now.
+    if (!picked.delete(item.id)) tickFor(openItems.find(i => i.id === item.id));
+    paintPicks();
+  }, 'tick');
+  const times = el('div', {className: 'row', hidden: true}, ...snoozeTimes().map(([label, until]) => button(label, () => snooze(item, until))));
+  const status = el('p', {className: 'status warn', role: 'status'});
+  const reply = button('Send comment', () => submit(item));
+  const kind = {question: 'Question', approval: 'Approval', todo: 'For you to do'}[item.kind];
+  const node = old?.node ?? el('article');
+  place(node, [
+    tick,
+    el('div', {className: 'meta'}, item.urgency === 'urgent' && el('span', {className: 'urgent', textContent: 'Urgent · '}),
+      [item.project, kind, item.urgency === 'low' && 'No rush', item.due && `Due ${dayName(item.due)}`].filter(Boolean).join(' · ')),
+    el('h2', {textContent: item.question}),
+    el('p', {textContent: item.background}),
+    item.covers && coversList(item.project, item.covers),
+    item.kind === 'approval' && el('p', {className: 'meta', textContent: 'Accept only marks it ready. You confirm in the lead chat.'}),
+    item.doable && el('p', {className: 'meta', textContent: 'Accept: the lead starts on it.'}),
+    item.onlyYou && el('p', {className: 'warn', textContent: `Only you: ${item.onlyYou}`}),
+    item.fromMessage && item.accepts && item.choices.includes(item.project) && el('p', {className: 'meta', textContent: `Accept puts it on the ${item.accepts} list.`}),
+    ...(item.said ?? []).filter(s => s.version === item.version).map(s => el('p', {className: 'meta', textContent: `Noted by the chat “${s.recordedBy}”, in your words: ${s.words}`})),
+    item.blocks && el('p', {className: 'warn', textContent: `Waiting on this: ${item.blocks}`}),
+    item.earlier.length > 0 && el('p', {className: 'warn', textContent: 'Asked again. An earlier answer no longer counts.'}),
+    el('p', {className: 'meta', textContent: `Asked by ${item.askedBy}, ${when(item.askedAt)}`}),
+    el('div', {className: 'choices'}, ...choices),
+    text,
+    readyWords(text),
+    el('div', {className: 'row'}, reply, button('Snooze', () => (times.hidden = !times.hidden))),
+    navigator.maxTouchPoints > 0 && el('div', {className: 'row'}, button('Cannot type? Write it in the lead chat', async () => (status.textContent = await forChat(`Comment on ${item.id}, “${item.question}”: `)))),
+    times,
+    status,
+  ].filter(Boolean));
+  node.dataset.id = item.id;
+  return {node, text, status, tick, controls: [...choices, reply], signature: `${item.version}:${item.updatedAt}`};
+};
+
+/** What is ticked, by id with the version they saw, and the open items it is ticked from. */
+const picked = new Map();
+/** A tick is for what they read: it goes when the item closes or changes. */
+const tickFor = item => picked.set(item.id, item.version);
+let selecting = false;
+let openItems = [];
+let batch = null;
+
+const paintPicks = () => {
+  for (const [id, version] of picked) if (!openItems.some(i => i.id === id && i.version === version)) picked.delete(id);
+  document.body.classList.toggle('selecting', selecting);
+  $('select').textContent = selecting ? 'Done selecting' : 'Select';
+  $('select').hidden = !selecting && !openItems.length;
+  for (const [id, made] of cards) {
+    made.tick.textContent = picked.has(id) ? '✓ Selected' : 'Select';
+    made.tick.ariaPressed = String(picked.has(id));
+  }
+  const projects = [...new Set(openItems.map(i => i.project))];
+  const group = (label, items) => button(`${label} (${items.length})`, () => {
+    const all = items.every(i => picked.has(i.id));
+    for (const item of items) all ? picked.delete(item.id) : tickFor(item);
+    paintPicks();
+  });
+  $('groups').replaceChildren(...(selecting ? [group('All', openItems), ...projects.map(p => group(p, openItems.filter(i => i.project === p)))] : []));
+  $('bar').hidden = !selecting || !picked.size;
+  const chosen = openItems.filter(i => picked.has(i.id));
+  const acceptable = chosen.filter(i => i.accepts);
+  const own = chosen.length - acceptable.length;
+  const approvals = acceptable.filter(i => i.kind === 'approval').length;
+  $('bar-title').textContent = [
+    `${picked.size} selected`,
+    own && `${own} ${own === 1 ? 'needs its' : 'need their'} own answer and cannot be accepted here`,
+    approvals && ($('bar-words').value.trim()
+      ? 'With a comment, an approval goes to the lead as your condition and is not listed as ready'
+      : 'Accept only marks approvals ready: you confirm in the lead chat'),
+  ].filter(Boolean).join(' · ');
+  $('bar-accept').textContent = `Accept ${acceptable.length}`;
+  $('bar-accept').disabled = !acceptable.length;
+  $('bar-accept').classList.remove('armed');
+  $('bar-reject').textContent = `Reject ${picked.size}`;
+  $('bar-times').hidden = true;
+  // Room to scroll the last card out from under the bar.
+  document.body.style.paddingBottom = $('bar').hidden ? '' : `${$('bar').offsetHeight}px`;
+};
+
+/** Sends one tap for all that is ticked. What did not go keeps its id, so a second try is never a second answer. */
+const sendBatch = async (action, items, until) => {
+  const words = $('bar-words').value.trim();
+  const sent = {action, items: items.map(({id, version}) => ({id, version})), words, ...(until && {until: until.toISOString()})};
+  const same = batch && JSON.stringify(sent) === JSON.stringify({...batch, submission: undefined});
+  batch = {...sent, submission: same ? batch.submission : crypto.randomUUID()};
+  const buttons = ['bar-accept', 'bar-reject', 'bar-snooze'].map($);
+  for (const node of buttons) node.disabled = true;
+  try {
+    const {done, failed} = await post('/needs/batch', batch);
+    for (const id of done) if (drafts[id]) {
+      delete drafts[id].pending;
+      if (drafts[id].words) save(id);
+      else forget(id);
+    }
+    const verb = action === 'accept' ? 'Accepted' : action === 'reject' ? 'Rejected' : 'Snoozed';
+    const missed = failed.length ? `${failed.length} not done: ${failed[0].error}` : '';
+    if (done.length) offerUndo(batch.submission, [`${verb} ${done.length}`, missed].filter(Boolean).join(' · '), {});
+    else toast(missed);
+    batch = null;
+    picked.clear();
+    selecting = false;
+    $('bar-words').value = '';
+    delete localStorage.needsBatch;
+  } catch (error) {
+    toast(error.refused ? error.message : 'Not sent: no connection. Nothing changed, try again.');
+  }
+  for (const node of buttons) node.disabled = false;
+  await load().catch(() => {});
+  paintPicks();
+};
+
+$('select').onclick = () => {
+  selecting = !selecting;
+  picked.clear();
+  paintPicks();
+};
+$('bar-words').value = localStorage.needsBatch ?? '';
+$('bar-words').oninput = () => {
+  localStorage.needsBatch = $('bar-words').value;
+  paintPicks();
+};
+$('bar-chips').replaceChildren(readyWords($('bar-words')));
+$('bar-accept').onclick = () => {
+  const items = openItems.filter(i => picked.has(i.id) && i.accepts);
+  const approvals = items.filter(i => i.kind === 'approval').length;
+  if (approvals && !$('bar-accept').classList.contains('armed')) {
+    $('bar-accept').classList.add('armed');
+    $('bar-accept').textContent = `Tap again: ${approvals} ready`;
+    return;
+  }
+  sendBatch('accept', items);
+};
+$('bar-reject').onclick = () => sendBatch('reject', openItems.filter(i => picked.has(i.id)));
+$('bar-snooze').onclick = () => {
+  $('bar-times').hidden = !$('bar-times').hidden;
+  $('bar-times').replaceChildren(...snoozeTimes().map(([label, until]) => button(label, () => sendBatch('snooze', openItems.filter(i => picked.has(i.id)), until))));
+};
+// The bar stays above the keyboard where the keyboard lies over the page instead of shrinking it.
+const lift = () => {
+  const view = globalThis.visualViewport;
+  if (view) $('bar').style.bottom = `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`;
+};
+globalThis.visualViewport?.addEventListener('resize', lift);
+globalThis.visualViewport?.addEventListener('scroll', lift);
+
+/** Shows where a send stands without redrawing the card. */
+const paint = (id, message) => {
+  const made = cards.get(id);
+  if (!made) return;
+  const draft = drafts[id];
+  const busy = sending.has(id);
+  made.text.readOnly = busy;
+  for (const control of made.controls) control.disabled = busy;
+  if (message) made.status.textContent = message;
+  else if (draft?.problem) made.status.textContent = draft.problem;
+  else if (draft?.pending && !busy) made.status.textContent = waiting(draft);
+  else if (!busy) made.status.textContent = '';
+};
+
+const past = item => {
+  const answers = [...item.earlier.map(a => ({...a, void: true})), ...(item.answer ? [item.answer] : [])];
+  return el('article', {},
+    el('div', {className: 'meta', textContent: `${item.project} · asked by ${item.askedBy}`}),
+    el('h2', {textContent: item.question}),
+    ...answers.flatMap(a => [
+      el('p', {className: 'meta', textContent: `${a.via === 'page' ? 'You answered' : `Recorded by the chat “${a.recordedBy}”, in your words`}, ${when(a.at)}${a.void ? ' · no longer counts, it was asked again' : ''}`}),
+      a.question !== item.question && el('p', {className: 'meta', textContent: `To: ${a.question}`}),
+      el('blockquote', {textContent: [a.choice, a.words].filter(Boolean).join('\n')}),
+    ]),
+    item.yesOnPage && el('p', {className: 'warn', textContent: 'Ready: confirm in the lead chat'}),
+    item.closed && el('p', {className: 'meta', textContent: `Closed by ${item.closed.by}, ${when(item.closed.at)}: ${item.closed.reason}`}));
+};
+
+const render = data => {
+  $('count').textContent = data.count ? `${data.count} ${data.count === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you';
+  $('note').textContent = data.undelivered ? `${data.undelivered} ${data.undelivered === 1 ? 'answer is' : 'answers are'} saved and will reach the lead chat when it is open.` : '';
+
+  if (data.problem) $('note').textContent = `${data.problem} ${$('note').textContent}`;
+  // An answer that arrived, though the reply to it was lost, needs no second tap.
+  const arrived = new Set([...data.ready, ...data.history, ...(data.lead ?? [])].flatMap(i => [i.answer, ...i.earlier]).map(a => a?.submission));
+  for (const item of data.rejected ?? []) arrived.add(item.closed.submission);
+  for (const [id, d] of Object.entries(drafts)) if (d.pending && arrived.has(d.pending.submission)) forget(id);
+
+  $('ready').replaceChildren(...data.ready.map(item =>
+    el('article', {},
+      el('div', {className: 'warn', textContent: 'Ready: confirm in the lead chat'}),
+      el('h2', {textContent: item.question}),
+      el('div', {className: 'meta', textContent: `${item.project} · ${item.id} · version ${item.version}${item.covers.commit ? ` · commit ${item.covers.commit}` : ''}`}),
+      el('div', {className: 'row'}, button('Reject · not required', () => submit(item, undefined, true))))));
+
+  // Cards that did not change stay as they are, so a refresh never takes the keyboard or half a sentence away.
+  const open = $('open');
+  const wanted = data.open.map(item => {
+    let made = cards.get(item.id);
+    if (made?.signature !== `${item.version}:${item.updatedAt}`) {
+      cards.set(item.id, (made = card(item, made)));
+      paint(item.id);
+    }
+    return made.node;
+  });
+  for (const [id, made] of cards) {
+    if (data.open.some(i => i.id === id)) continue;
+    // Closed or answered elsewhere while they type: it stays until they leaves the field.
+    if (made.text === document.activeElement) {
+      wanted.splice([...open.children].indexOf(made.node), 0, made.node);
+      for (const control of made.controls) control.disabled = true;
+      made.status.textContent = 'This is no longer open. What you typed is kept.';
+      made.signature = null;
+    } else cards.delete(id);
+  }
+  place(open, wanted);
+
+  const later = new Set(data.snoozed.map(i => i.id));
+  $('orphans').replaceChildren(...Object.entries(drafts).filter(([id, d]) => !cards.has(id) && !later.has(id) && (d.words.trim() || d.pending)).map(([id, d]) =>
+    el('article', {},
+      el('div', {className: 'meta warn', textContent: d.problem ?? (d.pending && !d.pending.manual ? 'Still being sent' : 'No longer open. What you typed is kept here.')}),
+      el('h2', {textContent: d.question}),
+      el('blockquote', {textContent: [d.pending?.choice, d.words].filter(Boolean).join('\n')}),
+      (!d.pending || d.pending.manual) && el('div', {className: 'row'}, button('Discard', () => { forget(id); draw(data); })))));
+
+  $('snoozed-box').hidden = !data.snoozed.length;
+  $('snoozed-title').textContent = `Snoozed · ${data.snoozed.length}`;
+  $('snoozed').replaceChildren(...data.snoozed.map(item =>
+    el('article', {},
+      el('div', {className: 'meta', textContent: `${item.project} · back ${when(item.snoozedUntil)}`}),
+      el('h2', {textContent: item.question}),
+      el('div', {className: 'row'}, button('Bring back now', () => snooze(item)), button('Reject · not required', () => submit(item, undefined, true))))));
+  const working = data.lead ?? [];
+  $('lead').replaceChildren(...(working.length ? [el('h3', {textContent: 'With the lead'})] : []), ...working.map(item =>
+    el('article', {},
+      el('div', {className: item.done ? 'meta' : 'warn', textContent: item.done ? `${item.project} · Done: ${item.done.note}` : `${item.project} · Lead is on it`}),
+      el('h2', {textContent: item.question}))));
+  const rejected = data.rejected ?? [];
+  $('rejected-box').hidden = !rejected.length;
+  $('rejected-title').textContent = `Rejected · ${rejected.length}`;
+  $('rejected').replaceChildren(...rejected.map(item =>
+    el('article', {},
+      el('div', {className: 'meta', textContent: [item.project, when(item.closed.at), item.closed.words].filter(Boolean).join(' · ')}),
+      el('h2', {textContent: item.question}),
+      el('div', {className: 'row'}, button('Bring back', () => bringBack(item.id))))));
+  $('history-box').hidden = !data.history.length;
+  $('history').replaceChildren(...data.history.map(past));
+  openItems = data.open;
+  paintPicks();
+};
+const draw = data => steady(() => render(data));
+
+let loading = null;
+const load = () => (loading ??= post('/api/needs', {}).then(draw).finally(() => (loading = null)));
+
+const look = async () => {
+  try {
+    await load();
+    // Sending locks the field, which would close the keyboard of somebody reading it over.
+    for (const [id, draft] of Object.entries(drafts)) if (!draft.pending?.manual && cards.get(id)?.text !== document.activeElement) send(id);
+  } catch {
+    $('note').textContent = 'No connection to the Mac. What you type is kept, and this tries again by itself.';
+    if (!cards.size) $('count').textContent = 'Not connected';
+  }
+};
+setInterval(() => document.hidden || look(), 10_000);
+addEventListener('online', look);
+document.addEventListener('visibilitychange', () => document.hidden || look());
+look();
+</script>
+</html>

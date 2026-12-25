@@ -1,0 +1,56 @@
+schema = 1
+id = "huskyline"
+name = "Huskyline"
+version = "0.2.0"
+description = "Your chats, agents, todos and what is waiting on you."
+icon = "list"
+host = "host.luau"
+window = "window.luau"
+
+# One block for each view, so that "Ask every time" lists them when a tab or split is opened.
+# Tern also offers each in the palette as "New <title> block"; `palette = false` would hide it from the chooser too.
+
+[[blocks]]
+id = "lead"
+title = "Lead chat"
+icon = "sparkle"
+
+[[blocks]]
+id = "needs"
+title = "Needs you"
+icon = "bell"
+
+[[blocks]]
+id = "jobs"
+title = "Work"
+icon = "check"
+
+[[blocks]]
+id = "agents"
+title = "Agents"
+icon = "list"
+
+[[blocks]]
+id = "machine"
+title = "Machine"
+icon = "cpu"
+
+[[blocks]]
+id = "routines"
+title = "Routines"
+icon = "clock"
+
+[[blocks]]
+id = "status"
+title = "Start page"
+icon = "globe"
+
+[[blocks]]
+id = "todos"
+title = "Todos"
+icon = "check"
+
+[[blocks]]
+id = "new-project"
+title = "Project setup"
+icon = "folder"

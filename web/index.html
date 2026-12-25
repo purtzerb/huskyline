@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huskyline</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fafafa, #151517);
+    --panel: light-dark(#ffffff, #1e1e21);
+    --line: light-dark(#e2e2e6, #313136);
+    --fg: light-dark(#1b1b1f, #ececf0);
+    --muted: light-dark(#66666f, #9a9aa5);
+    --accent: light-dark(#0b63ce, #6fb1ff);
+    --good: light-dark(#17803d, #5fd38a);
+    --warn: light-dark(#a15c00, #f0b35a);
+    --bad: light-dark(#c0262d, #ff8087);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  main { max-width: 1000px; margin: 0 auto; padding: 14px; }
+  button, input, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; }
+  button { cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  button.danger { color: var(--bad); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  a { color: var(--accent); }
+  #search { flex: 1; min-width: 140px; }
+  h2 { font-size: 15px; margin: 22px 0 2px; overflow-wrap: anywhere; }
+  h2 small, .hint { color: var(--muted); font-weight: normal; font-size: 13px; }
+  .hint { margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; }
+  li + li { border-top: 1px solid var(--line); }
+  li > div { flex: 1; min-width: 0; }
+  .message { flex-wrap: wrap; }
+  .message > div { flex-basis: 260px; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .meta, .last { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .last { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  label.todo { display: flex; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+  label.todo input { margin-top: 3px; }
+  .done .title { text-decoration: line-through; font-weight: normal; color: var(--muted); }
+  form { display: flex; gap: 8px; margin: 10px 0; }
+  form input { flex: 1; }
+  details > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 14px 0 6px; }
+  #batch { position: sticky; bottom: 0; max-height: 50vh; overflow: auto; padding: 10px 14px; background: var(--panel); border-top: 2px solid var(--accent); }
+  #batch > * { max-width: 972px; margin-inline: auto; }
+  #batch h2 { margin-top: 0; }
+  #batch ul { margin-bottom: 10px; }
+  .repos { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 0; margin: 0 0 10px; padding: 0; }
+  .demo { display: block; margin-bottom: 10px; }
+  .repos legend { float: left; margin-right: 14px; color: var(--muted); }
+  dialog { width: min(460px, 92vw); color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog h2 { margin-top: 0; }
+  dialog form { flex-direction: column; margin: 0; }
+  dialog label input { display: block; width: 100%; margin-top: 3px; }
+  textarea { display: block; width: 100%; margin-top: 5px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; resize: vertical; }
+  #toast { position: fixed; z-index: 2; left: 50%; bottom: 18px; translate: -50% 0; max-width: 90vw; padding: 9px 14px; border-radius: 9px; background: var(--fg); color: var(--bg); }
+  #toast:empty { display: none; }
+  /* Below 16px an iPhone zooms in on the field it is typing in. */
+  input, select, textarea { font-size: 16px; }
+</style>
+<header>
+  <a href="/needs">Needs you</a>
+  <a href="/routines">Routines</a>
+  <a href="/machine">Machine</a>
+  <button data-tab="brief">Brief</button>
+  <button data-tab="chats">Chats</button>
+  <button data-tab="copies">Code copies</button>
+  <button data-tab="todos">Todos</button>
+  <select id="area" aria-label="Area"><option value="">Everything</option></select>
+  <input id="search" type="search" placeholder="Filter" aria-label="Filter">
+  <button id="refresh">Refresh</button>
+  <button id="new-project">New project</button>
+  <button id="lead">Lead chat</button>
+  <button id="agents-pane">Agents pane</button>
+</header>
+<main id="main"><p class="hint">Reading your chats and code copies…</p></main>
+<section id="batch" aria-label="Next batch" hidden></section>
+<dialog id="project" aria-labelledby="project-title">
+  <form>
+    <h2 id="project-title">New project</h2>
+    <label>Name <input name="name" required maxlength="40" autocomplete="off"></label>
+    <label>Folder <input name="folder" placeholder="Leave empty to create a new one in your code folder" autocomplete="off"></label>
+    <p class="hint">A folder you already have is connected as it is. A new one starts with git and an empty todo list.</p>
+    <p class="meta bad" id="project-problem" role="alert"></p>
+    <div><button>Add project</button> <button type="button" id="project-cancel">Cancel</button> <button type="button" id="project-chat" hidden>Write in chat</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module">
+import {forChat, place, steady} from '/keep.js';
+const DAY = 86_400_000;
+const $ = id => document.getElementById(id);
+const state = {tab: localStorage.tab ?? 'brief', area: localStorage.area ?? '', find: sessionStorage.find?.toLowerCase() ?? '', work: null, todos: null, brief: null, tasks: {}, archived: null, inbox: null, batch: JSON.parse(localStorage.batch ?? '{"area":null,"items":[]}')};
+
+// Titles and prompts come from chats and files, so they are only ever set as text, never as HTML.
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(k => k != null && k !== false));
+  return node;
+};
+
+const api = async (method, body = {}) => {
+  const res = await fetch(`/api/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const value = await res.json();
+  if (!res.ok) throw new Error(value.error);
+  return value;
+};
+
+let toastTimer;
+const toast = text => {
+  $('toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($('toast').textContent = ''), 6000);
+};
+
+const ago = at => {
+  const minutes = Math.max(0, (Date.now() - at) / 60_000);
+  if (minutes < 60) return `${Math.round(minutes)} min ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+  const days = Math.round(minutes / 1440);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+};
+
+const act = (button, work) => async () => {
+  button.disabled = true;
+  try {
+    await work();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+};
+const action = (text, work, className = '') => {
+  const button = el('button', {textContent: text, className, type: 'button'});
+  button.onclick = act(button, work);
+  return button;
+};
+
+const matches = (area, ...texts) => (!state.area || area === state.area) && texts.join(' ').toLowerCase().includes(state.find);
+const group = (title, hint, rows) =>
+  rows.length ? [el('h2', {}, `${title} `, el('small', {textContent: rows.length})), el('p', {className: 'hint', textContent: hint}), el('ul', {}, ...rows)] : [];
+
+const chatRow = chat => {
+  const copy = state.work.copies.find(c => c.chats.includes(chat.id));
+  const waiting = chat.live && chat.live !== 'busy';
+  return el('li', {},
+    el('div', {},
+      el('div', {className: 'title', textContent: chat.title}),
+      el('div', {className: 'meta'},
+        chat.live && el('span', {className: waiting ? 'warn' : 'good', textContent: chat.live === 'busy' ? 'Working · ' : `Open in ${chat.where} · `}),
+        chat.folderGone && el('span', {className: 'bad', textContent: 'Folder deleted · '}),
+        [chat.area, chat.agent, ago(chat.at), copy && `copy: ${copy.name}`].filter(Boolean).join(' · ')),
+      chat.last && el('div', {className: 'last', textContent: `You: ${chat.last}`})),
+    (!chat.live || chat.block) && !chat.folderGone && action(chat.block ? 'Go to it' : 'Resume', async () => toast((await api('chatOpen', {id: chat.id})).opened)),
+    !chat.live && chat.agent === 'Claude' && action('Archive', async () => {
+      await api('chatArchive', {id: chat.id});
+      state.archived = chat;
+      state.work.chats = state.work.chats.filter(c => c !== chat);
+      draw();
+    }));
+};
+
+const drawChats = () => {
+  const chats = state.work.chats.filter(c => matches(c.area, c.title, c.last, c.folder));
+  const now = Date.now();
+  const open = chats.filter(c => c.live);
+  const closed = chats.filter(c => !c.live);
+  const undo = state.archived && el('p', {className: 'hint'}, `Archived “${state.archived.title}”. `, action('Undo', async () => {
+    await api('chatRestore', {id: state.archived.id});
+    state.archived = null;
+    await load();
+  }));
+  return [
+    ...(undo ? [undo] : []),
+    ...group('Open, used in the last day', 'Probably what you are working on.', open.filter(c => now - c.at < DAY).map(chatRow)),
+    ...group('Open, but quiet', 'Nobody has typed here for over a day. Finish or close these first.', open.filter(c => now - c.at >= DAY).map(chatRow)),
+    ...group('Closed this week', 'Resume picks up where you left off.', closed.filter(c => now - c.at < 7 * DAY).map(chatRow)),
+    ...group('Older', 'Archiving hides a chat without deleting it.', closed.filter(c => now - c.at >= 7 * DAY).map(chatRow)),
+  ];
+};
+
+const copyRow = copy =>
+  el('li', {},
+    el('div', {},
+      el('div', {className: 'title', textContent: copy.name}),
+      el('div', {className: 'meta', textContent: [copy.area, copy.repo.split('/').at(-1), copy.branch ?? 'no branch', copy.at && ago(copy.at)].filter(Boolean).join(' · ')}),
+      copy.reasons.length > 0 && el('div', {className: 'meta', textContent: copy.reasons.join(' · ')}),
+      copy.verdict === 'done' && copy.onLive === false && el('div', {className: 'meta warn', textContent: `Merged, but not on ${copy.live} yet: ${copy.notOnLive.join(' · ')}`}),
+      copy.verdict === 'done' && copy.settings.length > 0 && el('div', {className: 'meta', textContent: `Its own ${copy.settings.join(', ')} will be backed up first`}),
+      copy.subject && el('div', {className: 'last', textContent: copy.subject})),
+    copy.verdict === 'done' && action('Remove', async () => {
+      if (!confirm(`Remove the folder ${copy.path}?\n\nIts work is already merged${copy.branch ? ` and the branch ${copy.branch} stays` : ''}.`)) return;
+      await api('copyRemove', {path: copy.path});
+      toast(`Removed ${copy.name}`);
+      state.work.copies = state.work.copies.filter(c => c !== copy);
+      draw();
+    }, 'danger'));
+
+const COPY_GROUPS = [
+  ['done', 'Safe to remove', 'Everything in these is merged, nothing is uncommitted, and nobody has used them for a week.'],
+  ['unsaved', 'Holds unsaved work', 'Removing these would lose something. Commit it or throw it away on purpose.'],
+  ['unfinished', 'Not merged yet', 'Saved on a branch, but not in the live code. Forgotten, or still to do?'],
+  ['active', 'In use', 'A chat or program is using it, it is on your keep list, or you used it recently.'],
+  ['gone', 'Already deleted', 'Git still lists these, but the folders are gone.'],
+  ['unknown', 'Could not be checked', 'Something went wrong while reading these.'],
+];
+const drawCopies = () => {
+  const copies = state.work.copies.filter(c => matches(c.area, c.name, c.branch, c.subject)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  return COPY_GROUPS.flatMap(([verdict, title, hint]) => group(title, hint, copies.filter(c => c.verdict === verdict).map(copyRow)));
+};
+
+const show = tab => {
+  localStorage.tab = state.tab = tab;
+  draw();
+};
+
+const briefRow = item =>
+  el('li', {},
+    el('div', {},
+      el('div', {className: `title ${item.tone ?? ''}`, textContent: item.text}),
+      item.meta && el('div', {className: 'meta', textContent: item.meta})),
+    item.url && el('a', {href: item.url, target: '_blank', rel: 'noreferrer', textContent: 'Open'}),
+    item.tab && action('Show', async () => show(item.tab)));
+
+const inboxRow = item =>
+  el('li', {className: 'message'},
+    el('div', {},
+      el('div', {className: `title ${item.priority === 'high' || item.quiet ? 'warn' : ''}`, textContent: [item.quiet && `Poke ${item.who}${item.integration ? ` (${item.integration})` : ''}:`, item.what].filter(Boolean).join(' ')}),
+      el('div', {className: 'meta', textContent: [item.when, item.quiet ? `quiet for ${item.quiet}` : item.who, item.due, item.onList ?? item.project, item.from, item.why].filter(Boolean).join(' · ')}),
+      item.unsure && el('div', {className: 'meta warn', textContent: item.unsure})),
+    /^https:/.test(item.link ?? item.url ?? '') && el('a', {href: item.link ?? item.url, target: '_blank', rel: 'noreferrer', textContent: item.link ? 'Join' : 'Open'}),
+    item.onNeeds ? el('a', {href: '/needs', textContent: 'Needs you'}) : /^(ask|waiting|poke)-/.test(item.id) && action('Ask me', async () => {
+      await api('inboxAsk', {id: item.id});
+      state.inbox = await loadInbox();
+      draw();
+      toast('It is on your Needs page now');
+    }));
+
+const loadInbox = async () => {
+  const [short, all] = await Promise.all([api('inbox'), api('inbox', {all: true})]);
+  return {short, all};
+};
+
+/** Meetings and a count of the rest. What waits for an answer is on the Needs page, and only there. */
+const drawInbox = () => {
+  if (!state.inbox) return [];
+  const {short, all} = state.inbox;
+  const hit = i => Object.values(i).join(' ').toLowerCase().includes(state.find);
+  const fold = (title, items, row = inboxRow) => {
+    const found = items.filter(hit);
+    return found.length ? [el('details', {open: Boolean(state.find)}, el('summary', {textContent: `${title} · ${found.length}`}), el('ul', {}, ...found.map(row)))] : [];
+  };
+  const plain = i => el('li', {}, el('div', {}, el('div', {className: 'title', textContent: i.text}), el('div', {className: 'meta', textContent: i.meta})), i.url && el('a', {href: i.url, target: '_blank', rel: 'noreferrer', textContent: 'Open'}));
+  const when = short.lastSync === 'never' ? 'not run yet' : `read ${short.lastSync.at}${short.lastSync.old ? ', which is a while ago' : ''}`;
+  const unread = all.notChecked.map(s => ({text: s.source, meta: [s.why, `Last read: ${s.lastRead}`, ...(s.todo ?? [])].join(' · ')}));
+  const today = all.today.filter(hit);
+  return [
+    el('h2', {}, 'Messages and meetings ', el('small', {textContent: when})),
+    unread.length > 0 && el('p', {className: 'hint warn', textContent: `Not checked: ${unread.map(s => s.text).join(', ')}`}),
+    ...all.catchingUp.map(s => el('p', {className: 'hint', textContent: `${s.source}: ${s.conversationsLeft} older conversations come with the next syncs`})),
+    ...all.notOpened.map(s => el('p', {className: 'hint', textContent: `Not read, because ${s.source} does not open it: ${s.chats.join(', ')}`})),
+    all.leftOut.length > 0 && el('p', {className: 'hint', textContent: `Left out today because they looked private: ${all.leftOut.map(l => `${l.messagesToday} in ${l.source}`).join(', ')}`}),
+    today.length ? el('ul', {}, ...today.map(inboxRow)) : el('p', {className: 'hint', textContent: short.lastSync === 'never' ? 'Nothing has been read yet.' : 'No meetings today in what was read.'}),
+    short.onNeedsList > 0 && el('p', {className: 'hint'}, `${short.onNeedsList} from your messages ${short.onNeedsList === 1 ? 'waits' : 'wait'} on the `, el('a', {href: '/needs', textContent: 'Needs page'}), '.'),
+    all.borrowed.length > 0 && el('p', {className: 'hint', textContent: `Read through the Claude account that is signed in, for now: ${all.borrowed.join(', ')}`}),
+    ...fold('On your lists, from messages', all.onYourLists),
+    ...fold('Not sure it is yours', all.unsure),
+    ...fold('Older than a few days, still open?', all.older),
+    ...fold('People to poke', all.pokes),
+    ...fold('Looks finished', all.looksFinished),
+    ...fold('Coming meetings', all.meetings),
+    ...fold('With text for a program', all.forProgram),
+    ...fold('Integrations', all.integrations.map(i => ({text: `${i.name}: ${i.state}`, url: i.url, meta: [i.next && `Next: ${i.next}${i.about ? `, ${i.about}` : ''}`, `Last contact: ${i.lastContact}`, i.asOf && `As of ${i.asOf}`].filter(Boolean).join(' · ')})), plain),
+    ...fold('Sources not checked', unread, plain),
+    ...fold('Switched off', (all.off ?? []).map(text => ({text, meta: 'Not read at all. Switch it on in config.json.'})), plain),
+  ].filter(Boolean);
+};
+
+const drawBrief = () => [...drawInbox(), ...drawSections()];
+const drawSections = () =>
+  state.brief.sections.flatMap(({title, items, empty}) => {
+    const found = items.filter(i => `${i.text} ${i.meta}`.toLowerCase().includes(state.find));
+    return [el('h2', {}, `${title} `, el('small', {textContent: items.length || ''})), found.length ? el('ul', {}, ...found.map(briefRow)) : el('p', {className: 'hint', textContent: empty})];
+  });
+
+const same = (a, b) => (a.number ? a.number === b.number : a.text === b.text);
+/** Where a todo is being worked on: starting now, or in a task folder that still exists. */
+const progressOf = (area, item) => {
+  const holds = t => t.area === area && t.items.some(i => same(i, item));
+  const starting = Object.values(state.tasks).find(holds);
+  if (starting) return starting;
+  const task = state.work?.tasks.find(holds);
+  return task && {finished: task.items.find(i => same(i, item)).done, started: task};
+};
+
+const stageLabel = ({started, finished}) => {
+  if (waits(started)) return 'Waiting on you';
+  if (started.stage && started.stage !== 'done') return `${started.stage[0].toUpperCase()}${started.stage.slice(1)}`;
+  return finished ? 'Ready to check' : 'Started';
+};
+
+const saveBatch = () => (localStorage.batch = JSON.stringify(state.batch));
+const changeBatch = items => {
+  state.batch.items = items;
+  if (!items.length) state.batch = {area: null, items};
+  saveBatch();
+  drawBatch();
+  draw();
+};
+
+const pickButton = (list, item) => {
+  if (item.done) return null;
+  const progress = progressOf(list.area, item);
+  if (progress?.step) return el('span', {className: 'meta', textContent: `${progress.step}…`});
+  if (progress?.started && !progress.started.unopened) return el('span', {className: `meta ${waits(progress.started) ? 'warn' : 'good'}`, textContent: stageLabel(progress)});
+  const {area, items} = state.batch;
+  const picked = area === list.area && items.some(i => i.raw === item.raw);
+  const button = action(picked ? 'Picked' : 'Pick', async () => {
+    if (picked) return changeBatch(items.filter(i => i.raw !== item.raw));
+    if (area && area !== list.area) throw new Error(`This batch is for ${area}. Start or clear it first.`);
+    state.batch.area = list.area;
+    state.batch.repos ??= list.repos.map(({name, usual}) => ({name, on: usual}));
+    changeBatch([...items, {raw: item.raw, number: item.number, text: item.text, fromMessage: item.fromMessage, context: ''}]);
+  });
+  button.setAttribute('aria-pressed', picked);
+  return button;
+};
+
+const waits = started => started.stage?.startsWith('waiting on ') === true;
+/** Drawn apart from the lists, so a refresh never takes the keyboard away while somebody types a note. */
+const drawBatch = () => {
+  const {area, items} = state.batch;
+  $('batch').hidden = !items.length;
+  if (!items.length) return $('batch').replaceChildren();
+  const rows = items.map(item => {
+    const label = `${item.number ? `${item.number}. ` : ''}${item.text}`;
+    const note = el('textarea', {rows: 1, value: item.context, placeholder: 'Anything it should know? (optional)', ariaLabel: `Note for ${label}`});
+    note.oninput = () => { item.context = note.value; saveBatch(); };
+    const warning = item.fromMessage && el('div', {className: 'meta warn', textContent: 'Somebody else asked for this in a message. Pressing Go is your yes to it.'});
+    return el('li', {}, el('div', {}, el('div', {className: 'title', textContent: label}), warning, note), action('Take out', async () => changeBatch(state.batch.items.filter(i => i !== item))));
+  });
+  const repos = state.batch.repos ?? [];
+  const boxes = repos.map(repo => {
+    const box = el('input', {type: 'checkbox', checked: repo.on});
+    box.onchange = () => { repo.on = box.checked; saveBatch(); };
+    return el('label', {}, box, ` ${repo.name}`);
+  });
+  const demo = el('input', {type: 'checkbox', checked: state.batch.demo ?? false});
+  demo.onchange = () => { state.batch.demo = demo.checked; saveBatch(); };
+  $('batch').replaceChildren(
+    el('h2', {}, `Next batch for ${area} `, el('small', {textContent: 'One chat does all of these, one commit each'})),
+    el('ul', {}, ...rows),
+    ...(repos.length > 1 ? [el('fieldset', {className: 'repos'}, el('legend', {textContent: 'Code it needs:'}), ...boxes)] : []),
+    el('label', {className: 'demo'}, demo, ' Record a demo video when it is done'),
+    el('div', {}, action(items.length === 1 ? 'Go: start it' : `Go: start ${items.length} together`, async () => {
+      await api('taskStart', {area, items: items.map(({raw, context, fromMessage}) => ({raw, context, ...(fromMessage && {ownerSaidYes: true})})), repos: repos.filter(r => r.on).map(r => r.name), demo: demo.checked});
+      changeBatch([]);
+      toast('Making fresh copies of the code. A chat opens in Tern when they are ready.');
+      await followTasks();
+    }),
+    ' ',
+    action('Clear', async () => changeBatch([]))));
+};
+
+const followTasks = async () => {
+  state.tasks = await api('tasks');
+  draw();
+  if (Object.values(state.tasks).some(t => t.step)) return setTimeout(() => followTasks().catch(() => {}), 1500);
+  state.work = await api('work');
+  draw();
+};
+
+const todoRow = (list, item) => {
+  const box = el('input', {type: 'checkbox', checked: item.done});
+  box.onchange = act(box, async () => {
+    try {
+      await api('todoDone', {area: list.area, line: item.line, raw: item.raw, done: box.checked});
+    } finally {
+      state.todos = await api('todos');
+      draw();
+    }
+  });
+  const progress = progressOf(list.area, item);
+  return el('li', {className: item.done ? 'done' : ''},
+    el('label', {className: 'todo'}, box,
+      el('div', {},
+        el('div', {className: 'title', textContent: `${item.number ? `${item.number}. ` : ''}${item.text}`}),
+        item.fromMessage && el('div', {className: 'meta warn', textContent: 'From a message: starts only after your yes'}),
+        item.notes.length > 0 && el('div', {className: 'meta', textContent: item.notes.join(' ')}),
+        progress?.started?.unopened && el('div', {className: 'meta warn', textContent: 'Its chat did not open. Pick it again with the rest of its batch to open it.'}),
+        progress?.started?.question && !item.done && el('div', {className: 'meta warn', textContent: `It asks: ${progress.started.question}`}),
+        progress?.error && el('div', {className: 'meta bad', textContent: `Could not start: ${progress.error}`}))),
+    pickButton(list, item));
+};
+
+/** What is typed but not yet added. It outlives a reload. */
+const drafts = JSON.parse(localStorage.todoDrafts ?? '{}');
+const saveDrafts = () => (localStorage.todoDrafts = JSON.stringify(drafts));
+/** One form for each list, kept from draw to draw so that the keyboard stays. */
+const forms = new Map();
+const addForm = area => {
+  if (forms.has(area)) return forms.get(area);
+  const text = el('input', {placeholder: `Add to ${area}`, ariaLabel: `Add to ${area}`, value: drafts[area] ?? ''});
+  text.oninput = () => { drafts[area] = text.value; saveDrafts(); };
+  const form = el('form', {}, text, el('button', {textContent: 'Add'}), action('Open file', () => api('todoOpen', {area})),
+    navigator.maxTouchPoints > 0 && action('Write in chat', async () => toast(await forChat(`Add to the ${area} todos: `))));
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const added = text.value;
+    try {
+      const {number} = await api('todoAdd', {area, text: added});
+      if (text.value === added) {
+        text.value = '';
+        delete drafts[area];
+        saveDrafts();
+      }
+      state.todos = await api('todos');
+      draw();
+      toast(number ? `Added as number ${number}` : 'Added');
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  forms.set(area, form);
+  return form;
+};
+
+const drawTodos = () => {
+  return state.todos.filter(l => !state.area || l.area === state.area).flatMap(list => {
+    const form = addForm(list.area);
+    const items = list.items.filter(i => matches(list.area, i.number, i.text, ...i.notes));
+    const sections = [...new Set(items.map(i => i.section))];
+    const done = items.filter(i => i.done);
+    return [
+      el('h2', {}, `${list.area} `, el('small', {textContent: list.problem ? list.problem : `${items.length - done.length} open · file changed ${ago(list.changedAt)}`})),
+      form,
+      ...sections.flatMap(section => {
+        const open = items.filter(i => i.section === section && !i.done);
+        if (!open.length) return [];
+        const mine = section.startsWith(list.addTo);
+        return [el('details', {open: mine || Boolean(state.find)}, el('summary', {textContent: `${section || 'No section'} · ${open.length}`}), el('ul', {}, ...open.map(i => todoRow(list, i))))];
+      }),
+      ...(done.length ? [el('details', {}, el('summary', {textContent: `Done · ${done.length}`}), el('ul', {}, ...done.map(i => todoRow(list, i))))] : []),
+    ];
+  });
+};
+
+const render = () => {
+  for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', b.dataset.tab === state.tab);
+  const ready = {todos: state.todos, brief: state.brief}[state.tab] ?? (['chats', 'copies'].includes(state.tab) && state.work);
+  if (!ready) return $('main').replaceChildren(el('p', {className: 'hint', textContent: state.problem ? `Could not read this: ${state.problem}. Press Refresh to try again.` : 'Reading the latest…'}));
+  const areas = [...new Set([...(state.todos ?? []).map(t => t.area), ...(state.work?.chats ?? []).map(c => c.area)])];
+  // Not while its list is open: new options would close it.
+  if (document.activeElement !== $('area')) {
+    $('area').replaceChildren(el('option', {value: '', textContent: 'Everything'}), ...areas.map(a => el('option', {value: a, textContent: a})));
+    $('area').value = state.area;
+  }
+  const content = {brief: drawBrief, chats: drawChats, copies: drawCopies, todos: drawTodos}[state.tab]();
+  place($('main'), content.length ? content : [el('p', {className: 'hint', textContent: 'Nothing here.'})]);
+};
+const draw = () => steady(render);
+
+const load = async () => {
+  state.problem = null;
+  // Agents change code copies while this reads them, so one failed read is worth a second try.
+  await loadAll().catch(() => loadAll()).catch(error => {
+    state.problem = error.message;
+    draw();
+    throw error;
+  });
+};
+
+const loadAll = async () => {
+  await Promise.all([
+    api('todos').then(todos => { state.todos = todos; draw(); }),
+    api('work').then(work => { state.work = work; draw(); }),
+    api('tasks').then(tasks => { state.tasks = tasks; if (Object.values(tasks).some(t => t.step)) followTasks(); }),
+    api('brief').then(brief => { state.brief = brief; draw(); }),
+    loadInbox().then(inbox => { state.inbox = inbox; draw(); }),
+  ]);
+};
+
+for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => show(b.dataset.tab);
+$('area').onchange = () => { localStorage.area = state.area = $('area').value; draw(); };
+$('search').value = sessionStorage.find ?? '';
+$('search').oninput = () => { sessionStorage.find = $('search').value; state.find = $('search').value.toLowerCase(); draw(); };
+$('refresh').onclick = act($('refresh'), load);
+$('lead').onclick = act($('lead'), async () => toast((await api('leadOpen')).opened));
+$('agents-pane').onclick = act($('agents-pane'), async () => toast((await api('agentsPane')).opened));
+$('new-project').onclick = () => { $('project-problem').textContent = ''; $('project').showModal(); };
+$('project-cancel').onclick = () => $('project').close();
+$('project-chat').hidden = !(navigator.maxTouchPoints > 0);
+$('project-chat').onclick = async () => ($('project-problem').textContent = await forChat('New Huskyline project, named '));
+const projectForm = $('project').querySelector('form');
+// A draft from an older form may name a field that is gone.
+for (const [name, value] of Object.entries(JSON.parse(localStorage.projectDraft ?? '{}'))) if (projectForm.elements[name]) projectForm.elements[name].value = value;
+projectForm.oninput = () => (localStorage.projectDraft = JSON.stringify(Object.fromEntries(new FormData(projectForm))));
+$('project').querySelector('form').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  $('project-problem').textContent = '';
+  try {
+    const made = await api('projectAdd', Object.fromEntries(new FormData(form)));
+    form.reset();
+    localStorage.removeItem('projectDraft');
+    $('project').close();
+    localStorage.area = state.area = made.name;
+    state.todos = await api('todos');
+    show('todos');
+    toast(made.created ? `Created ${made.name} in ${made.folder}` : `Connected ${made.name}: ${made.repos} ${made.repos === 1 ? 'repo' : 'repos'}`);
+    state.work = await api('work');
+    draw();
+  } catch (error) {
+    $('project-problem').textContent = error.message;
+  }
+};
+drawBatch();
+load().catch(error => toast(error.message));
+
+// A link may name what to show, as `#todos` does; Tern's commands use it. It is cleared, so that it works again.
+const asked = () => {
+  const part = location.hash.slice(1);
+  if (part === 'new-project') $('new-project').click();
+  else if (['brief', 'chats', 'copies', 'todos'].includes(part)) show(part);
+  else return;
+  history.replaceState(null, '', location.pathname);
+};
+addEventListener('hashchange', asked);
+asked();
+</script>
+</html>

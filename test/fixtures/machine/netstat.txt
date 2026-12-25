@@ -1,0 +1,10 @@
+Active Internet connections (including servers)
+Proto Recv-Q Send-Q  Local Address                                 Foreign Address                               (state)    
+tcp4       0      0  127.0.0.1.28152        127.0.0.1.63340        ESTABLISHED
+tcp4       0      0  127.0.0.1.63340        127.0.0.1.28152        ESTABLISHED
+tcp4       0      0  127.0.0.1.28152        127.0.0.1.63339        ESTABLISHED
+tcp4       0      0  127.0.0.1.63339        127.0.0.1.28152        ESTABLISHED
+tcp4       0      0  127.0.0.1.28152        *.*                    LISTEN     
+tcp46      0      0  *.10977                *.*                    LISTEN     
+tcp4       0      0  127.0.0.1.28144        *.*                    LISTEN     
+tcp4       0      0  127.0.0.1.8091         *.*                    LISTEN     

@@ -1,0 +1,6 @@
+schema = 1
+id = "simdeck"
+name = "Simdeck"
+version = "0.1.0"
+description = "iOS simulator and Android emulator side by side, shared with your agent."
+window = "window.luau"

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" width="920" height="330" role="img" aria-labelledby="t d">
+<title id="t">From a todo to your users</title>
+<desc id="d">A todo is picked, gets fresh copies of the code and a brief, is built with a test for each fix, is read by a fresh reviewer, comes to you with one approval that names the exact commit, and is released alone. A finding goes back to building.</desc>
+<style>
+.bg{fill:#fbfaf7}.box{fill:#fff;stroke:#c9c4b8;stroke-width:1.3}.you{fill:#fff1d6;stroke:#c98a1b;stroke-width:1.6}.lead{fill:#e3eefc;stroke:#3b76c4;stroke-width:1.6}.stop{fill:#fde7e4;stroke:#c2483a;stroke-width:1.6}.good{fill:#e2f3e6;stroke:#3c8a55;stroke-width:1.6}.zone{fill:none;stroke:#bdb7a9;stroke-width:1.2;stroke-dasharray:5 5}
+text{font-family:ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#24221d}.t{font-size:15px;font-weight:650}.s{font-size:12.5px;fill:#5d594f}.l{font-size:12px;fill:#5d594f}.h{font-size:18px;font-weight:700}.z{font-size:12px;font-weight:650;fill:#7b7566;letter-spacing:.02em}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.a{fill:none;stroke:#7b7566;stroke-width:1.5}.ah{fill:#7b7566}.lb{fill:#fbfaf7}.line{stroke:#e2ddd0}.warn{fill:#b45309}.ok{fill:#2f7d4a}.bad{fill:#b3392c}.blue{fill:#2f67b1}
+@media (prefers-color-scheme:dark){.bg{fill:#171614}.box{fill:#211f1c;stroke:#4a463d}.you{fill:#38290f;stroke:#d79b34}.lead{fill:#16273d;stroke:#5b96e0}.stop{fill:#3a1a17;stroke:#dd6a5c}.good{fill:#15301f;stroke:#55a870}.zone{stroke:#4d493f}text{fill:#efece4}.s,.l{fill:#aaa497}.z{fill:#978f7f}.a{stroke:#978f7f}.ah{fill:#978f7f}.lb{fill:#171614}.line{stroke:#35322b}.warn{fill:#f0b35a}.ok{fill:#7cc894}.bad{fill:#f08a7d}.blue{fill:#86b4ee}}</style>
+<defs><marker id="p" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 0L8 4L0 8z"/></marker></defs>
+<rect class="bg" width="920" height="330" rx="10"/>
+<rect class="box" x="30" y="30" width="200" height="96" rx="9"/>
+<text x="130" y="66" class="t" text-anchor="middle">1. Pick</text>
+<text x="130" y="84" class="s" text-anchor="middle">you or the lead choose</text>
+<text x="130" y="101" class="s" text-anchor="middle">todos that belong together</text>
+<rect class="box" x="250" y="30" width="200" height="96" rx="9"/>
+<text x="350" y="66" class="t" text-anchor="middle">2. Copy</text>
+<text x="350" y="84" class="s" text-anchor="middle">a worktree, a branch and</text>
+<text x="350" y="101" class="s" text-anchor="middle">a brief for one chat</text>
+<rect class="lead" x="470" y="30" width="200" height="96" rx="9"/>
+<text x="570" y="66" class="t" text-anchor="middle">3. Build</text>
+<text x="570" y="84" class="s" text-anchor="middle">one commit a task; a fix</text>
+<text x="570" y="101" class="s" text-anchor="middle">comes with its test</text>
+<rect class="lead" x="690" y="30" width="200" height="96" rx="9"/>
+<text x="790" y="66" class="t" text-anchor="middle">4. Review</text>
+<text x="790" y="84" class="s" text-anchor="middle">a fresh agent that built</text>
+<text x="790" y="101" class="s" text-anchor="middle">none of it</text>
+<rect class="you" x="690" y="200" width="200" height="96" rx="9"/>
+<text x="790" y="236" class="t" text-anchor="middle">5. Approve</text>
+<text x="790" y="254" class="s" text-anchor="middle">commit, changes, risk</text>
+<text x="790" y="271" class="s" text-anchor="middle">and tests, on one card</text>
+<rect class="good" x="470" y="200" width="200" height="96" rx="9"/>
+<text x="570" y="236" class="t" text-anchor="middle">6. Release</text>
+<text x="570" y="254" class="s" text-anchor="middle">alone in the queue, by</text>
+<text x="570" y="271" class="s" text-anchor="middle">your own script</text>
+<rect class="good" x="250" y="200" width="200" height="96" rx="9"/>
+<text x="350" y="236" class="t" text-anchor="middle">7. Watch</text>
+<text x="350" y="254" class="s" text-anchor="middle">errors after a release</text>
+<text x="350" y="271" class="s" text-anchor="middle">name it as suspect</text>
+<rect class="box" x="30" y="200" width="200" height="96" rx="9"/>
+<text x="130" y="236" class="t" text-anchor="middle">8. Tidy</text>
+<text x="130" y="254" class="s" text-anchor="middle">a merged, idle copy may</text>
+<text x="130" y="271" class="s" text-anchor="middle">go; the rest stays</text>
+<path class="a" marker-end="url(#p)" d="M232 78L248 78"/>
+<path class="a" marker-end="url(#p)" d="M452 78L468 78"/>
+<path class="a" marker-end="url(#p)" d="M672 68L688 68"/>
+<path class="a" marker-end="url(#p)" d="M790 128L790 198"/>
+<rect class="lb" x="770.75" y="154" width="38.5" height="17"/>
+<text x="790" y="167" class="l" text-anchor="middle">ready</text>
+<path class="a" marker-end="url(#p)" d="M688 248L672 248"/>
+<path class="a" marker-end="url(#p)" d="M468 248L452 248"/>
+<path class="a" marker-end="url(#p)" d="M248 248L232 248"/>
+<path class="a" marker-end="url(#p)" d="M720 128L720 158L570 158L570 128"/>
+<rect class="lb" x="616.6" y="149" width="56.8" height="17"/>
+<text x="645" y="162" class="l" text-anchor="middle">findings</text>
+</svg>

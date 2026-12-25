@@ -1,0 +1,28 @@
+{
+  "me": {"name": "Kim"},
+  "codeFolder": "~/Documents/coding",
+  "features": {"map": true, "cleanup": true, "watchman": true, "daemons": true, "simulators": true, "gemini": true, "printer": true, "data": true, "memory": true, "queue": true},
+  "machines": ["hermes", "anvil"],
+  "map": {"short": {"folders": {"F": "~/Documents/coding/walnut-v2", "M": "~/Documents/coding/orbitworks"}, "memory": {"fv2": "walnut-v2"}}},
+  "data": {"name": "Walnut", "production": "walnut-api", "staging": "walnut-api-stg"},
+  "sentry": {"watchdog": "anvil-health", "topics": {"anvil containers": "\\banvil\\b|anvil-health|\\bcontainer\\b", "medicine": "medicine|medication|\\bmeds?\\b"}},
+  "googleAdmin": {"account": "kim@walnut.example.com"},
+  "memory": {"notChats": ["bot-"]},
+  "heavyScripts": ["scripts/e2e.sh"],
+  "testDatabases": ["walnut-mongo-"],
+  "areas": [
+    {"name": "Walnut", "about": "Kim's own app", "folders": ["~/Documents/coding/walnut-v2"], "repos": ["~/Documents/coding/walnut-v2/app"]},
+    {"name": "ORB", "about": "a workshop and its shop", "folders": ["~/Documents/coding/orbitworks", "~/.cache/orb-tasks"], "repos": ["~/Documents/coding/orbitworks/orb"]}
+  ],
+  "sync": {
+    "partnersOf": "ORB",
+    "me": {"names": ["Kim"], "addresses": ["kim@example.com"], "about": "Kim makes apps."},
+    "integrations": [],
+    "sources": [
+      {"type": "texts", "off": true},
+      {"type": "slack", "name": "ORB", "address": "kim@example.com"},
+      {"type": "mail", "address": "kim@example.com"},
+      {"type": "calendar", "address": "kim@example.com"}
+    ]
+  }
+}

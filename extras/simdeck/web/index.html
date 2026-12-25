@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Simdeck</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f6f7, #141416);
+  --panel: light-dark(#ffffff, #1d1d20);
+  --line: light-dark(#dfdfe3, #303035);
+  --text: light-dark(#1b1c20, #ededef);
+  --muted: light-dark(#6a6b73, #9a9ba4);
+  --accent: light-dark(#0b63ce, #6cb0ff);
+  --bad: light-dark(#b3261e, #ff8a80);
+  --warn: light-dark(#8a5a00, #f0bf5c);
+  --good: light-dark(#17723a, #6fd693);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
+button, select, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; }
+section { min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bar { display: flex; gap: 6px; align-items: center; max-width: 100%; flex-wrap: wrap; justify-content: center; }
+.bar select, #app { max-width: 190px; }
+.screen { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+canvas { max-width: 100%; max-height: 100%; border: 1px solid var(--line); border-radius: 18px; touch-action: none; background: var(--panel); }
+canvas.ink { cursor: crosshair; border-color: var(--accent); }
+.draw { display: flex; gap: 6px; width: 100%; max-width: 420px; }
+.draw input { flex: 1; min-width: 80px; }
+.empty { color: var(--muted); text-align: center; padding: 20px; max-width: 280px; }
+.stats { display: flex; gap: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; flex-wrap: wrap; justify-content: center; }
+.note { color: var(--warn); }
+.note:empty { display: none; }
+.stats b { color: var(--text); font-weight: 600; }
+footer { border-top: 1px solid var(--line); background: var(--panel); height: 30vh; min-height: 120px; display: flex; flex-direction: column; }
+.tools { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.tools input { flex: 1; min-width: 60px; }
+#status { color: var(--muted); }
+#rows { flex: 1; overflow: auto; margin: 0; padding: 4px 10px; list-style: none; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+#rows li { white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); padding: 2px 0; max-height: 9em; overflow: hidden; }
+#rows .meta { color: var(--muted); }
+#rows .error { color: var(--bad); }
+#rows .warn { color: var(--warn); }
+#rows .flag { color: var(--warn); font-weight: 600; }
+#rows .update { color: var(--good); }
+</style>
+<main></main>
+<footer>
+  <div class="tools">
+    <select id="app" aria-label="App"></select>
+    <button id="start">Start</button>
+    <select id="level" aria-label="What to show">
+      <option value="flags">Flags and reloads</option>
+      <option value="error">Errors</option>
+      <option value="all">Everything</option>
+    </select>
+    <input id="filter" type="search" placeholder="Filter" aria-label="Filter logs">
+    <button id="clear">Clear</button>
+    <span id="status" role="status"></span>
+  </div>
+  <ol id="rows"></ol>
+</footer>
+<template id="device">
+  <section>
+    <div class="bar">
+      <select class="pick"></select>
+      <button data-press="home">Home</button>
+      <button data-press="back" class="back">Back</button>
+      <button data-app="reload">Reload</button>
+      <button data-app="launch">Restart app</button>
+      <button class="pen">Draw</button>
+    </div>
+    <div class="screen"><p class="empty"></p><canvas class="live" tabindex="0" hidden></canvas><canvas class="ink" hidden></canvas></div>
+    <form class="draw" hidden>
+      <input placeholder="What should change?" aria-label="Note for the agent">
+      <button>Send</button>
+      <button type="button" class="undo">Undo</button>
+      <button type="button" class="cancel">Cancel</button>
+    </form>
+    <div class="note" role="status"></div>
+    <div class="stats"></div>
+  </section>
+</template>
+<script type="module">
+const $ = (s, el = document) => el.querySelector(s);
+const NAMES = {ios: 'iPhone', android: 'Android'};
+const status = text => ($('#status').textContent = text);
+const project = new URLSearchParams(location.search).get('app');
+const appQuery = `?app=${encodeURIComponent(project ?? '')}`;
+
+const call = async (method, params = {}) => {
+  const res = await fetch(`/api/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({project, ...params})});
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  for (const r of Array.isArray(body) ? body : []) if (r?.problem) throw new Error(r.problem);
+  return body;
+};
+const act = (method, params) => call(method, params).then(() => status(''), e => status(e.message));
+
+const hex = b => b.toString(16).padStart(2, '0');
+const isKey = 2, isDelta = 3, isConfig = 1, isJpeg = 4;
+
+/** Reads the profile bytes that follow the H.264 parameter-set header. */
+const annexBCodec = data => {
+  for (let i = 0; i + 7 < data.length; i++)
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 31) === 7)
+      return `avc1.${hex(data[i + 4])}${hex(data[i + 5])}${hex(data[i + 6])}`;
+};
+
+class Screen {
+  constructor(platform) {
+    this.platform = platform;
+    const root = $('#device').content.cloneNode(true).firstElementChild;
+    $('main').append(root);
+    this.root = root;
+    this.canvas = $('canvas.live', root);
+    this.ink = $('canvas.ink', root);
+    this.ctx = this.canvas.getContext('2d', {alpha: false, desynchronized: true});
+    this.pick = $('.pick', root);
+    this.pick.ariaLabel = `${NAMES[platform]} device`;
+    this.canvas.ariaLabel = `${NAMES[platform]} screen`;
+    if (platform === 'ios') $('.back', root).remove();
+    root.addEventListener('click', e => {
+      const {press, app} = e.target.dataset;
+      if (press) act('press', {platform, button: press});
+      if (app) act('control', {platform, action: app});
+    });
+    this.pick.addEventListener('change', async () => {
+      if (!this.pick.value) return;
+      status(`Starting ${this.pick.selectedOptions[0].textContent}…`);
+      await act('attach', {platform, id: this.pick.value});
+      refresh();
+    });
+    this.input();
+    this.drawing();
+    this.empty('Choose a device above');
+  }
+
+  /** Freezes the picture so marks stay on what they were drawn on, then sends both to the chat. */
+  drawing() {
+    const {ink, canvas, root} = this;
+    const form = $('.draw', root);
+    const pen = $('.pen', root);
+    const note = $('input', form);
+    const ctx = ink.getContext('2d');
+    let still;
+    let strokes = [];
+    const paint = () => {
+      ctx.drawImage(still, 0, 0);
+      // Marks must show on any app, light or dark, so each line has a light edge.
+      const width = Math.max(4, ink.width / 110);
+      Object.assign(ctx, {lineCap: 'round', lineJoin: 'round'});
+      for (const [colour, extra] of [['white', width * 0.8], ['#ff2d55', 0]]) {
+        Object.assign(ctx, {strokeStyle: colour, lineWidth: width + extra});
+        for (const points of strokes) {
+          ctx.beginPath();
+          points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](p.x * ink.width, p.y * ink.height));
+          ctx.stroke();
+        }
+      }
+    };
+    const close = () => {
+      ink.hidden = form.hidden = true;
+      canvas.hidden = !this.id;
+      pen.textContent = 'Draw';
+      strokes = [];
+      still?.close();
+      still = undefined;
+    };
+    this.stopDrawing = close;
+    pen.onclick = async () => {
+      if (still) return close();
+      if (canvas.hidden) return status('Start a device first');
+      still = await createImageBitmap(canvas);
+      Object.assign(ink, {width: still.width, height: still.height});
+      canvas.hidden = true;
+      ink.hidden = form.hidden = false;
+      pen.textContent = 'Stop drawing';
+      note.value = '';
+      paint();
+      note.focus();
+    };
+    const at = e => {
+      const r = ink.getBoundingClientRect();
+      return {x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height};
+    };
+    let active;
+    ink.onpointerdown = e => {
+      ink.setPointerCapture(e.pointerId);
+      strokes.push((active = [at(e)]));
+    };
+    ink.onpointermove = e => {
+      if (!active) return;
+      active.push(at(e));
+      paint();
+    };
+    ink.onpointerup = ink.onpointercancel = () => (active = undefined);
+    $('.undo', form).onclick = () => {
+      strokes.pop();
+      paint();
+    };
+    $('.cancel', form).onclick = close;
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const scale = Math.min(1, 1100 / ink.height);
+      const small = new OffscreenCanvas(Math.round(ink.width * scale), Math.round(ink.height * scale));
+      small.getContext('2d').drawImage(ink, 0, 0, small.width, small.height);
+      const bytes = new Uint8Array(await (await small.convertToBlob({type: 'image/jpeg', quality: 0.85})).arrayBuffer());
+      try {
+        const {sentTo} = await call('draw', {platform: this.platform, strokes, note: note.value, image: bytes.toBase64()});
+        close();
+        status(sentTo === 'chat' ? 'Sent to your chat' : 'Saved. The agent sees it the next time it uses Simdeck');
+      } catch (error) {
+        status(error.message);
+      }
+    };
+  }
+
+  empty(text) {
+    this.stopDrawing?.();
+    this.canvas.hidden = true;
+    $('.empty', this.root).hidden = false;
+    $('.empty', this.root).textContent = text;
+  }
+
+  note(text) {
+    $('.note', this.root).textContent = text ?? '';
+  }
+
+  draw(source, width, height) {
+    if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, {width, height});
+    this.ctx.drawImage(source, 0, 0);
+    source.close();
+    if (this.canvas.hidden && this.ink.hidden) {
+      this.canvas.hidden = false;
+      $('.empty', this.root).hidden = true;
+    }
+    this.frames = (this.frames ?? 0) + 1;
+  }
+
+  connect(id) {
+    if (this.id === id && this.ws?.readyState <= 1) return;
+    this.disconnect();
+    this.id = id;
+    this.empty('Connecting…');
+    const ws = new WebSocket(`ws://${location.host}/device/${this.platform}${appQuery}`);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+    ws.onmessage = ({data}) => this.receive(new Uint8Array(data));
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.id = undefined;
+      this.empty('Reconnecting…');
+      setTimeout(refresh, 800);
+    };
+  }
+
+  disconnect() {
+    const ws = this.ws;
+    this.ws = this.id = undefined;
+    ws?.close();
+    if (this.decoder?.state !== 'closed') this.decoder?.close();
+    this.decoder = undefined;
+  }
+
+  configure(config) {
+    if (this.decoder?.state !== 'closed') this.decoder?.close();
+    const decoder = new VideoDecoder({
+      output: frame => (this.decoder === decoder ? this.draw(frame, frame.displayWidth, frame.displayHeight) : frame.close()),
+      error: e => {
+        status(`${NAMES[this.platform]} video: ${e.message}`);
+        this.ws?.close();
+      },
+    });
+    decoder.configure({...config, optimizeForLatency: true});
+    this.decoder = decoder;
+    this.codec = config.codec;
+  }
+
+  async receive(data) {
+    const tag = data[0];
+    const body = data.subarray(1);
+    if (tag === isJpeg) {
+      const image = await createImageBitmap(new Blob([body], {type: 'image/jpeg'}));
+      if (this.decoder) return image.close();
+      return this.draw(image, image.width, image.height);
+    }
+    if (tag === isConfig) {
+      this.described = true;
+      return this.configure({codec: `avc1.${hex(body[1])}${hex(body[2])}${hex(body[3])}`, description: body});
+    }
+    if (tag === isKey && !this.described) {
+      const codec = annexBCodec(body);
+      if (codec && (codec !== this.codec || this.decoder?.state !== 'configured')) this.configure({codec});
+    }
+    if (this.decoder?.state !== 'configured') return;
+    this.decoder.decode(new EncodedVideoChunk({type: tag === isKey ? 'key' : 'delta', timestamp: performance.now() * 1000, data: body}));
+  }
+
+  send(message) {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(message));
+  }
+
+  input() {
+    const {canvas} = this;
+    const at = e => {
+      const r = canvas.getBoundingClientRect();
+      const clamp = n => Math.min(1, Math.max(0, n));
+      return {x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height)};
+    };
+    let down = false;
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      down = true;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.focus();
+      this.send({type: 'touch', phase: 'down', ...at(e)});
+    });
+    canvas.addEventListener('pointermove', e => down && this.send({type: 'touch', phase: 'move', ...at(e)}));
+    for (const end of ['pointerup', 'pointercancel'])
+      canvas.addEventListener(end, e => {
+        if (!down) return;
+        down = false;
+        this.send({type: 'touch', phase: 'up', ...at(e)});
+      });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      this.send({type: 'scroll', ...at(e), dx: -e.deltaX / r.width, dy: -e.deltaY / r.height});
+    }, {passive: false});
+    canvas.addEventListener('keydown', e => {
+      if (e.metaKey || e.ctrlKey || e.isComposing) return;
+      const button = {Enter: 'enter', Backspace: 'backspace', Escape: this.platform === 'android' && 'back'}[e.key];
+      if (button) this.send({type: 'press', button});
+      else if (e.key.length === 1) this.send({type: 'text', text: e.key});
+      else return;
+      e.preventDefault();
+    });
+    canvas.addEventListener('paste', e => this.send({type: 'text', text: e.clipboardData.getData('text')}));
+  }
+
+  metrics({cpu, memory, heap}) {
+    const mb = v => (v == null ? '–' : `${Math.round(v / 1048576)} MB`);
+    const parts = [['CPU', cpu == null ? '–' : `${Math.round(cpu)}%`], ['App', mb(memory)], ['JS', mb(heap)], ['Video', `${this.fps ?? 0} fps`]];
+    $('.stats', this.root).replaceChildren(...parts.map(([name, value]) => {
+      const el = document.createElement('span');
+      const strong = document.createElement('b');
+      strong.textContent = value;
+      el.append(`${name} `, strong);
+      return el;
+    }));
+  }
+}
+
+const screens = {ios: new Screen('ios'), android: new Screen('android')};
+setInterval(() => {
+  for (const s of Object.values(screens)) {
+    s.fps = s.frames ?? 0;
+    s.frames = 0;
+  }
+}, 1000);
+
+const refresh = async () => {
+  try {
+    const [state, devices] = await Promise.all([call('state'), call('devices')]);
+    document.title = `${state.app} · Simdeck`;
+    for (const [platform, screen] of Object.entries(screens)) {
+      const current = state.devices[platform];
+      const options = devices.filter(d => d.platform === platform).sort((a, b) => b.booted - a.booted);
+      screen.pick.replaceChildren(new Option(`Choose ${NAMES[platform]}`, ''), ...options.map(d => new Option(`${d.booted ? '● ' : ''}${d.name} (${d.usedBy ? `in use by ${d.usedBy}` : d.detail})`, d.id)));
+      screen.pick.value = current?.id ?? '';
+      screen.note(state.building[platform] && 'Building the app. The first time takes a few minutes…');
+      if (current) screen.connect(current.id);
+      else {
+        screen.disconnect();
+        screen.empty('Choose a device above');
+      }
+    }
+  } catch {
+    status('Simdeck is not running');
+    setTimeout(refresh, 2000);
+  }
+};
+
+const rows = [];
+const visible = r => {
+  const level = $('#level').value;
+  const needle = $('#filter').value.toLowerCase();
+  const kept = level === 'all' || r.kind === 'flag' || (level === 'flags' ? r.kind === 'update' : r.kind === 'error');
+  return kept && r.text.toLowerCase().includes(needle);
+};
+const rowElement = r => {
+  const li = document.createElement('li');
+  const meta = document.createElement('span');
+  meta.className = 'meta';
+  meta.textContent = `${new Date(r.at).toLocaleTimeString()} ${NAMES[r.platform] ?? r.platform} `;
+  li.className = r.kind;
+  li.append(meta, r.text);
+  return li;
+};
+const list = $('#rows');
+const add = row => {
+  rows.push(row);
+  if (rows.length > 1500) rows.splice(0, 300);
+  if (!visible(row)) return;
+  const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
+  list.append(rowElement(row));
+  if (list.childElementCount > 500) list.firstChild.remove();
+  if (pinned) list.scrollTop = list.scrollHeight;
+};
+const redraw = () => {
+  list.replaceChildren(...rows.filter(visible).slice(-500).map(rowElement));
+  list.scrollTop = list.scrollHeight;
+};
+$('#level').onchange = $('#filter').oninput = redraw;
+$('#clear').onclick = () => {
+  rows.length = 0;
+  redraw();
+};
+const addFlag = f => add({at: f.at, platform: f.platform, kind: 'flag', text: f.text});
+
+const listen = () => {
+  const ws = new WebSocket(`ws://${location.host}/events${appQuery}`);
+  ws.onopen = () => {
+    status('');
+    refresh();
+  };
+  ws.onmessage = ({data}) => {
+    const e = JSON.parse(data);
+    if (e.type === 'hello') {
+      for (let i = rows.length; i--; ) if (rows[i].kind === 'flag') rows.splice(i, 1);
+      redraw();
+      e.flags.forEach(addFlag);
+    } else if (e.type === 'flag') addFlag(e.flag);
+    else if (e.type === 'state') refresh();
+    else if (e.type === 'problem') status(e.text);
+    else if (e.type === 'metrics') screens[e.platform].metrics(e.sample);
+    else if (e.type === 'log') add({at: e.entry.at, platform: e.entry.platform, kind: e.entry.level, text: e.entry.text});
+    else if (e.type === 'update' && !e.update.error) add({at: e.update.at, platform: e.platform, kind: 'update', text: `Reloaded ${e.update.files.join(', ')} in ${e.update.ms} ms`});
+  };
+  ws.onclose = () => {
+    status('Reconnecting to Simdeck…');
+    setTimeout(listen, 1000);
+  };
+};
+
+$('#app').onchange = e => (location.search = `?app=${encodeURIComponent(e.target.value)}`);
+$('#start').onclick = async () => {
+  status('Starting…');
+  try {
+    const {problems, notes} = await call('start');
+    const said = Object.entries({...notes, ...problems}).map(([p, text]) => `${NAMES[p] ?? p}: ${text}`);
+    status(said.join(' · '));
+  } catch (e) {
+    status(e.message);
+  }
+  refresh();
+};
+const showApps = async () => {
+  const apps = await call('apps');
+  $('#app').replaceChildren(...(project ? [] : [new Option('Choose an app', '')]), ...apps.map(a => {
+    // Two worktrees of one app share a name, so the folder tells them apart.
+    const shared = apps.some(b => b !== a && b.name === a.name);
+    return new Option(shared ? `${a.name} (${a.root.replace(/^\/Users\/[^/]+/, '~')})` : a.name, a.root);
+  }));
+  $('#app').value = project ?? '';
+};
+showApps().catch(e => status(e.message));
+if (project) listen();
+else {
+  $('#start').disabled = true;
+  status('Open Simdeck from an app’s folder, or choose an app');
+}
+</script>
+</html>

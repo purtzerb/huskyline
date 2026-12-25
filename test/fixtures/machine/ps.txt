@@ -1,0 +1,10 @@
+    1     0 Ss    27504  98:18.90 11-06:28:46 /sbin/launchd
+49645     1 S     12944   2:41.18 02-03:56:57 launchd_sim /Users/alexandrasample/Library/Developer/CoreSimulator/Devices/7f829099-6DD9-de57-9812-1e8fA462D6e8/data/var/run/launchd_bootstrap.plist
+79532     1 S    346272   5:07.44 01-09:16:41 /Users/alexandrasample/Library/Application Support/Tern/omp/versions/19.8.9 __omp_worker_daemon
+82081     1 S     52480   0:15.92       03:38 launchd_sim /Users/alexandrasample/Library/Developer/CoreSimulator/Devices/D6F67EDF-17dE-7d6f-6118-8767D84a1a3c/data/var/run/launchd_bootstrap.plist
+22889 12038 Ss+  1623552  39:53.26 01-07:06:39 /Users/alexandrasample/Library/Application Support/Tern/omp/bin/omp --resume 5bda6a31-7873-a59e-01b2-9a0a9a4d296e
+63527 12038 Ss+  2870432  30:43.75    03:24:08 omp --resume 1fc2d65a-9fad-68ac-f286-1c4815efcc60
+12242 12239 S    487792   0:07.48       11:39 next-server (v16.2.12)    
+34982     1 Ss   6806464 1276:32.84 05-18:28:02 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtuali
+99704     1 S    1624560 857:59.82 02-03:21:47 /Users/alexandrasample/Library/Android/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd walnut-maestro -read-only -no-snapshot -no-audio -no-boo
+82105 82083 R+   11613584   9:06.05       03:38 /Users/alexandrasample/Library/Android/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless -avd orb-last -port 5584 -memory 6144 -no-window -n

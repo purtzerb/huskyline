@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fafafa, #151517);
+    --panel: light-dark(#ffffff, #1e1e21);
+    --line: light-dark(#e2e2e6, #313136);
+    --fg: light-dark(#1b1b1f, #ececf0);
+    --muted: light-dark(#66666f, #9a9aa5);
+    --accent: light-dark(#0b63ce, #6fb1ff);
+    --good: light-dark(#17803d, #5fd38a);
+    --warn: light-dark(#a15c00, #f0b35a);
+    --bad: light-dark(#c0262d, #ff8087);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+  main { max-width: 640px; margin: 0 auto; padding: 4px 12px 24px; }
+  h2 { font-size: 13px; color: var(--muted); margin: 16px 0 6px; }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  li + li { border-top: 1px solid var(--line); }
+  .row { display: block; padding: 9px 11px; }
+  a.row { color: inherit; text-decoration: none; }
+  a.row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .top { display: flex; gap: 8px; align-items: baseline; }
+  .name { flex: 1; min-width: 0; font-weight: 600; }
+  .project, .meta, .goal, .quiet, summary, .who, .did { color: var(--muted); }
+  .project, .meta { font-size: 12px; }
+  .stats, .totals { font-variant-numeric: tabular-nums; }
+  .stats { margin-top: 2px; }
+  .stats:empty { display: none; }
+  .totals { margin: 10px 0 4px; }
+  .goal, .doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .goal { font-size: 13px; }
+  .doing { margin: 2px 0; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; font-size: 13px; margin-bottom: 6px; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); margin: -4px -12px 0; padding: 8px 12px; }
+  header .top { align-items: center; }
+  button, .back { font: inherit; font-size: 13px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  .words { white-space: pre-wrap; }
+  .turn { margin: 10px 0; padding: 8px 11px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .who { font-size: 12px; }
+  .did { font-size: 13px; padding-left: 11px; border-left: 2px solid var(--line); margin: 3px 0; }
+  .report { margin-top: 16px; border-color: var(--accent); }
+  #note:empty { display: none; }
+  #note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+</style>
+<main id="main"><p class="quiet">Reading the agents…</p></main>
+<script type="module">
+import {assignment, details, line, list, maker, readable, stateLabel, tone} from './agents.js';
+
+const EVERY_MS = 4000;
+const el = maker(document);
+const main = document.getElementById('main');
+
+const api = async (method, body = {}) => {
+  const res = await fetch(`/api/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const value = await res.json();
+  if (!res.ok) throw new Error(value.error);
+  return value;
+};
+
+let agents = null;
+let view = null;
+let listScroll = 0;
+const openFolds = new Set();
+let timer;
+let drawn = '';
+
+main.addEventListener('toggle', e => {
+  const name = e.target?.dataset?.fold;
+  if (!name) return;
+  if (e.target.open) openFolds.add(name);
+  else openFolds.delete(name);
+}, true);
+
+const current = () => decodeURIComponent(location.hash.slice(1));
+
+const drawList = () => {
+  const now = Date.now();
+  // Redrawn only when something shows differently, so a click or a selection is not lost under it.
+  const key = `${JSON.stringify(agents, (k, v) => (k === 'workedMs' && v >= 60_000 ? Math.round(v / 60_000) : v))}|${Math.floor(now / 60_000)}`;
+  if (key === drawn) return;
+  drawn = key;
+  const focused = document.activeElement?.getAttribute('href');
+  main.replaceChildren(...list(el, agents, now, openFolds));
+  if (focused) main.querySelector(`a[href="${CSS.escape(focused)}"]`)?.focus();
+};
+
+const startView = id => {
+  const title = el('span', {className: 'name'});
+  const state = el('div', {className: 'meta'});
+  const stats = el('div', {className: 'meta stats'});
+  const note = el('p', {id: 'note', role: 'status'});
+  const open = el('button', {type: 'button', textContent: 'Show in omp'});
+  open.onclick = async () => {
+    try {
+      note.textContent = (await api('agentShow', {id})).opened;
+    } catch (error) {
+      note.textContent = error.message;
+    }
+  };
+  const head = el('div', {}), feed = el('div', {}), report = el('div', {});
+  main.replaceChildren(el('header', {}, el('div', {className: 'top'}, el('a', {className: 'back', href: '#', textContent: '← Agents'}), title, open), state, stats, note), head, feed, report);
+  view = {id, title, state, stats, head, feed, report, total: 0, generation: undefined, shownReport: '', first: true};
+};
+
+const updateView = async () => {
+  const at = view;
+  const agent = agents.agents.find(a => a.id === at.id);
+  if (agent) {
+    at.title.textContent = agent.name;
+    at.state.replaceChildren(el('span', {className: tone(agent), textContent: stateLabel(agent)}), ` · ${agent.project} · ${agent.question ?? agent.doing}`);
+    at.stats.textContent = details(agent);
+  }
+  const data = await api('agentView', {id: at.id, since: at.total, generation: at.generation});
+  if (at !== view) return;
+  const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 40;
+  if (data.generation !== at.generation) {
+    at.head.replaceChildren(...assignment(el, data));
+    at.feed.replaceChildren();
+    at.generation = data.generation;
+    at.total = data.start;
+  }
+  at.feed.append(...data.items.map(item => line(el, item)));
+  at.total = data.total;
+  if (data.report !== at.shownReport) {
+    at.shownReport = data.report;
+    at.report.replaceChildren(...(data.report ? [el('div', {className: 'turn report'}, el('div', {className: 'who', textContent: 'Final report'}), el('div', {className: 'words', textContent: readable(data.report)}))] : []));
+    // The report is the last thing said, so it is not shown twice.
+    const last = at.feed.lastElementChild;
+    if (data.report && last?.classList.contains('said')) last.hidden = true;
+  }
+  if (at.first) {
+    at.first = false;
+    if (data.report) at.report.firstElementChild.scrollIntoView({block: 'center'});
+    else scrollTo(0, document.body.scrollHeight);
+  } else if (atBottom && data.items.length) scrollTo(0, document.body.scrollHeight);
+};
+
+const update = async () => {
+  clearTimeout(timer);
+  try {
+    agents = await api('agents');
+    if (view) await updateView();
+    else drawList();
+  } catch (error) {
+    drawn = '';
+    if (view) view.state.textContent = error.message;
+    else main.replaceChildren(el('p', {className: 'quiet', textContent: `Could not read the agents: ${error.message}`}));
+  }
+  // Nothing is asked while the pane is out of sight.
+  clearTimeout(timer);
+  if (!document.hidden) timer = setTimeout(update, EVERY_MS);
+};
+
+const route = () => {
+  const id = current();
+  drawn = '';
+  if (id) {
+    if (!view) listScroll = scrollY;
+    startView(id);
+  } else {
+    view = null;
+    if (agents) {
+      drawList();
+      scrollTo(0, listScroll);
+    }
+  }
+  update();
+};
+
+addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(timer) : update()));
+route();
+</script>
+</html>

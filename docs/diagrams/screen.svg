@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 470" width="920" height="470" role="img" aria-labelledby="t d">
+<title id="t">Huskyline with made-up data</title>
+<desc id="d">A drawing, not a screenshot. Left the lead chat in a terminal: it says in two sentences what finished and what waits. Middle the agents by project. Right the Needs page with one approval and one question.</desc>
+<style>
+.bg{fill:#fbfaf7}.box{fill:#fff;stroke:#c9c4b8;stroke-width:1.3}.you{fill:#fff1d6;stroke:#c98a1b;stroke-width:1.6}.lead{fill:#e3eefc;stroke:#3b76c4;stroke-width:1.6}.stop{fill:#fde7e4;stroke:#c2483a;stroke-width:1.6}.good{fill:#e2f3e6;stroke:#3c8a55;stroke-width:1.6}.zone{fill:none;stroke:#bdb7a9;stroke-width:1.2;stroke-dasharray:5 5}
+text{font-family:ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#24221d}.t{font-size:15px;font-weight:650}.s{font-size:12.5px;fill:#5d594f}.l{font-size:12px;fill:#5d594f}.h{font-size:18px;font-weight:700}.z{font-size:12px;font-weight:650;fill:#7b7566;letter-spacing:.02em}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.a{fill:none;stroke:#7b7566;stroke-width:1.5}.ah{fill:#7b7566}.lb{fill:#fbfaf7}.line{stroke:#e2ddd0}.warn{fill:#b45309}.ok{fill:#2f7d4a}.bad{fill:#b3392c}.blue{fill:#2f67b1}
+@media (prefers-color-scheme:dark){.bg{fill:#171614}.box{fill:#211f1c;stroke:#4a463d}.you{fill:#38290f;stroke:#d79b34}.lead{fill:#16273d;stroke:#5b96e0}.stop{fill:#3a1a17;stroke:#dd6a5c}.good{fill:#15301f;stroke:#55a870}.zone{stroke:#4d493f}text{fill:#efece4}.s,.l{fill:#aaa497}.z{fill:#978f7f}.a{stroke:#978f7f}.ah{fill:#978f7f}.lb{fill:#171614}.line{stroke:#35322b}.warn{fill:#f0b35a}.ok{fill:#7cc894}.bad{fill:#f08a7d}.blue{fill:#86b4ee}}</style>
+<defs><marker id="p" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 0L8 4L0 8z"/></marker></defs>
+<rect class="bg" width="920" height="470" rx="10"/>
+<rect class="box" x="16" y="16" width="292" height="438" rx="10"/>
+<text x="32" y="42" class="h" text-anchor="start">Lead chat</text>
+<line class="line" x1="16" x2="308" y1="56" y2="56"/>
+<text x="32" y="82" class="z" text-anchor="start">You</text>
+<text x="32" y="102" class="s" text-anchor="start">Where are we?</text>
+<text x="32" y="134" class="z" text-anchor="start">Lead</text>
+<text x="32" y="154" class="s" text-anchor="start">Garden: the reminder fix is reviewed</text>
+<text x="32" y="173" class="s" text-anchor="start">and waits for your yes. Two other</text>
+<text x="32" y="192" class="s" text-anchor="start">batches are being built.</text>
+<text x="32" y="211" class="s" text-anchor="start"></text>
+<text x="32" y="230" class="s" text-anchor="start">One question first: should watering</text>
+<text x="32" y="249" class="s" text-anchor="start">reminders pause while it rains?</text>
+<text x="32" y="288" class="z" text-anchor="start">You</text>
+<text x="32" y="308" class="s" text-anchor="start">Yes, and say so in the app.</text>
+<text x="32" y="340" class="z" text-anchor="start">Lead</text>
+<text x="32" y="360" class="s" text-anchor="start">Told the chat. I will bring you the</text>
+<text x="32" y="379" class="s" text-anchor="start">release when its tests have run.</text>
+<rect class="lead" x="30" y="408" width="264" height="32" rx="8"/>
+<text x="44" y="429" class="s" text-anchor="start">Say something to the lead</text>
+<rect class="box" x="322" y="16" width="290" height="438" rx="10"/>
+<text x="338" y="42" class="h" text-anchor="start">Agents</text>
+<line class="line" x1="322" x2="612" y1="56" y2="56"/>
+<text x="338" y="78" class="z" text-anchor="start">Garden</text>
+<circle cx="340" cy="99" r="4.5" class="warn"/>
+<text x="354" y="103" class="t" text-anchor="start">Rain pause</text>
+<text x="354" y="121" class="s" text-anchor="start">Asked: pause for how long?</text>
+<text x="594" y="103" class="l warn" text-anchor="end">Waiting</text>
+<line class="line" x1="326" x2="608" y1="134" y2="134"/>
+<circle cx="340" cy="153" r="4.5" class="blue"/>
+<text x="354" y="157" class="t" text-anchor="start">Reminder fix review</text>
+<text x="354" y="175" class="s" text-anchor="start">Trying it across midnight</text>
+<text x="594" y="157" class="l blue" text-anchor="end">6 min</text>
+<line class="line" x1="326" x2="608" y1="188" y2="188"/>
+<circle cx="340" cy="207" r="4.5" class="ok"/>
+<text x="354" y="211" class="t" text-anchor="start">Reminder fix</text>
+<text x="354" y="229" class="s" text-anchor="start">Committed, 41 tests pass</text>
+<text x="594" y="211" class="l ok" text-anchor="end">Done</text>
+<line class="line" x1="326" x2="608" y1="242" y2="242"/>
+<text x="338" y="270" class="z" text-anchor="start">Bakery</text>
+<circle cx="340" cy="291" r="4.5" class="blue"/>
+<text x="354" y="295" class="t" text-anchor="start">Order page</text>
+<text x="354" y="313" class="s" text-anchor="start">Waits for a turn: test suite</text>
+<text x="594" y="295" class="l blue" text-anchor="end">12 min</text>
+<line class="line" x1="326" x2="608" y1="326" y2="326"/>
+<circle cx="340" cy="345" r="4.5" class="bad"/>
+<text x="354" y="349" class="t" text-anchor="start">Price import</text>
+<text x="354" y="367" class="s" text-anchor="start">Stopped: the file is empty</text>
+<text x="594" y="349" class="l bad" text-anchor="end">Failed</text>
+<line class="line" x1="326" x2="608" y1="380" y2="380"/>
+<text x="338" y="410" class="s" text-anchor="start">This Mac: room for 2 more heavy tasks</text>
+<text x="338" y="430" class="s" text-anchor="start">Memory fine · disk 212 GB free</text>
+<rect class="box" x="626" y="16" width="278" height="438" rx="10"/>
+<text x="642" y="42" class="h" text-anchor="start">Needs you</text>
+<text x="888" y="42" class="t" text-anchor="end">2</text>
+<line class="line" x1="626" x2="904" y1="56" y2="56"/>
+<rect class="you" x="638" y="68" width="254" height="190" rx="9"/>
+<text x="652" y="90" class="z" text-anchor="start">Approval · Garden</text>
+<text x="652" y="112" class="t" text-anchor="start">Release the reminder fix?</text>
+<text x="652" y="136" class="l" text-anchor="start">Commit</text>
+<text x="710" y="136" class="s" text-anchor="start">3f9c2ab</text>
+<text x="652" y="154" class="l" text-anchor="start">Changes</text>
+<text x="710" y="154" class="s" text-anchor="start">reminders at 9 local time</text>
+<text x="652" y="172" class="l" text-anchor="start">Risk</text>
+<text x="710" y="172" class="s" text-anchor="start">one could come twice</text>
+<text x="652" y="190" class="l" text-anchor="start">Tested</text>
+<text x="710" y="190" class="s" text-anchor="start">41 tests, once by hand</text>
+<rect class="good" x="652" y="218" width="76" height="26" rx="7"/>
+<text x="690" y="235.5" class="l" text-anchor="middle">Accept</text>
+<rect class="box" x="736" y="218" width="66" height="26" rx="7"/>
+<text x="769" y="235.5" class="l" text-anchor="middle">Reject</text>
+<rect class="box" x="810" y="218" width="68" height="26" rx="7"/>
+<text x="844" y="235.5" class="l" text-anchor="middle">Later</text>
+<rect class="box" x="638" y="272" width="254" height="134" rx="9"/>
+<text x="652" y="294" class="z" text-anchor="start">Question · Bakery</text>
+<text x="652" y="316" class="t" text-anchor="start">Show prices with tax?</text>
+<text x="652" y="336" class="s" text-anchor="start">The old page shows both.</text>
+<rect class="box" x="652" y="362" width="60" height="26" rx="7"/>
+<text x="682" y="379.5" class="l" text-anchor="middle">With</text>
+<rect class="box" x="718" y="362" width="76" height="26" rx="7"/>
+<text x="756" y="379.5" class="l" text-anchor="middle">Without</text>
+<rect class="lead" x="800" y="362" width="60" height="26" rx="7"/>
+<text x="830" y="379.5" class="l" text-anchor="middle">Both</text>
+<text x="642" y="432" class="l" text-anchor="start">An approval counts after your yes in chat.</text>
+</svg>

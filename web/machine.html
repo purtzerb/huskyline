@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Machine</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f4f6, #111113);
+    --panel: light-dark(#ffffff, #1e1e21);
+    --line: light-dark(#dcdce1, #38383f);
+    --fg: light-dark(#1b1b1f, #ececf0);
+    --muted: light-dark(#5c5c66, #a4a4af);
+    --accent: light-dark(#0b63ce, #6fb1ff);
+    --warn: light-dark(#8f5200, #f0b35a);
+    --bad: light-dark(#b3212a, #ff8087);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+  header, main { max-width: 560px; margin: 0 auto; padding: 0 12px; }
+  header { padding-top: max(14px, env(safe-area-inset-top)); }
+  h1 { font-size: 22px; margin: 0; }
+  h3 { font-size: 16px; margin: 20px 0 0; }
+  main { padding-bottom: 40px; }
+  article { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
+  p { margin: 4px 0 0; }
+  a { color: var(--accent); }
+  .meta { color: var(--muted); font-size: 13px; }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .grid div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .grid b { display: block; font-size: 19px; font-variant-numeric: tabular-nums; }
+  .use { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .use:first-child { border-top: 0; }
+  .use span:last-child { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  details > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); cursor: pointer; }
+  svg { display: block; width: 100%; height: 56px; }
+  polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+</style>
+<header>
+  <p class="meta"><a href="/needs">Needs you</a> · <a href="/routines">Routines</a> · <a href="/">Huskyline</a></p>
+  <h1 id="title" aria-live="polite">Reading…</h1>
+  <p class="meta" id="note"></p>
+</header>
+<main>
+  <section id="findings"></section>
+  <section id="numbers" class="grid"></section>
+  <section id="room"></section>
+  <section id="rules"></section>
+  <section id="uses"></section>
+  <section id="limits"></section>
+  <section id="history"></section>
+  <section id="fsevents"></section>
+  <section id="lately"></section>
+</main>
+<script type="module">
+const GB = 1024 ** 3;
+const $ = id => document.getElementById(id);
+// Names come from commands and chat titles, so they are only ever set as text, never as HTML.
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(k => k != null && k !== false && k !== ''));
+  return node;
+};
+const post = async method => {
+  const res = await fetch(`/api/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}', signal: AbortSignal.timeout(20_000)});
+  const value = await res.json();
+  if (!res.ok) throw new Error(value.error);
+  return value;
+};
+const size = bytes => (bytes >= GB ? `${(bytes / GB).toFixed(bytes >= 10 * GB ? 0 : 1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
+const clock = at => new Date(at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+const day = at => new Date(at).toLocaleDateString('en-US', {weekday: 'short', hour: '2-digit', hourCycle: 'h23', minute: '2-digit'});
+
+/** Folds that were opened stay open when the page reads again. */
+const opened = new Set();
+const fold = (key, label, ...kids) => {
+  const node = el('details', {open: opened.has(key)}, el('summary', {textContent: label}), ...kids);
+  node.ontoggle = () => (node.open ? opened.add(key) : opened.delete(key));
+  return node;
+};
+const figure = (label, value, className = '') => el('div', {}, el('span', {className: 'meta', textContent: label}), el('b', {textContent: value, className}));
+
+const chart = (label, points, top) => {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${label} over the last day`);
+  const line = document.createElementNS(ns, 'polyline');
+  const first = points[0]?.at ?? 0;
+  const span = Math.max(1, (points.at(-1)?.at ?? 0) - first);
+  line.setAttribute('points', points.map(p => `${((p.at - first) / span) * 100},${100 - Math.min(100, (p.value / top) * 100)}`).join(' '));
+  svg.append(line);
+  return el('article', {}, el('div', {className: 'meta', textContent: `${label}, up to ${Math.round(top)}${label.includes('Swap') ? ' GB' : '%'} · now ${Math.round(points.at(-1)?.value ?? 0)}`}), svg);
+};
+
+const use = u => el('div', {className: 'use'},
+  el('span', {}, el('div', {textContent: u.name}), el('div', {className: 'meta', textContent: `${u.owner}${u.count > 1 ? ` · ${u.count} processes` : ''}`})),
+  el('span', {textContent: `${size(u.memory)}\n${u.cpu}% CPU`, style: 'white-space: pre'}));
+
+const draw = data => {
+  const now = data.now;
+  $('title').textContent = data.stale ? 'Not being measured' : data.healthy ? 'The Mac is fine' : `${data.findings.length} ${data.findings.length === 1 ? 'problem' : 'problems'} on the Mac`;
+  $('title').className = data.stale || !data.healthy ? 'bad' : '';
+  $('note').textContent = data.at ? `Measured ${clock(data.at)}. Only what a finished job left running is ever stopped by itself.` : 'Huskyline has not measured the Mac yet.';
+  $('findings').replaceChildren(...data.findings.map(f => el('article', {},
+    el('div', {className: f.urgent ? 'bad' : 'warn', textContent: f.text}),
+    el('p', {className: 'meta', textContent: f.action}))));
+  $('numbers').replaceChildren(...(now ? [
+    figure('CPU idle', `${now.cpuIdle}%`, now.cpuIdle < 10 ? 'warn' : ''),
+    figure('Memory free', `${now.available}%`, now.pressure >= 2 ? 'bad' : ''),
+    figure('Swap', size(now.swapUsed)),
+    figure('Disk free', size(now.diskFree), now.diskFree < 25 * GB ? 'bad' : ''),
+    figure('Writing', `${size(now.writeRate)}/s`),
+    figure('Load', now.load.toFixed(0)),
+  ] : []));
+  const room = data.room;
+  $('room').replaceChildren(el('h3', {textContent: 'Room for more now'}), el('article', {},
+    el('div', {textContent: `${room.fits.heavy} heavy · ${room.fits.light} light · ${room.fits.simulator} simulator`}),
+    ...(room.queue.length ? room.queue.map(q => el('p', {className: q.running ? '' : 'warn', textContent: `${q.running ? 'Running' : 'Waiting'}: ${q.what} (${q.kind})${q.takes ? `, ${q.takes.memory} GB and ${q.takes.cores} cores now` : q.need ? `, needs about ${q.need.memory} GB and ${q.need.cores} cores` : ''}${q.why ? `. ${q.why}` : ''}`})) : [el('p', {className: 'meta', textContent: 'Nothing is queued.'})]),
+    fold('why', 'Why', ...room.why.map(w => el('p', {className: 'meta', textContent: w})))));
+  const {rules} = data;
+  $('rules').replaceChildren(el('h3', {textContent: 'How heavy work takes turns'}), el('article', {},
+    el('p', {textContent: 'Agents are never limited. Test runs, builds and releases wait in one line, and each starts by itself when there is room.'}),
+    fold('rules', 'The rules',
+      ...[
+        `Memory: a job starts when what it took in its last five runs fits into what is really free. ${rules.keepMemory} GB always stay free for you and the agents.`,
+        `If nothing else runs and a job still waits for memory, it starts after ${rules.starved} minutes anyway, so nothing hangs for ever.`,
+        `Processor: jobs share the ${data.ncpu} cores, with ${rules.keepCores} kept free. More at once would not get done sooner, and tests would run out of time.`,
+        'A release has the Mac alone. What runs ends first, nothing new starts, agents are told why, and afterwards the line goes on by itself.',
+        `A few test files may pass a large job that waits, for at most ${rules.patience} minutes.`,
+        'When a job ends, what it left running (Gradle, Metro, a dev server, test databases) is ended too. Simulators stay.',
+        ...(rules.fsevents ? ['The macOS service fseventsd is restarted when it has grown past 8 GB and nothing heavy runs, never beside a release.'] : []),
+      ].map(t => el('p', {className: 'meta', textContent: t}))),
+    data.needs.length ? fold('needs', 'What jobs really take', ...data.needs.map(n => el('div', {className: 'use'}, el('span', {textContent: n.what}),
+      el('span', {textContent: `${n.memory} GB · ${n.cores} cores\n${Math.max(1, Math.round(n.seconds / 60))} min`, style: 'white-space: pre'})))) : null));
+  const [first, rest] = [data.uses.slice(0, 6), data.uses.slice(6)];
+  $('uses').replaceChildren(...(first.length ? [el('h3', {textContent: 'Who uses what'}), el('article', {}, ...first.map(use), rest.length ? fold('uses', `${rest.length} more`, ...rest.map(use)) : null)] : []));
+  $('limits').replaceChildren(...(data.limits.length ? [el('h3', {textContent: 'Model limits'}), el('article', {}, ...data.limits.map(l => el('p', {className: l.runsOutAt ? 'warn' : '',
+    textContent: `${l.name}: ${Math.round(l.used)}% used${l.perHour === null ? '' : `, ${l.perHour} points an hour`}${l.runsOutAt ? `; full about ${day(l.runsOutAt)}, before it starts over ${day(l.resetsAt)}` : l.resetsAt ? `; starts over ${day(l.resetsAt)}` : ''}`})))] : []));
+  const points = key => data.history.map(s => ({at: s.at, value: key(s)}));
+  $('history').replaceChildren(...(data.history.length > 1 ? [el('h3', {textContent: 'The last day'}),
+    chart('CPU busy', points(s => 100 - s.cpuIdle), 100),
+    chart('Memory used', points(s => 100 - s.available), 100),
+    chart('Swap', points(s => s.swapUsed / GB), Math.max(8, ...data.history.map(s => s.swapUsed / GB)))] : []));
+  const files = data.fsevents.at(-1);
+  // Against the oldest note of the same run of it.
+  const before = data.fsevents.find(f => f.pid === files?.pid);
+  $('fsevents').replaceChildren(...(files ? [el('h3', {textContent: 'File events (fseventsd)'}), el('article', {},
+    el('div', {textContent: `${size(files.memory)}, ${files.ports ?? 'unknown'} ports${before === files ? '' : `; ${size(before.memory)} and ${before.ports ?? 'unknown'} at ${day(before.at)}`}`}),
+    el('p', {className: files.suspended.length ? 'warn' : 'meta', textContent: files.suspended.length ? `Suspended, so reading nothing: ${files.suspended.join(', ')}` : Object.entries(files.count).map(([sort, n]) => `${n} ${sort}`).join(' · ')}))] : []));
+  $('lately').replaceChildren(...(data.lately.length ? [el('h3', {textContent: 'Found lately'}), el('article', {},
+    fold('lately', `${data.lately.length} ${data.lately.length === 1 ? 'thing' : 'things'}`, ...data.lately.map(f => el('p', {className: 'meta', textContent: `${day(f.at)}: ${f.text}`}))))] : []));
+};
+
+let loading = null;
+const load = () => (loading ??= Promise.all([post('machine'), post('room')])
+  .then(([machine, room]) => draw({...machine, room}))
+  .catch(() => {
+    $('title').textContent = 'Not connected';
+    $('title').className = 'bad';
+    $('note').textContent = 'No connection to Huskyline, so what is shown below may be old.';
+  })
+  .finally(() => (loading = null)));
+
+setInterval(() => document.hidden || load(), 15_000);
+document.addEventListener('visibilitychange', () => document.hidden || load());
+load();
+</script>
+</html>

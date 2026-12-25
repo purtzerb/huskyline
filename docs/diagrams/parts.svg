@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 560" width="920" height="560" role="img" aria-labelledby="t d">
+<title id="t">How the parts fit together</title>
+<desc id="d">You talk to one lead chat and answer on the Needs page, on the Mac or the phone. The lead starts task chats, each with its own copies of the code. Task chats ask the lead. Routines check git, errors and the Mac and wake the lead only when something changed. Heavy work takes turns in one queue. Everything runs on your Mac.</desc>
+<style>
+.bg{fill:#fbfaf7}.box{fill:#fff;stroke:#c9c4b8;stroke-width:1.3}.you{fill:#fff1d6;stroke:#c98a1b;stroke-width:1.6}.lead{fill:#e3eefc;stroke:#3b76c4;stroke-width:1.6}.stop{fill:#fde7e4;stroke:#c2483a;stroke-width:1.6}.good{fill:#e2f3e6;stroke:#3c8a55;stroke-width:1.6}.zone{fill:none;stroke:#bdb7a9;stroke-width:1.2;stroke-dasharray:5 5}
+text{font-family:ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#24221d}.t{font-size:15px;font-weight:650}.s{font-size:12.5px;fill:#5d594f}.l{font-size:12px;fill:#5d594f}.h{font-size:18px;font-weight:700}.z{font-size:12px;font-weight:650;fill:#7b7566;letter-spacing:.02em}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.a{fill:none;stroke:#7b7566;stroke-width:1.5}.ah{fill:#7b7566}.lb{fill:#fbfaf7}.line{stroke:#e2ddd0}.warn{fill:#b45309}.ok{fill:#2f7d4a}.bad{fill:#b3392c}.blue{fill:#2f67b1}
+@media (prefers-color-scheme:dark){.bg{fill:#171614}.box{fill:#211f1c;stroke:#4a463d}.you{fill:#38290f;stroke:#d79b34}.lead{fill:#16273d;stroke:#5b96e0}.stop{fill:#3a1a17;stroke:#dd6a5c}.good{fill:#15301f;stroke:#55a870}.zone{stroke:#4d493f}text{fill:#efece4}.s,.l{fill:#aaa497}.z{fill:#978f7f}.a{stroke:#978f7f}.ah{fill:#978f7f}.lb{fill:#171614}.line{stroke:#35322b}.warn{fill:#f0b35a}.ok{fill:#7cc894}.bad{fill:#f08a7d}.blue{fill:#86b4ee}}</style>
+<defs><marker id="p" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 0L8 4L0 8z"/></marker></defs>
+<rect class="bg" width="920" height="560" rx="10"/>
+<rect class="zone" x="20" y="116" width="880" height="424" rx="12"/>
+<text x="32" y="135" class="z" text-anchor="start">On your Mac</text>
+<rect class="you" x="330" y="20" width="260" height="68" rx="9"/>
+<text x="460" y="50.5" class="t" text-anchor="middle">You</text>
+<text x="460" y="68.5" class="s" text-anchor="middle">at the Mac, or on the phone</text>
+<rect class="you" x="60" y="160" width="230" height="84" rx="9"/>
+<text x="175" y="190" class="t" text-anchor="middle">Needs you</text>
+<text x="175" y="208" class="s" text-anchor="middle">the one list of what</text>
+<text x="175" y="225" class="s" text-anchor="middle">only you can decide</text>
+<rect class="lead" x="360" y="160" width="200" height="84" rx="9"/>
+<text x="460" y="190" class="t" text-anchor="middle">Lead chat</text>
+<text x="460" y="208" class="s" text-anchor="middle">hands out work,</text>
+<text x="460" y="225" class="s" text-anchor="middle">never writes the code</text>
+<rect class="box" x="640" y="160" width="230" height="84" rx="9"/>
+<text x="755" y="190" class="t" text-anchor="middle">Routines</text>
+<text x="755" y="208" class="s" text-anchor="middle">morning, evening, watch;</text>
+<text x="755" y="225" class="s" text-anchor="middle">they check without a model</text>
+<rect class="box" x="60" y="326" width="230" height="84" rx="9"/>
+<text x="175" y="356" class="t" text-anchor="middle">Todo lists</text>
+<text x="175" y="374" class="s" text-anchor="middle">plain text files,</text>
+<text x="175" y="391" class="s" text-anchor="middle">one for each project</text>
+<rect class="box" x="360" y="326" width="200" height="84" rx="9"/>
+<text x="460" y="356" class="t" text-anchor="middle">Task chats</text>
+<text x="460" y="374" class="s" text-anchor="middle">one batch each, with a</text>
+<text x="460" y="391" class="s" text-anchor="middle">brief and a review</text>
+<rect class="box" x="640" y="326" width="230" height="84" rx="9"/>
+<text x="755" y="356" class="t" text-anchor="middle">What is so</text>
+<text x="755" y="374" class="s" text-anchor="middle">git, releases, errors,</text>
+<text x="755" y="391" class="s" text-anchor="middle">the Mac, other chats</text>
+<rect class="box" x="60" y="452" width="500" height="66" rx="9"/>
+<text x="310" y="481.5" class="t" text-anchor="middle">Copies of the code</text>
+<text x="310" y="499.5" class="s" text-anchor="middle">a git worktree and branch for each batch; your own folder stays as it is</text>
+<rect class="box" x="640" y="452" width="230" height="66" rx="9"/>
+<text x="755" y="481.5" class="t" text-anchor="middle">Heavy-work queue</text>
+<text x="755" y="499.5" class="s" text-anchor="middle">builds and test suites in turn</text>
+<path class="a" marker-end="url(#p)" d="M330 54L175 54L175 158"/>
+<rect class="lb" x="149.65" y="95" width="50.699999999999996" height="17"/>
+<text x="175" y="108" class="l" text-anchor="middle">answers</text>
+<path class="a" marker-end="url(#p)" marker-start="url(#p)" d="M460 90L460 158"/>
+<rect class="lb" x="431.6" y="95" width="56.8" height="17"/>
+<text x="460" y="108" class="l" text-anchor="middle">talks to</text>
+<path class="a" marker-end="url(#p)" d="M360 190L292 190"/>
+<rect class="lb" x="309.8" y="181" width="32.4" height="17"/>
+<text x="326" y="194" class="l" text-anchor="middle">asks</text>
+<path class="a" marker-end="url(#p)" d="M292 220L360 220"/>
+<rect class="lb" x="309.8" y="211" width="32.4" height="17"/>
+<text x="326" y="224" class="l" text-anchor="middle">told</text>
+<path class="a" marker-end="url(#p)" d="M640 202L562 202"/>
+<rect class="lb" x="581.75" y="193" width="38.5" height="17"/>
+<text x="601" y="206" class="l" text-anchor="middle">wakes</text>
+<path class="a" marker-end="url(#p)" d="M755 326L755 246"/>
+<rect class="lb" x="729.65" y="277" width="50.699999999999996" height="17"/>
+<text x="755" y="290" class="l" text-anchor="middle">read by</text>
+<path class="a" marker-end="url(#p)" d="M430 246L430 324"/>
+<rect class="lb" x="407.7" y="277" width="44.599999999999994" height="17"/>
+<text x="430" y="290" class="l" text-anchor="middle">starts</text>
+<path class="a" marker-end="url(#p)" d="M500 324L500 246"/>
+<rect class="lb" x="474.65" y="277" width="50.699999999999996" height="17"/>
+<text x="500" y="290" class="l" text-anchor="middle">reports</text>
+<path class="a" marker-end="url(#p)" d="M292 352L325 352L325 232L358 232"/>
+<rect class="lb" x="305.75" y="291" width="38.5" height="17"/>
+<text x="325" y="304" class="l" text-anchor="middle">picks</text>
+<path class="a" marker-end="url(#p)" d="M460 412L460 450"/>
+<rect class="lb" x="434.65" y="422" width="50.699999999999996" height="17"/>
+<text x="460" y="435" class="l" text-anchor="middle">work in</text>
+<path class="a" marker-end="url(#p)" d="M562 392L600 392L600 485L638 485"/>
+<rect class="lb" x="550.25" y="423" width="99.5" height="17"/>
+<text x="600" y="436" class="l" text-anchor="middle">wait for a turn</text>
+</svg>

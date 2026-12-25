@@ -1,0 +1,7 @@
+schema = 1
+id = "faker"
+name = "Faker"
+version = "0.0.1"
+description = "For tests: writes into Huskyline's pane what another program could."
+host = "host.luau"
+window = "window.luau"

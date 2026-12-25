@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer as createHttp, request} from 'node:http';
+import {connect, createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ROOT, TERN} from '../../src/util.mjs';
+
+export const noTern = existsSync(TERN) ? false : 'Tern is not installed';
+
+const PHONE = ['size 390 844 3', 'phone', 'home-indicator 34'];
+const freePort = () => new Promise(done => {
+  const probe = createServer().listen(0, '127.0.0.1', () => {
+    const {port} = probe.address();
+    probe.close(() => done(port));
+  });
+});
+
+/**
+ * Huskyline's plugin in a Tern that draws to no screen, with a server, data and settings of its own. Nothing of it
+ * reaches the owner's Tern, chats or list. `config` is what `config.json` holds; `prepare(dir)` runs before the server.
+ */
+export const openTern = async (t, {phone = false, size = [1280, 860], config = {me: {name: 'Kim'}, areas: []}, prepare, plugin = join(ROOT, 'tern')} = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'wbp-'));
+  for (const folder of ['home', 'config', 'fix/tern', 'fix/tern-plugins/fixtures', 'shots']) mkdirSync(join(dir, folder), {recursive: true});
+  // Tern 1.0.1 loads no plugin of ours without a window, except from where its own test plugins would be.
+  for (const [name, folder] of [['huskyline', plugin], ['faker', join(ROOT, 'test/fixtures/faker')]]) writeFileSync(join(dir, `fix/tern-plugins/fixtures/${name}.path`), `${folder}\n`);
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, ...(typeof config === 'function' ? config(dir) : config)}));
+  writeFileSync(join(dir, 'last-tidy.json'), JSON.stringify({at: Date.now()}));
+  await prepare?.(dir);
+  const port = await freePort();
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('TERN'))),
+    HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TERN: '/usr/bin/false', FAKED: join(dir, 'faked'),
+  };
+  const started = [];
+  const start = () => {
+    const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env});
+    started.push(server);
+    return server;
+  };
+  let server = start();
+  const api = async (method, body = {}) => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {method: 'POST', headers: {'content-type': 'application/json', connection: 'close'}, body: JSON.stringify(body)});
+    const value = await res.json();
+    if (!res.ok) throw new Error(value.error);
+    return value;
+  };
+  const until = async (work, what, seconds = 10) => {
+    for (let i = 0; i < seconds * 20; i++) {
+      const found = await Promise.resolve().then(work).catch(() => null);
+      if (found) return found;
+      await new Promise(done => setTimeout(done, 50));
+    }
+    throw new Error(`Did not happen within ${seconds} seconds: ${what}`);
+  };
+  await until(() => api('version'), 'the server starts', 60);
+
+  // Tern reaches the server through here, so that a test can lose the replies to what `lost` matches.
+  let lost = null;
+  const instead = new Map();
+  const asked = [];
+  const between = createHttp((req, res) => {
+    const other = instead.get(req.url);
+    if (other !== undefined) {
+      let body = '';
+      req.on('data', chunk => (body += chunk)).on('end', async () => {
+        asked.push([req.url.replace('/api/', ''), JSON.parse(body)]);
+        const text = typeof other === 'function' ? await other() : other;
+        res.writeHead(200, {'content-type': 'application/json'}).end(text);
+      });
+      return;
+    }
+    const on = request({host: '127.0.0.1', port, path: req.url, method: req.method, headers: req.headers}, reply => {
+      if (lost?.test(req.url)) return reply.resume().on('end', () => res.destroy());
+      res.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(res);
+    }).on('error', () => res.destroy());
+    req.pipe(on);
+  });
+  await new Promise(done => between.listen(0, '127.0.0.1', done));
+  t.after(() => between.close());
+
+  const control = join(dir, 'c.sock');
+  const tern = spawn(TERN, ['serve', '--control', control, '--out', join(dir, 'shots')], {stdio: 'ignore', env: {...env, HUSKYLINE_PORT: String(between.address().port), TERN_CONFIG_DIR: join(dir, 'config'), STENCIL_LOG_DIR: join(dir, 'logs'), STENCIL_FIXTURE_ROOT: join(dir, 'fix/tern')}});
+  started.push(tern);
+  t.after(async () => {
+    for (const child of started) child.kill('SIGKILL');
+    const log = readdirSync(join(dir, 'logs')).map(name => readFileSync(join(dir, 'logs', name), 'utf8')).join('');
+    rmSync(dir, {recursive: true, force: true, maxRetries: 5});
+    // A handler that failed shows only as something missing in the pane.
+    assert.equal(log.match(/.*plugin handler failed.*/)?.[0], undefined);
+  });
+  const socket = await until(() => new Promise((done, fail) => {
+    const s = connect(control, () => done(s)).on('error', fail);
+  }), 'Tern starts', 60);
+  let rest = '';
+  const waiting = [];
+  socket.setEncoding('utf8').on('data', chunk => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop();
+    for (const line of lines) waiting.shift()?.(line);
+  });
+  /** One of Tern's script commands (its docs, `scripts/`). */
+  const tell = async line => {
+    const reply = JSON.parse(await new Promise(done => {
+      waiting.push(done);
+      socket.write(`${line}\n`);
+    }));
+    if (!reply.ok) throw new Error(`${line}: ${reply.error}`);
+    return reply;
+  };
+  /** Tern cuts the text of each element short, so all of them are asked for. */
+  const drawn = async () => (await tell('tree .sf')).nodes.map(n => `${n.text ?? ''}${n.value ?? ''}`).join('\n');
+  const node = key => `[data-id$='${key}']`;
+  const pane = {
+    dir, api, tell, until, drawn,
+    shows: text => until(async () => {
+      await tell('wait 20');
+      return (await drawn()).includes(text);
+    }, `the pane shows “${text}”`),
+    /** Presses what has this key in the view. */
+    press: async key => {
+      await until(async () => (await tell(`tree ${node(key)}`)).nodes.length > 0, `${key} is there`).catch(async error => {
+        throw new Error(`${error.message}\n${(await drawn()).slice(0, 4000)}`);
+      });
+      await tell(`click "${node(key)}"`);
+    },
+    lose: pattern => (lost = pattern),
+    /** What was asked of a method that got its answer from `answerWith`. */
+    asked: method => asked.filter(([name]) => name === method).map(([, body]) => body),
+    /** What a method is answered with, until null: a text, or a function that gives one when it likes. The server does not hear of it. */
+    answerWith: (text, method = 'needs') => (text === null ? instead.delete(`/api/${method}`) : instead.set(`/api/${method}`, text)),
+    stopServer: () => server.kill('SIGKILL'),
+    startServer: async () => {
+      server = start();
+      await until(() => api('version'), 'the server starts again');
+    },
+    /** Another plugin writes this into the Huskyline pane, as `tern send` or any program on this Mac could. */
+    fake: async text => {
+      writeFileSync(join(dir, 'faked'), text);
+      await tell('plugins run plugin.faker.fake');
+    },
+  };
+  for (const line of [...(phone ? PHONE : [`size ${size.join(' ')} 2`]), 'ready', 'plugins fixtures']) await tell(line);
+  return pane;
+};
+
+export const openPane = async (t, title, options) => {
+  const pane = await openTern(t, options);
+  await options?.seed?.(pane);
+  await pane.tell(`palette "New ${title} block"`);
+  await pane.tell('key Enter');
+  return pane;
+};

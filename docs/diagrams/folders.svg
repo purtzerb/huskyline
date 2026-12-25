@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" width="920" height="350" role="img" aria-labelledby="t d">
+<title id="t">What is where</title>
+<desc id="d">The code is public and the same for everybody. Your private folder holds settings, rules, project map and todo lists. What Huskyline remembers is in a data folder, sign-ins are in the Keychain, and code copies in a cache folder. Only the code comes from outside; updates never touch the rest.</desc>
+<style>
+.bg{fill:#fbfaf7}.box{fill:#fff;stroke:#c9c4b8;stroke-width:1.3}.you{fill:#fff1d6;stroke:#c98a1b;stroke-width:1.6}.lead{fill:#e3eefc;stroke:#3b76c4;stroke-width:1.6}.stop{fill:#fde7e4;stroke:#c2483a;stroke-width:1.6}.good{fill:#e2f3e6;stroke:#3c8a55;stroke-width:1.6}.zone{fill:none;stroke:#bdb7a9;stroke-width:1.2;stroke-dasharray:5 5}
+text{font-family:ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#24221d}.t{font-size:15px;font-weight:650}.s{font-size:12.5px;fill:#5d594f}.l{font-size:12px;fill:#5d594f}.h{font-size:18px;font-weight:700}.z{font-size:12px;font-weight:650;fill:#7b7566;letter-spacing:.02em}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.a{fill:none;stroke:#7b7566;stroke-width:1.5}.ah{fill:#7b7566}.lb{fill:#fbfaf7}.line{stroke:#e2ddd0}.warn{fill:#b45309}.ok{fill:#2f7d4a}.bad{fill:#b3392c}.blue{fill:#2f67b1}
+@media (prefers-color-scheme:dark){.bg{fill:#171614}.box{fill:#211f1c;stroke:#4a463d}.you{fill:#38290f;stroke:#d79b34}.lead{fill:#16273d;stroke:#5b96e0}.stop{fill:#3a1a17;stroke:#dd6a5c}.good{fill:#15301f;stroke:#55a870}.zone{stroke:#4d493f}text{fill:#efece4}.s,.l{fill:#aaa497}.z{fill:#978f7f}.a{stroke:#978f7f}.ah{fill:#978f7f}.lb{fill:#171614}.line{stroke:#35322b}.warn{fill:#f0b35a}.ok{fill:#7cc894}.bad{fill:#f08a7d}.blue{fill:#86b4ee}}</style>
+<defs><marker id="p" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 0L8 4L0 8z"/></marker></defs>
+<rect class="bg" width="920" height="350" rx="10"/>
+<rect class="good" x="30" y="40" width="250" height="120" rx="9"/>
+<text x="155" y="79.5" class="t" text-anchor="middle">The code</text>
+<text x="155" y="97.5" class="s" text-anchor="middle">this repository</text>
+<text x="155" y="114.5" class="s" text-anchor="middle">the same for everybody</text>
+<text x="155" y="131.5" class="s" text-anchor="middle">git pull brings the new version</text>
+<rect class="zone" x="320" y="24" width="575" height="302" rx="12"/>
+<text x="332" y="43" class="z" text-anchor="start">Yours: never in this repository</text>
+<rect class="you" x="345" y="56" width="260" height="104" rx="9"/>
+<text x="475" y="87.5" class="t" text-anchor="middle">~/.config/huskyline</text>
+<text x="475" y="105.5" class="s" text-anchor="middle">config.json, todos/</text>
+<text x="475" y="122.5" class="s" text-anchor="middle">lead/: rules, project map</text>
+<text x="475" y="139.5" class="s" text-anchor="middle">a small git repo of its own</text>
+<rect class="box" x="625" y="56" width="250" height="104" rx="9"/>
+<text x="750" y="87.5" class="t" text-anchor="middle">~/.local/state/huskyline</text>
+<text x="750" y="105.5" class="s" text-anchor="middle">answers, decisions, routines</text>
+<text x="750" y="122.5" class="s" text-anchor="middle">a copy each day, 14 kept</text>
+<text x="750" y="139.5" class="s" text-anchor="middle">readable by you alone</text>
+<rect class="box" x="345" y="206" width="260" height="94" rx="9"/>
+<text x="475" y="241" class="t" text-anchor="middle">macOS Keychain</text>
+<text x="475" y="259" class="s" text-anchor="middle">sign-ins to Google, Slack,</text>
+<text x="475" y="276" class="s" text-anchor="middle">PostHog, databases</text>
+<rect class="box" x="625" y="206" width="250" height="94" rx="9"/>
+<text x="750" y="241" class="t" text-anchor="middle">~/.cache/huskyline-tasks</text>
+<text x="750" y="259" class="s" text-anchor="middle">copies of the code,</text>
+<text x="750" y="276" class="s" text-anchor="middle">one folder for each batch</text>
+<path class="a" marker-end="url(#p)" d="M282 100L343 100"/>
+<rect class="lb" x="292.75" y="75" width="38.5" height="17"/>
+<text x="312" y="88" class="l" text-anchor="middle">reads</text>
+<text x="30" y="200" class="s" text-anchor="start">Placed in other programs, and taken</text>
+<text x="30" y="218" class="s" text-anchor="start">out again by the uninstall:</text>
+<text x="30" y="244" class="m" text-anchor="start">~/.omp/agent/extensions/huskyline-*</text>
+<text x="30" y="264" class="m" text-anchor="start">~/.claude/settings.json (hooks)</text>
+<text x="30" y="284" class="m" text-anchor="start">~/.local/bin/huskyline</text>
+<text x="30" y="304" class="m" text-anchor="start">two Tern plugins</text>
+</svg>

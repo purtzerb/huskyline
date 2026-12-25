@@ -1,0 +1,6 @@
+schema = 1
+id = "huskyline-server"
+name = "Huskyline server"
+version = "0.1.0"
+description = "Starts the Huskyline server at login and brings it back when it stops."
+host = "host.luau"

@@ -1,0 +1,53 @@
+# Safety
+
+## The server
+
+- It listens on `127.0.0.1:4727`, never on the network.
+- It refuses requests whose `Host` is not this computer and whose `Origin` is another page, so a web page you visit cannot use it.
+- **It has no password.** Any program on this Mac can call it, **also one of another user account**: it can read your chats and lists, and start agents.
+  Do not use it on a Mac you share with people you do not trust.
+- Answers on the Needs page and changes to routines also need a key that stands in the page. That stops mistakes, not a program that reads the page first.
+
+## What agents may do
+
+Huskyline starts omp and Claude Code with your normal settings. What they may run, write and send is decided there, not here. Huskyline adds:
+
+- rules in every brief: no push, merge or release
+- a second release is refused while one runs (for release scripts it recognises)
+- approvals that name the exact commit, and that no message between chats can give
+
+None of this stops an agent that ignores it. Give agents accounts that cannot do what must never happen.
+
+## What is sent where
+
+Huskyline has no server of its own. Out of the box it only talks to the `origin` of your repositories (`git fetch`) and asks for the address of github.com to see
+whether you are online. Your agents talk to the makers of their models, as they do without Huskyline.
+
+| When | Who gets what |
+|---|---|
+| Your chat messages a Claude chat (`huskyline tell`) | Anthropic: the message, through a small Claude that passes it on |
+| `features.map` | Anthropic: the project map and copies of committed files that changed. Files that look as if they hold a secret are held back |
+| `sync.sources` | Google and Slack: read-only requests. Anthropic: the messages, without those that look private, to be sorted |
+| `sentry`, `watch` | Sentry, Vercel, PostHog, Slack: read-only requests |
+| `features.gemini` | Google: the task and the code in that one folder |
+| `features.memory` | Google, Slack: read-only requests. Anthropic: messages, meeting notes, reports and what you wrote to chats of your projects, without keys, codes and anything about health |
+| `googleAdmin` | Google: reads users and groups of that domain; changes groups only when told to, each noted with its way back |
+| `features.printer` | Anthropic: camera pictures of the plate |
+| `features.data` | Your own MongoDB only |
+
+## Keys
+
+- Sign-ins are in the macOS Keychain, in no file. Google and Slack are asked for reading only, and a token that could do more is refused. The one
+  exception is `googleAdmin.account`, which may also change groups of its domain.
+- The production database login is locked with a key of the Secure Enclave: each use asks for Touch ID or your password.
+- Text of chats is masked before it is shown: what looks like a password, key or token becomes dots. A secret of an unusual shape gets through.
+
+## What it deletes
+
+Nothing, unless `features.cleanup` is on. Then a code copy goes only when its work is on the live branch, nothing is unsaved, no program is in it and it was idle.
+What was removed is noted with branch and commit, so `git worktree add` brings it back.
+
+## Sharing a copy of your own
+
+Your settings are outside the repository. Put words that must never get into it, such as names of customers, into
+`~/.config/huskyline/private-words.txt`, one to a line. `npm test` fails when one turns up. It cannot know a word that is not on the list.

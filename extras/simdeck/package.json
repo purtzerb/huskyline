@@ -1,0 +1,21 @@
+{
+  "name": "simdeck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "iOS simulator and Android emulator side by side in Tern, with logs, metrics and agent access",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@expo/serve-sim": "^0.15.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "start": "node src/cli.mjs up"
+  }
+}
