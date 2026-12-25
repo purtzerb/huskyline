@@ -1,12 +1,16 @@
 #!/usr/bin/env node
+import {resolve} from 'node:path';
 import {BASE_URL, needsFeature, OWNER} from './util.mjs';
-import {forgetCrashes, serviceOff, serviceOn, serviceStatus, startServer, stopServer, whileStopped} from './service.mjs';
+import {forgetCrashes, serverState, serviceOff, serviceOn, serviceStatus, startServer, stopServer, whileStopped} from './service.mjs';
 
 /** Only the lead chat and the owner's own terminal change data. The id a chat gives can be faked; the question on the screen cannot. */
 const dataChanges = async (from, {writing = false} = {}) => {
   needsFeature('data');
-  const [{createDataChanges}, {listChats}, {isLead}] = await Promise.all([import('./data-change.mjs'), import('./chats.mjs'), import('./lead.mjs')]);
-  const lead = from && (await listChats()).some(c => c.id === from && isLead(c));
+  const [{createDataChanges}, {listChats}, {covers, leadOf, outside}, {loadConfig}] = await Promise.all([import('./data-change.mjs'), import('./chats.mjs'), import('./lead.mjs'), import('./util.mjs')]);
+  const chat = from && (await listChats()).find(c => c.id === from);
+  const lead = chat && leadOf(chat);
+  const project = loadConfig().find(a => a.data)?.name;
+  if (lead && !covers(lead, project)) throw new Error(outside(lead, `The data of ${project ?? 'that project'}`));
   if (writing && from && !lead) throw new Error('Only the lead chat changes data. Tell it what you need.');
   // Without an id it may still be a program that lost it.
   if (writing && !from && !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error(`Only the lead chat changes data, or ${OWNER} in Terminal.`);
@@ -15,13 +19,27 @@ const dataChanges = async (from, {writing = false} = {}) => {
 
 /** The owner's memory is for the lead chat and for the owner at the keyboard, never for another chat, an agent or a script. */
 const forLead = async from => {
-  const {isLeadId} = await import('./lead.mjs');
-  if (from ? !(await isLeadId(from)) : !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error(`Only the lead chat is given ${OWNER}'s memory. Ask it for what your work needs.`);
+  const {isMain, leadById} = await import('./lead.mjs');
+  if (from ? !isMain(await leadById(from)) : !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error(`Only the lead chat is given ${OWNER}'s memory. Ask it for what your work needs.`);
 };
 const memoryOf = async from => {
   needsFeature('memory');
   await forLead(from);
   return (await import('./memory.mjs')).createMemory();
+};
+
+/** Every lead and agent reads these word for word, so only a lead or the owner writes them. */
+const leads = async ({from}, what, work) => {
+  const {isLeadId} = await import('./lead.mjs');
+  if (from ? !(await isLeadId(from)) : !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error(`Only a lead chat ${what}. Tell it what you learned.`);
+  return work((await import('./lessons.mjs')).createLessons());
+};
+
+/** Tests of the memory, by runs of their own that see either the sources or the memory, never both. */
+const checkOf = async from => {
+  const memory = await memoryOf(from);
+  const [{createCheck}, {createRecall}, {createGather, createMessages}] = await Promise.all([import('./memory-check.mjs'), import('./recall.mjs'), import('./recall-live.mjs')]);
+  return createCheck({memory, recall: createRecall({memory, messages: createMessages({from})}).recall, gather: createGather({from})});
 };
 
 // These must work when the server does not, so they run here and never start it on the way. Loaded only when asked for,
@@ -50,22 +68,99 @@ const HERE = {
       const {hiddenLine} = await import('./data-logins.mjs');
       return createPrinter().setup(given, {ask: hiddenLine, say: text => console.error(text)});
     }
-    const [{listChats}, {isLead}] = await Promise.all([import('./chats.mjs'), import('./lead.mjs')]);
-    const chat = from && (await listChats()).some(c => c.id === from && isLead(c)) ? from : undefined;
+    const [{listChats}, {isMain, leadOf}] = await Promise.all([import('./chats.mjs'), import('./lead.mjs')]);
+    const chat = from && (await listChats()).some(c => c.id === from && isMain(leadOf(c))) ? from : undefined;
     return createPrinter().run({...given, chat});
+  },
+  // Here and not in the server: which chat asks, and from which folder, is known here only.
+  trust: async ({from: _, ...given}) => {
+    const {createTrust, whoRuns} = await import('./trust.mjs');
+    const trust = createTrust();
+    const who = whoRuns();
+    if (given.bad) return trust.wentWrong(given, {who});
+    if (given.undo) return trust.undo(given, {who});
+    if (given.history) return trust.history(given);
+    if (given.project) return trust.set(given, {who});
+    const {projects, always, alone} = await trust.view();
+    return {projects: projects.map(p => p.says), always, wentByThemselves: alone};
+  },
+  /** Turns the check of what leaves this Mac on or off, for omp, Claude Code and git. */
+  trustSetup: async ({from, ...given}) => {
+    if (!given.dryRun) await forLead(from).catch(() => {
+      throw new Error('Only the main lead turns this on or off, or the owner of this Mac in Terminal');
+    });
+    return (await import('./trust-setup.mjs')).createTrustSetup()(given);
+  },
+  approve: async ({from: _, ...given}) => {
+    const {createTrust, whoRuns} = await import('./trust.mjs');
+    return createTrust().approve(given, {who: whoRuns()});
   },
   serviceOn,
   serviceOff,
-  startPage: async ({project}) => (await import('./start-page.mjs')).createStartPage().page({project, cwd: process.cwd()}),
+  thenShow: async given => (await import('./then.mjs')).createThen().show(given),
+  startPage: async ({project, cwd = process.cwd()}) => (await import('./start-page.mjs')).createStartPage().page({project, cwd}),
   serviceStatus,
   recall: async ({from, ...given}) => {
-    const memory = await memoryOf(from);
-    const [{createRecall}, {createLive}] = await Promise.all([import('./recall.mjs'), import('./recall-live.mjs')]);
-    return createRecall({memory, live: createLive({from})}).recall(given);
+    const {createAsked} = await import('./recall-asked.mjs');
+    const memory = await memoryOf(from).catch(async error => {
+      if (given.job !== undefined) await createAsked().fail(given.job, error);
+      throw error;
+    });
+    const [{createRecall}, {createLive, createMessages}] = await Promise.all([import('./recall.mjs'), import('./recall-live.mjs')]);
+    const {recall} = createRecall({memory, live: createLive({from}), ...(given.live !== false && {messages: createMessages({from})})});
+    if (given.job === undefined && given.more === undefined && given.asked === undefined) return recall(given);
+    // In the owner's own Terminal it stays in this program: another one would be nobody it may answer.
+    if (!from && given.asked !== undefined) return recall(given, {early: text => console.log(`${text}\n\nStill looking in mail and Slack …\n`)});
+    const asked = createAsked();
+    return given.job !== undefined ? asked.work(given.job, recall) : given.more !== undefined ? asked.more(given.more) : asked.ask(given);
   },
-  memory: async ({from}) => (await memoryOf(from)).always(),
+  memory: async ({from}) => {
+    const {isMain, limitsOf} = await import('./lead.mjs');
+    const lead = from && (await limitsOf(from));
+    if (lead && !isMain(lead)) return (await (await import('./lead-memory.mjs')).createLeadMemory().availability()) || `Nothing is known about how ${OWNER} is available. The rest of their memory is the main lead's.`;
+    return (await memoryOf(from)).always();
+  },
   remember: async ({from, ...given}) => (await memoryOf(from)).remember(given),
+  correct: async ({from, ...given}) => (await memoryOf(from)).correct(given),
+  /** The topics in their groups, and what the owner says about them in the chat: where one belongs, or that two were joined wrongly. */
+  topics: async ({from, move, places, split}) => {
+    const memory = await memoryOf(from);
+    const {createMemoryView} = await import('./memory-view.mjs');
+    const view = createMemoryView({memory});
+    if (split !== undefined) return view.split({joined: split});
+    if (move !== undefined) {
+      const [page] = memory.store().pagesNamed(move);
+      return view.move({id: page?.id, places});
+    }
+    const name = p => `${p.name} (${p.facts}${p.open ? `, ${p.open} open` : ''})`;
+    const tree = (await view.topics()).flatMap(p => [`# ${p.name}`, ...p.groups.map(g => `- ${g.name}: ${[...g.pages.map(name), ...(g.smaller.length ? [`smaller: ${g.smaller.map(s => s.name).join(', ')}`] : [])].join(', ')}`)]);
+    return [...tree, '# Joined', ...(await view.joined()).map(j => `- ${j.id}: ${j.name} is now ${j.into.name}`)].join('\n');
+  },
   forget: async ({from, ...given}) => (await memoryOf(from)).forget(given),
+  // Prices are public, so any chat reads them. Reading all sources anew costs, so only a lead has it done.
+  offers: async ({from, ...given}) => {
+    const {createOffers} = await import('./offers.mjs');
+    return given.check || given.again ? leads({from}, 'has prices and fees read anew', () => createOffers().offers(given)) : Object.entries((await createOffers().offers(given)).pages).map(([name, text]) => `# ${name}\n${text || 'Not written yet.'}`).join('\n\n');
+  },
+  // How the owner will be there, without what for. `add` for what they said, `drop` when it does not hold any more.
+  available: async ({from, add, drop}) => {
+    const memory = await memoryOf(from);
+    const [{createAvailability}, {momentOf}] = await Promise.all([import('./availability.mjs'), import('./when.mjs')]);
+    const times = e => ({...e, from: momentOf(e.from), until: momentOf(e.until, {end: true}) + (/^\d{4}-\d{2}-\d{2}$/.test(e.until) ? 1 : 0), allDay: /^\d{4}-\d{2}-\d{2}$/.test(e.from)});
+    if (add) await createAvailability().note([times(add)]);
+    if (drop) await createAvailability().drop(times(drop));
+    return memory.availability();
+  },
+  lesson: async given => leads(given, 'saves lessons', l => l.lesson(given)),
+  lessons: async ({from: _, ...given}) => (await import('./lessons.mjs')).createLessons().lessons(given),
+  lessonsWeek: async () => (await import('./lessons.mjs')).createLessons().week(),
+  prefer: async given => leads(given, `saves how ${OWNER} wants things`, l => l.prefer(given)),
+  preferences: async ({from}) => {
+    const all = await (await import('./lessons.mjs')).createLessons().preferences();
+    // Their own words are for the main lead; what to do is enough for everybody else.
+    return forLead(from).then(() => all, () => all.map(({words: _, ...p}) => p));
+  },
+  undo: async given => leads(given, `undoes how ${OWNER} wants things`, l => l.undo(given)),
   memoryExport: async ({from, to, private: open = false}) => {
     if (open && from) throw new Error(`Private facts are only written out for ${OWNER}, in Terminal`);
     return (await memoryOf(from)).exportTo({to: (await import('./util.mjs')).expand(to ?? ''), open});
@@ -74,20 +169,38 @@ const HERE = {
     const memory = await memoryOf(from);
     return whileStopped(() => memory.restore(day)).finally(() => startServer());
   },
+  memoryExam: async ({from, ...given}) => (await checkOf(from)).exam(given),
+  memoryAudit: async ({from, ...given}) => (await checkOf(from)).audit(given),
+  memoryMissed: async ({from, ...given}) => (await checkOf(from)).missed(given),
+  memoryWeek: async ({from}) => (await checkOf(from)).week(),
   // Here as well: the first time takes the better part of an hour.
   memoryRead: async ({from, ...given}) => {
     const memory = await memoryOf(from);
     const [{createReader}, {syncSettings}] = await Promise.all([import('./memory-read.mjs'), import('./sync.mjs')]);
-    return createReader({memory, settings: syncSettings}).read(given);
+    return createReader({memory, settings: syncSettings}).read({...given, byHand: true});
   },
-  restart: async () => {
+  smoke: async ({folder, seconds} = {}) => {
+    const result = await (await import('./smoke.mjs')).smoke({folder: folder && resolve(folder), seconds});
+    if (!result.ok) process.exitCode = 1;
+    return result;
+  },
+  restart: async ({force} = {}) => {
+    // With none that answers there is nothing to keep, and a new one can only be better.
+    let slow;
+    if (!force && (await serverState()) === 'up') {
+      const {ok, problems, ...found} = await (await import('./smoke.mjs')).smoke();
+      if (!ok) throw new Error(`Not restarted: the server that runs is kept, as the new one failed its check (\`huskyline smoke\`).\n- ${problems.join('\n- ')}\nPut that right, or \`huskyline restart '{"force":true}'\`.`);
+      ({slow} = found);
+    }
     await stopServer();
     forgetCrashes();
     await startServer();
-    return {restarted: true};
+    return {restarted: true, ...(slow && {slow})};
   },
   backups: async () => (await import('./backup.mjs')).listBackups(),
   restore: async ({name, file}) => {
+    // Only ever adds what is missing, so nothing has to stand still for it.
+    if (file === 'then') return (await import('./then.mjs')).restoreThen(name);
     const {restoreBackup} = await import('./backup.mjs');
     try {
       return await whileStopped(() => restoreBackup(name, undefined, {file}));
@@ -98,7 +211,7 @@ const HERE = {
   },
 };
 
-const [asked = 'up', given = '{}'] = process.argv.slice(2);
+let [asked = 'up', given = '{}'] = process.argv.slice(2);
 /** `huskyline work` is the list of all work; one piece of it with an id. The page's own reading of chats and copies has the name on the server. */
 const method = asked !== 'work' ? asked : /"id"/.test(given) ? 'workOne' : 'workPage';
 try {
@@ -107,8 +220,18 @@ try {
   // Both agents tell their commands which chat they belong to, so a message carries its sender by itself.
   // Claude's comes first: a Claude started from an omp chat's shell still has that chat's id around.
   const from = process.env.CLAUDE_CODE_SESSION_ID || process.env.PI_SESSION_ID;
-  const signed = ['dataPlan', 'dataApply', 'dataUndo', 'dataLog', 'printer', 'taskStart', 'tell', 'need', 'needAnswer', 'needClose', 'routineSet', 'routineRemove', 'routineRun', 'remindMe', 'remindCancel', 'slackRecent', 'slackRead', 'slackSearch', 'slackImage', 'mailSearch', 'mailRead', 'calendarDay', 'driveSearch', 'driveRead', 'mapNote', 'mapSync', 'mapAllow', 'mapSettled', 'googleAdmin', 'handover', 'decide', 'contradictionFine', 'recall', 'memory', 'remember', 'forget', 'memoryExport', 'memoryRestore', 'memoryRead', 'workPage', 'workAdd', 'workSet', 'workDue', 'workSent'].includes(method);
-  const params = signed ? JSON.stringify({...JSON.parse(given), from}) : given;
+  const signed = ['show', 'firstRun', 'firstLook', 'firstAllow', 'firstPrepare', 'firstAnswer', 'firstLeave', 'firstMemory', 'dataPlan', 'dataApply', 'dataUndo', 'dataLog', 'printer', 'taskStart', 'tell', 'need', 'needs', 'needAnswer', 'needClose', 'needLooked', 'routineSet', 'routineRemove', 'routineRun', 'remindMe', 'remindCancel', 'slackRecent', 'slackRead', 'slackSearch', 'slackImage', 'mailSearch', 'mailRead', 'calendarDay', 'driveSearch', 'driveRead', 'mapNote', 'mapSync', 'mapAllow', 'mapSettled', 'googleAdmin', 'handover', 'decide', 'contradictionFine', 'recall', 'memory', 'remember', 'correct', 'topics', 'forget', 'memoryExport', 'memoryRestore', 'memoryRead', 'memoryExam', 'memoryAudit', 'memoryMissed', 'memoryWeek', 'available', 'offers', 'lesson', 'prefer', 'preferences', 'undo', 'trustSetup', 'workPage', 'workAdd', 'workSet', 'workDue', 'workSent', 'workMay', 'request', 'requestSet', 'requests', 'lineAnswer', 'nightPropose', 'nightStart', 'leadNew', 'leadSet', 'leadRemove', 'leadHand', 'releasePlan'].includes(method);
+  // A lead for some projects says who it is with every command, as most of them answer it with less.
+  const {isMain, limitsOf} = from ? await import('./lead.mjs') : {};
+  const lead = from && (await limitsOf(from));
+  const focused = lead && !isMain(lead);
+  if (focused && Object.hasOwn(HERE, method)) {
+    const {mainsOnly, noLeadNow, OPEN_HERE, readsOf} = await import('./focus.mjs');
+    if (lead.former) throw new Error(noLeadNow);
+    if (method === 'startPage') given = JSON.stringify(await readsOf(lead, JSON.parse(given)));
+    if (!OPEN_HERE.has(method)) throw new Error(mainsOnly(lead, method));
+  }
+  const params = signed || focused ? JSON.stringify({...JSON.parse(given), from}) : given;
   if (method === 'heavy') {
     // Runs here, in the caller's own shell, so that it needs no server and the command keeps its folder and environment.
     const {listQueue, runHeavy} = await import('./heavy.mjs');
@@ -116,10 +239,10 @@ try {
     const cut = rest.indexOf('--');
     if (!rest.length) console.log(JSON.stringify(await listQueue(), null, 2));
     else {
-      const {kind, what} = JSON.parse(rest[0]);
-      process.exitCode = await runHeavy({kind, what, command: cut < 0 ? [] : rest.slice(cut + 1)});
+      const {kind, what, chats, forOwner} = JSON.parse(rest[0]);
+      process.exitCode = await runHeavy({kind, what, chats, forOwner: forOwner === true, command: cut < 0 ? [] : rest.slice(cut + 1)});
     }
-  } else if (method === 'gemini') {
+  } else if (method === 'agy' || method === 'gemini') {
     // Also here: it can run for many minutes, and its answer is text.
     needsFeature('gemini');
     const {createGemini} = await import('./gemini.mjs');

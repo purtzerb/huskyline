@@ -19,6 +19,8 @@ const security = (args, input) => new Promise((done, fail) => {
     clearTimeout(late);
     done({code, said: said.trim()});
   });
+  // It may be done before it has read its input, which is no fault.
+  child.stdin.on('error', () => {});
   child.stdin.end(input ?? '');
 });
 

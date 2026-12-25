@@ -29,6 +29,8 @@ const FREES = /\bgo(?:es)? (?:on|ahead)\b|\bis a go\b|\byou may\b|\bbuild it now
 export const holdOf = text => text.split(/(?<=[.!?])\s+|\n/).find(s => HOLDS.test(s))?.trim() ?? null;
 
 export const branchesIn = text => [...new Set(text.match(/\btask\/[\w-]*\w/g))];
+/** What an order is about, by the names that mean one thing only: a branch, a ticket, a question to the owner, a piece of work. */
+export const keysIn = text => [...new Set([...branchesIn(text), ...(text.match(/(?<![\w&])#\d{2,6}\b|\b(?:need-[0-9a-f]{8}|w-[0-9a-f]{6})\b/g) ?? [])])];
 /** What names a result: the branch or commit it handed over. A plain word or a common file name would match by chance. */
 const namesIn = text => [...branchesIn(text), ...(text.match(/\b(?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}\b/g) ?? []).map(c => c.slice(0, 7))];
 const reportsIn = (text, ref) => (text.match(/(?:reports\/)?[\w-]+\.md\b/g) ?? []).filter(f => f.startsWith('reports/') || f.toLowerCase().includes(ref.toLowerCase())).map(f => f.replace('reports/', ''));
@@ -48,6 +50,8 @@ export const readOrders = () => {
     /** When the program running this chat last ended or started: nothing that ran before went on. */
     restartedAt: 0,
     orders: new Map(),
+    /** What the owner wrote here, the newest last: {id, at, text}, `over` when its turn ended, `worked` when something was done in it. */
+    asks: [],
     /** Each time an agent reported that it was done, by its name. */
     ends: new Map(),
   };
@@ -72,7 +76,7 @@ export const readOrders = () => {
       delete rest.tasks;
       const order = open({
         id: idFor(text, block.id, i), kind: 'agent', name: t.name ?? '', ref: null, model: t.model ?? '', reviewer: t.agent === 'reviewer' || /review/i.test(t.name ?? ''),
-        at, lastAt: at, byOwner, intent: String(args.i ?? ''), context: clip(String(context)),
+        at, lastAt: at, byOwner, ask: byOwner ? s.asks.at(-1)?.id : undefined, intent: String(args.i ?? ''), context: clip(String(context)),
         parts: [{at, text: clip(text), about: String(args.i ?? '')}], hold: holdOf(`${context}\n${text}`),
         call: {...rest, ...(context && {context: clip(String(context))}), tasks: [Array.isArray(args.tasks) ? t : Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'context' && k !== 'i'))]},
       });
@@ -128,7 +132,7 @@ export const readOrders = () => {
       return;
     }
     const order = open({
-      id: idFor(text, id, 0), kind: 'message', name: ref, ref, sent: at, model: now?.model ?? '', reviewer: now?.reviewer ?? /review/i.test(ref), at, lastAt: at, byOwner: owner,
+      id: idFor(text, id, 0), kind: 'message', name: ref, ref, sent: at, model: now?.model ?? '', reviewer: now?.reviewer ?? /review/i.test(ref), at, lastAt: at, byOwner: owner, ask: owner ? s.asks.at(-1)?.id : undefined,
       intent: about, context: '', parts: [{at, text, about}], hold: holdOf(text), ...(now && {after: now.id}), ...(unsure && {unsure: at}),
     });
     if (now && !now.used) now.used = {at, how: 'answered'};
@@ -150,21 +154,34 @@ export const readOrders = () => {
     delete order.unsure;
   };
 
+  /** What names the result of an order, looked for again only when the order or its result says something new. */
+  const named = new Map();
+  const namesOf = order => {
+    const said = [order.ended.report, order.said, order.context, order.parts.length, order.parts.at(-1).at];
+    const known = named.get(order.id);
+    if (known && said.every((v, i) => v === known.said[i])) return known.names;
+    // Not by the agent's name: an order to somebody else often says who works beside it. Nor by what it was given to
+    // start from, except for the branch a reviewer was given to judge.
+    const result = `${order.ended.report}\n${order.said ?? ''}`;
+    const given = new Set(namesIn(`${order.context}\n${order.parts.map(p => p.text).join('\n')}`));
+    const names = [...namesIn(result).filter(name => !given.has(name) || (order.reviewer && name.startsWith('task/'))), ...reportsIn(result, order.ref), `${order.ref}.md`, `agent://${order.ref}`];
+    named.set(order.id, {said, names});
+    return names;
+  };
+
   /** Whatever the lead does or says after a result came back and that names it, is what became of it. */
   const uses = (text, at, how) => {
     if (!text) return;
     for (const order of s.orders.values()) {
       if (!order.ended || order.used || order.ended.at >= at) continue;
-      // Not by the agent's name: an order to somebody else often says who works beside it. Nor by what it was given to
-      // start from, except for the branch a reviewer was given to judge.
-      const result = `${order.ended.report}\n${order.said ?? ''}`;
-      const given = new Set(namesIn(`${order.context}\n${order.parts.map(p => p.text).join('\n')}`));
-      const names = [...namesIn(result).filter(name => !given.has(name) || (order.reviewer && name.startsWith('task/'))), ...reportsIn(result, order.ref), `${order.ref}.md`, `agent://${order.ref}`];
-      if (names.some(n => text.includes(n))) order.used = {at, how};
+      if (namesOf(order).some(n => text.includes(n))) order.used = {at, how};
     }
   };
 
-  const message = (m, at) => {
+  /** Those of the owner's messages whose turn is not over yet. */
+  let answering = [];
+
+  const message = (m, at, id) => {
     if (m.role === 'assistant') {
       const blocks = typeof m.content === 'string' ? [{type: 'text', text: m.content}] : m.content ?? [];
       let acts = false;
@@ -174,11 +191,17 @@ export const readOrders = () => {
         acts = true;
         const args = b.arguments ?? {};
         const ref = b.name === 'write' ? toAgent(args.path) : null;
+        // Writing down what was asked is not yet doing it.
+        if (!LOOKS.has(b.name) && !/\bcli\.mjs request\b/.test(args.command ?? '')) for (const ask of answering) ask.worked = true;
         if (!LOOKS.has(b.name)) uses(JSON.stringify(args), at, ref || b.name === 'task' ? 'ordered on' : 'acted on');
         if (b.name === 'task') spawn(b, at);
         else if (ref && !NOBODY.test(ref) && typeof args.content === 'string' && args.content.trim()) calls.set(b.id, {ref, text: clip(args.content), about: String(args.i ?? ''), id: b.id, owner: byOwner});
       }
-      if (!acts && m.stopReason === 'stop') byOwner = false;
+      if (!acts && m.stopReason === 'stop') {
+        byOwner = false;
+        for (const ask of answering) ask.over = at;
+        answering = [];
+      }
       return;
     }
     if (m.role === 'toolResult') {
@@ -189,7 +212,13 @@ export const readOrders = () => {
       if (!m.isError) sentTo(call, at);
       return;
     }
-    if (m.role === 'user' && !m.parentIrc && m.attribution === 'user') byOwner = true;
+    if (m.role === 'user' && !m.parentIrc && m.attribution === 'user') {
+      byOwner = true;
+      const text = textOf(m.content);
+      s.asks.push({id, at, text: clip(text || '(a picture)', 4000)});
+      if (s.asks.length > 500) s.asks.shift();
+      answering.push(s.asks.at(-1));
+    }
   };
 
   /** What was asked for and never answered was cut off with the program: nobody knows whether it arrived. */
@@ -244,7 +273,7 @@ export const readOrders = () => {
         s.cwd = entry.cwd;
         return;
       case 'message':
-        return message(entry.message, at);
+        return message(entry.message, at, entry.id);
       case 'custom':
       case 'custom_message':
         return custom(entry, at);

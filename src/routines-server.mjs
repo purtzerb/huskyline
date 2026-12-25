@@ -11,7 +11,8 @@ import {DATA_DIR, ROOT} from './util.mjs';
 
 const PAGE_NAME = 'the Routines page';
 
-export const routinesService = ({routines, senderOf, folder = DATA_DIR}) => {
+/** `shared` gives what is wrong as {forYou, handled}, and `fix` does what one of their buttons there says (see findings.mjs). */
+export const routinesService = ({routines, senderOf, shared, fix, folder = DATA_DIR}) => {
   let keyRead = null;
   const key = () => (keyRead ??= pageKey(folder).catch(error => {
     keyRead = null;
@@ -21,7 +22,7 @@ export const routinesService = ({routines, senderOf, folder = DATA_DIR}) => {
   /** For commands: the lead only. */
   const asLead = work => async ({from, ...request} = {}) => {
     const sender = await senderOf(from);
-    if (!sender.isLead) throw new Error('Only the lead chat or the Routines page can change or run routines. Tell the lead what you need: a chat may only set a reminder.');
+    if (!sender.isMain) throw new Error('Only the main lead chat or the Routines page can change or run routines. Tell the lead what you need: a chat may only set a reminder.');
     return work(request, sender.title);
   };
 
@@ -29,18 +30,22 @@ export const routinesService = ({routines, senderOf, folder = DATA_DIR}) => {
     set: body => routines.set(body, PAGE_NAME),
     run: body => routines.run(body, PAGE_NAME),
     cancel: body => routines.remindCancel(body, PAGE_NAME),
+    fix,
   };
 
   return {
     methods: {
-      routines: routines.view,
+      routines: async request => {
+        const [{problems, ...view}, found] = await Promise.all([routines.view(request), shared()]);
+        return {...view, ...found};
+      },
       routineSet: asLead(routines.set),
       routineRemove: asLead(routines.remove),
       routineRun: asLead(routines.run),
       remindCancel: asLead(routines.remindCancel),
       remindMe: async ({from, ...request} = {}) => {
         const sender = await senderOf(from);
-        return routines.remindMe(request, sender.title, {mark: !sender.isLead});
+        return routines.remindMe(request, sender.title, {mark: !sender.isMain});
       },
     },
     /** The page and its buttons. The request's host and origin were already checked. */

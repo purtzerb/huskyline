@@ -1,13 +1,13 @@
-import {createReadStream, existsSync} from 'node:fs';
+import {existsSync} from 'node:fs';
 import {mkdir, open, readdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
 import {basename, dirname, join, sep} from 'node:path';
-import {createInterface} from 'node:readline';
 import {follow} from './follow.mjs';
 import {GEMINI_DIR, readGemini} from './gemini.mjs';
-import {LEAD_FOLDER} from './lead.mjs';
+import {allLeads, isMain, MAIN} from './lead.mjs';
 import {maskOnce} from './mask.mjs';
 import {LONG_JOB, makerOf, plainModel, readSession} from './session.mjs';
 import {readTasks} from './tasks.mjs';
+import {linesOf} from './files.mjs';
 import {DATA_DIR, HOME, inBatches, loadConfig, OWNER, program, run, SETTINGS} from './util.mjs';
 
 const OMP = program('omp');
@@ -94,6 +94,9 @@ export const standsStill = (s, {now, lastAt = s.lastAt}) => {
   return now - lastAt > (next ? IDLE_AFTER : s.turn === 'ended' ? STUCK_AFTER : SILENT_AFTER);
 };
 
+/** Whether what it waits for is the lead's to bring: an answer, a "go on" or a job of the lead's own. */
+const waitsForLead = s => s.unanswered.size > 0 && /\bMain\b|\bthe lead\b|\bgo[- ]on\b/i.test(s.waitsFor);
+
 /**
  * Where a subagent stands. `ended` is what its parent recorded about it, which counts only when nothing happened after.
  * @returns {{state: 'working'|'asked'|'finished'|'failed', stuck?: boolean, doing: string, question?: string}}
@@ -107,7 +110,7 @@ export const agentState = (s, {ended, parentOpen, now}) => {
   if (s.turn === 'ended' || latest) return {state: 'finished', doing: shown(s.report) || 'Done', ...(latest && {told: true})};
   if (s.exited || !parentOpen) return failed('Its chat closed before it finished');
   // One that only waits for the lead's answer has asked for it, which is told apart.
-  const stuck = standsStill(s, {now}) && !(s.askedLead && s.unanswered.size && !s.waitsForWork);
+  const stuck = standsStill(s, {now}) && !(s.askedLead && s.unanswered.size && !s.waitsForWork) && !waitsForLead(s);
   const doing = shown(s.doing) || 'Getting started';
   if (s.askedLead) return {state: 'asked', stuck, doing, question: shown(s.askedLead)};
   return {state: 'working', stuck, doing};
@@ -127,6 +130,11 @@ const spareWaiting = rows => {
     found = false;
     for (const r of rows) if (r.row.stuck && waits(r)) found = !(r.row.stuck = false);
   }
+  // Behind one that stands still itself, that one is the news. In a ring of them nobody would be, so they all stay.
+  const names = ({ref, s}) => (s.unanswered.size ? rows.filter(o => o.ref !== ref && new RegExp(`\\b${o.ref.replaceAll('.', '\\.')}\\b`).test(s.waitsFor) && ['working', 'asked'].includes(o.row.state)) : []);
+  const reaches = (from, end, seen = new Set()) => names(from).some(o => o === end || (!seen.has(o) && reaches(o, end, seen.add(o))));
+  const behind = rows.filter(r => r.row.stuck && names(r).length && !reaches(r, r));
+  for (const r of behind) r.row.stuck = false;
 };
 
 /**
@@ -305,7 +313,7 @@ const subFiles = async folder => {
 const batchesOf = async file => {
   const session = readSession();
   const awaited = [];
-  for await (const line of createInterface({input: createReadStream(file), crlfDelay: Infinity})) {
+  for await (const line of linesOf(file)) {
     const starts = line.includes('taskStart');
     if (!starts && !awaited.some(id => line.includes(id))) continue;
     try {
@@ -323,7 +331,8 @@ const batchesOf = async file => {
 
 export const createAgents = ({
   sessions = join(HOME, '.omp/agent/sessions'),
-  lead = LEAD_FOLDER,
+  lead,
+  leadChats = () => (lead ? [{...MAIN, folder: lead}] : allLeads()),
   areas = loadConfig,
   held = heldByOmp,
   handledFile = join(DATA_DIR, 'agents-handled.json'),
@@ -390,7 +399,8 @@ export const createAgents = ({
   const readList = async () => {
     const all = areas();
     const main = await mainSessions();
-    const leads = main.filter(s => s.cwd === lead);
+    const byFolder = new Map(leadChats().map(l => [l.folder, l]));
+    const leads = main.filter(s => byFolder.has(s.cwd));
     const tasks = (await Promise.all(all.map(async a => (await readTasks(a.tasks)).map(t => ({...t, area: a.name}))))).flat();
     const chatOf = new Map(main.map(s => [s.cwd, s]));
     const ids = [...leads, ...tasks.flatMap(t => chatOf.get(t.folder) ?? [])].map(s => s.id);
@@ -414,13 +424,14 @@ export const createAgents = ({
       const parent = reader.state;
       for (const name of parent.batches) startedBatches.add(name);
       for (const [key, at] of parent.told) toldLead.set(key, Math.max(at, toldLead.get(key) ?? 0));
-      leadOpen = true;
+      const its = byFolder.get(session.cwd);
+      if (isMain(its)) leadOpen = true;
       const jobs = jobRows(parent, session.id, all, time);
       const turn = leadState(parent, {busy: jobs.some(j => j.state === 'working'), now: time});
       // Its conversation is opened from here only while it needs the owner.
       if (turn.state === 'waiting') found.set(session.id, {reader, chat: session.id});
       counted.push(parent);
-      agents.push({id: session.id, kind: 'lead', ...(turn.state !== 'waiting' && {plain: true}), name: 'Lead chat', project: 'Other', goal: shown(parent.title), ...turn, ...usageFields(parent, turn, time), startedAt: parent.startedAt, lastAt: parent.lastAt}, ...jobs);
+      agents.push({id: session.id, kind: 'lead', ...(turn.state !== 'waiting' && {plain: true}), name: isMain(its) ? 'Lead chat' : `${its.name} lead chat`, project: its.projects?.[0] ?? 'Other', ...(!isMain(its) && {lead: its.id}), goal: shown(parent.title), ...turn, ...usageFields(parent, turn, time), startedAt: parent.startedAt, lastAt: parent.lastAt}, ...jobs);
       const files = await subFiles(session.file.slice(0, -'.jsonl'.length));
       const subs = (await Promise.all(files.map(async file => {
         const sub = await read(file);
@@ -437,7 +448,7 @@ export const createAgents = ({
         return {
           s, ref,
           row: {
-            id: s.id, kind: 'agent', ref, name, goal: shown(label || s.task),
+            id: s.id, kind: 'agent', chat: session.id, ...(!isMain(its) && {lead: its.id}), ref, name, goal: shown(label || s.task),
             project: projectOf(all, [name, label], `${s.task}\n${s.context}`),
             ...agentState(s, {ended: boss.ended.get(ref), parentOpen: true, now: time}),
             startedAt: s.startedAt, lastAt: s.lastAt,
@@ -498,7 +509,8 @@ export const createAgents = ({
     }
 
     for (const job of await readGemini(gemini, time)) {
-      const name = `Gemini ${job.kind}`;
+      const maker = /^claude/.test(job.model) ? 'Claude' : /^gpt/.test(job.model) ? 'OpenAI' : 'Gemini';
+      const name = `${maker === 'Gemini' ? maker : `Antigravity ${maker}`} ${job.kind}`;
       const goal = shown(job.goal);
       // Whoever ran `huskyline gemini` gets the answer back from it, so it is already told, unless that was cut off.
       agents.push({
@@ -506,7 +518,7 @@ export const createAgents = ({
         project: projectOf(all, [job.goal], job.folder),
         state: job.state, doing: shown(job.doing) || 'Done',
         ...(job.state !== 'working' && !job.unheard && {told: true}),
-        model: plainModel(job.model), maker: 'Gemini',
+        model: plainModel(job.model), maker,
         ...(job.workedMs > 0 && {workedMs: job.workedMs}),
         ...(job.tokens > 0 && {tokens: job.tokens}),
         startedAt: job.startedAt, lastAt: job.lastAt,

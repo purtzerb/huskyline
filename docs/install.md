@@ -1,8 +1,8 @@
-# Install, update, take off
+# Install, update, remove
 
 ## Before
 
-macOS, git and Node 22 or newer (`brew install node`). For the lead chat also omp; for panes and starting at login also Tern.
+macOS, git and Node 22.13 or newer (`brew install node`). For the lead chat, also omp; for panes and starting at login, also Tern.
 
 ## Install
 
@@ -22,7 +22,7 @@ What it changes:
 |---|---|
 | `~/.config/huskyline`: settings, rules, map, todo lists, as a git repository without a remote | always |
 | `~/.local/bin/huskyline`: the command | always |
-| `~/.local/bin/hl`: the same, shorter | no other program is called `hl` (a log viewer from Homebrew is) |
+| `~/.local/bin/hl`: the same, shorter | no other program is called `hl` (a log viewer from Homebrew uses that name) |
 | `~/.omp/agent/extensions/huskyline-*.ts`: one line each, pointing here | you connect omp |
 | Three entries under `hooks` in `~/.claude/settings.json` | you connect Claude Code |
 | Two plugins linked in Tern | you connect Tern |
@@ -38,7 +38,18 @@ huskyline leadOpen    # opens the lead chat in Tern
 huskyline health      # says what is wrong, if anything
 ```
 
-On the phone: Tern's app, a browser block at `127.0.0.1:4727/needs`. Tern carries it to your Mac; nothing is opened to the network.
+On the phone: Tern's app, a browser block at `127.0.0.1:4737/needs`. Tern carries it to your Mac; nothing is opened to the network.
+
+## Try it beside what you have
+
+A second user account keeps everything apart: macOS does not let one user change the files of another. Huskyline then has its own settings, chats, Keychain and Tern, and you try it the way a new person would.
+
+1. System Settings, Users & Groups, Add User: a **Standard** account, such as "Huskyline test". Switch to it from the menu bar; your own account keeps running.
+2. In the new account, open Terminal and follow [setup](../setup/README.md).
+3. Done? Switch back and delete the account in Users & Groups, with its home folder.
+
+Programs in one account can still reach a server that runs in another, because both are on the same Mac ([safety](safety.md)). So only one account can run Huskyline at a time; `huskyline up` in a
+second one says so and starts nothing. If your own account runs Huskyline already, stop it there first (`huskyline serviceOff`, then `~/huskyline/install.sh uninstall`; settings and data stay).
 
 ## Update
 
@@ -46,14 +57,14 @@ On the phone: Tern's app, a browser block at `127.0.0.1:4727/needs`. Tern carrie
 git -C ~/huskyline pull && huskyline restart
 ```
 
-Your folder is never touched by it.
+Your folder is never touched by it. **From the first version (December 25, 2026):** the port has changed, so follow the order in [What is new](../CHANGELOG.md) this one time.
 
-## Take it off
+## Remove it
 
 ```sh
 ~/huskyline/install.sh uninstall          # the command, extensions, hooks, plugins and server
 ~/huskyline/install.sh uninstall --data   # settings, data and the sign-ins in the Keychain as well
 ```
 
-Settings and data go to the Trash, so a mistake can be undone. A file you changed since stays and is named. Code copies of batches
-(`~/.cache/huskyline-tasks`) stay too, as they can hold work that is nowhere else. Delete the folder of the repository last.
+Settings and data go to the Trash, so a mistake can be undone. A file you changed since then stays and is listed. Code copies of batches
+(`~/.cache/huskyline-tasks`) stay too, as they can hold work that is nowhere else. Delete the repository folder last.

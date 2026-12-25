@@ -1,23 +1,38 @@
 -- How a pane reaches Huskyline on this Mac. Panes never see an address or the key.
 
-local PORT = tern.getenv("HUSKYLINE_PORT") or "4727"
+local PORT = tern.getenv("HUSKYLINE_PORT") or "4737"
 local BASE = `http://127.0.0.1:{PORT}`
 local DATA = tern.getenv("HUSKYLINE_DATA") or `{tern.getenv("HOME")}/.local/state/huskyline`
 local TIMEOUT_MS = 20_000
+--- When they ask for it anew, the server may have to look through every repo first.
+local ANEW_MS = 120_000
 
---- The parts an answer has to have before a pane draws it. A new part a pane relies on goes in here.
+--- The parts an answer has to have before a pane draws it. A new part a pane relies on goes in here. `huskyline smoke` asks the
+--- server for each of these.
 local PARTS = {
 	needs = { "open", "snoozed", "ready", "history", "rejected", "lead" },
 	todos = {},
+	todoDetails = {},
+	tabStarts = { "tabs" },
+	requests = { "projects", "open", "done" },
 	workView = { "now", "waiting", "needsYou", "done", "todos", "more" },
 	tasks = {},
 	work = { "chats", "copies", "tasks" },
 	brief = { "sections" },
-	inbox = { "today", "notChecked", "catchingUp", "notOpened", "leftOut" },
-	routines = { "settings", "problems", "heldChanges", "routines", "reminders", "days", "timeline" },
+	agents = { "agents" },
+	agentView = { "items" },
+	workOne = { "done" },
+	releaseOne = {},
+	routines = { "settings", "forYou", "handled", "heldChanges", "routines", "reminders", "days", "timeline" },
 	mapStatus = { "forLead", "unpushed", "overdue", "withheld", "waiting", "nights" },
-	machine = { "findings", "uses", "limits", "history", "fsevents", "lately" },
+	machine = { "forYou", "handled", "uses", "limits", "history", "fsevents", "lately" },
+	trustView = { "projects", "alone", "preferences" },
 	room = { "fits", "queue", "why" },
+	plansView = { "verdict", "makers" },
+	nightView = { "results" },
+	leads = { "leads" },
+	projects = {},
+	train = { "running", "coming", "entries", "projects", "names", "missing" },
 }
 
 local function readable(method: string, value: any): boolean
@@ -38,6 +53,22 @@ end
 
 local server = {}
 
+--- The last answer to each question, with the name the server gave it. What has not changed since is not sent again.
+local known: { [string]: any } = {}
+--- How long they waited for the first content of a view, told with the next question.
+local waited: string? = nil
+
+function server.waited(view: string, ms: number)
+	waited = `{view}:{math.floor(ms)}`
+end
+
+--- After a command, what a pane put right by itself may differ from what the server said last, so all is sent once more, and
+--- an answer that was on its way meanwhile is asked for again.
+local era = 0
+local function forget()
+	known, era = {}, era + 1
+end
+
 --- The key that tells the owner's own pages and panes apart from other programs. Read each time it is needed and never kept,
 --- shown, logged or saved.
 local function key(): string?
@@ -54,22 +85,61 @@ local function post(path: string, body: any, headers: { [string]: string }, time
 		timeout_ms = timeout or TIMEOUT_MS,
 	}, function(res)
 		if res.error then
-			done(nil, "Huskyline does not answer.", false, not res.timed_out)
+			done(nil, "Huskyline is not answering.", false, not res.timed_out)
+			return
+		end
+		if res.status == 304 then
+			done(nil, nil, false, false, res.headers)
 			return
 		end
 		local ok, value = pcall(tern.json.decode, res.body)
 		if res.status == 200 and ok then
-			done(value, nil, false)
+			done(value, nil, false, false, res.headers)
 		else
 			done(nil, if ok and type(value) == "table" and value.error then tostring(value.error) else `Huskyline answered with error {res.status}.`, true)
 		end
 	end)
 end
 
+--- Asks for a view, which the server answers at once with what it knows. `how` is "look" while they see it, "quiet" while they
+--- does not, and "fresh" for one that is read now. `done` gets as fifth `{ at, old, coming }`: from when it is, whether that is
+--- worth a word, and whether a newer one is on its way.
+local function look(path: string, how: string, headers: { [string]: string }, done)
+	local before, asked_in = known[path], era
+	headers["x-pane"], headers["x-have"], headers["x-first"] = how, before and before.rev, waited
+	waited = nil
+	post(path, {}, headers, if how == "fresh" then ANEW_MS else nil, function(value, problem, refused, gone, head)
+		if problem then
+			done(nil, problem, refused, gone)
+			return
+		end
+		if era ~= asked_in or (value == nil and known[path] ~= before) then
+			look(path, how, headers, done)
+			return
+		end
+		if value == nil and before then
+			value = before.value
+		elseif not readable(string.match(path, "[^/]+$") :: string, value) then
+			done(nil, "Huskyline gave an answer this pane cannot read.", true)
+			return
+		else
+			known[path] = { rev = head["x-rev"], value = value }
+		end
+		done(value, nil, false, false, { at = tonumber(head["x-at"]), old = head["x-old"] ~= nil, coming = head["x-coming"] ~= nil })
+	end)
+end
+
 --- What any program on this Mac may ask. `done(value, problem, refused, gone)`: `refused` when the server itself said no,
---- `gone` when there was none to ask, as while it starts again.
-function server.ask(method: string, body: any, done, timeout: number?)
+--- `gone` when there was none to ask, as while it starts again. A question without words of its own is for a view: see `look`.
+function server.ask(method: string, body: any, done, timeout: number?, how: string?)
+	if PARTS[method] and next(body) == nil then
+		look(`/api/{method}`, how or "look", {}, done)
+		return
+	end
 	post(`/api/{method}`, body, {}, timeout, function(value, problem, refused, gone)
+		if not PARTS[method] or method == "todoDetails" then
+			forget()
+		end
 		if not problem and not readable(method, value) then
 			done(nil, "Huskyline gave an answer this pane cannot read.", true)
 		else
@@ -78,18 +148,25 @@ function server.ask(method: string, body: any, done, timeout: number?)
 	end)
 end
 
---- What only the owner may do. Called from a tap and from nowhere else.
-function server.as_owner(path: string, body: any, done, timeout: number?)
+--- What only the owner may do, called from a tap and from nowhere else, or what only they may see.
+function server.as_owner(path: string, body: any, done, timeout: number?, how: string?)
 	local secret = key()
 	if not secret then
 		done(nil, "Huskyline has not made its key yet. Try again in a moment.", true)
 		return
 	end
-	post(path, body, { origin = BASE, ["x-needs-key"] = secret }, timeout, done)
-end
-
-function server.page(path: string): string
-	return BASE .. path
+	local headers = { origin = BASE, ["x-needs-key"] = secret }
+	if path == "/ready/list" then
+		look(path, how or "look", headers, done)
+		return
+	end
+	post(path, body, headers, timeout, function(...)
+		-- These change nothing that a pane shows from an answer it was given before.
+		if not string.match(path, "^/ready/") and not string.match(path, "^/owner/") then
+			forget()
+		end
+		done(...)
+	end)
 end
 
 --- A word nobody else on this Mac can guess: the key is in it, and cannot be read back out of it.

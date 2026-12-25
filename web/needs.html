@@ -40,6 +40,7 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .choices { display: grid; gap: 8px; margin: 10px 0; }
   .recommended { border: 2px solid var(--accent); }
+  .draft { white-space: pre-wrap; border-left: 3px solid var(--line); padding-left: 10px; user-select: text; -webkit-user-select: text; }
   .armed { background: var(--accent); border-color: var(--accent); color: var(--bg); }
   textarea { display: block; width: 100%; padding: 10px; background: var(--bg); resize: vertical; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -183,7 +184,7 @@ const send = async id => {
 const waiting = draft =>
   draft.pending.manual
     ? `Not sent: the connection is slow or down. Nothing sends an approval by itself, so ${draft.pending.reject ? 'tap Reject' : draft.pending.choice ? 'tap Accept' : 'press Send reply'} again.`
-    : 'Not sent yet. Your answer is kept here and will be tried again.';
+    : 'Not sent yet. Your answer is kept here and will be sent again.';
 
 const submit = (item, choice, reject) => {
   const draft = draftOf(item);
@@ -290,14 +291,14 @@ const card = (item, old) => {
       // An approval takes two taps, so a stray one never becomes a yes.
       if (item.kind === 'approval' && !node.classList.contains('armed')) {
         node.classList.add('armed');
-        node.textContent = 'Tap again: you are ready';
+        node.textContent = 'Tap again if you are ready';
         return;
       }
       submit(item, choice);
     };
     return node;
   });
-  choices.push(button('Reject · not required', () => submit(item, undefined, true)));
+  choices.push(button('Reject · not needed', () => submit(item, undefined, true)));
   const tick = old?.tick ?? button('', () => {
     // The button outlives a rebuilt card, so the version is read from the list as it is now.
     if (!picked.delete(item.id)) tickFor(openItems.find(i => i.id === item.id));
@@ -314,6 +315,15 @@ const card = (item, old) => {
       [item.project, kind, item.urgency === 'low' && 'No rush', item.due && `Due ${dayName(item.due)}`].filter(Boolean).join(' · ')),
     el('h2', {textContent: item.question}),
     el('p', {textContent: item.background}),
+    item.draft && el('p', {className: 'draft', textContent: item.draft}),
+    item.draft && el('div', {className: 'row'}, button('Copy the answer', async () => {
+      try {
+        await navigator.clipboard.writeText(item.draft);
+        toast('Copied');
+      } catch {
+        toast('Not copied. Hold the text to select it.');
+      }
+    })),
     item.covers && coversList(item.project, item.covers),
     item.kind === 'approval' && el('p', {className: 'meta', textContent: 'Accept only marks it ready. You confirm in the lead chat.'}),
     item.doable && el('p', {className: 'meta', textContent: 'Accept: the lead starts on it.'}),
@@ -327,7 +337,7 @@ const card = (item, old) => {
     text,
     readyWords(text),
     el('div', {className: 'row'}, reply, button('Snooze', () => (times.hidden = !times.hidden))),
-    navigator.maxTouchPoints > 0 && el('div', {className: 'row'}, button('Cannot type? Write it in the lead chat', async () => (status.textContent = await forChat(`Comment on ${item.id}, “${item.question}”: `)))),
+    navigator.maxTouchPoints > 0 && el('div', {className: 'row'}, button('Cannot type here? Write it in the lead chat', async () => (status.textContent = await forChat(`Comment on ${item.id}, “${item.question}”: `)))),
     times,
     status,
   ].filter(Boolean));
@@ -405,7 +415,7 @@ const sendBatch = async (action, items, until) => {
     $('bar-words').value = '';
     delete localStorage.needsBatch;
   } catch (error) {
-    toast(error.refused ? error.message : 'Not sent: no connection. Nothing changed, try again.');
+    toast(error.refused ? error.message : 'Not sent: no connection. Nothing changed. Try again.');
   }
   for (const node of buttons) node.disabled = false;
   await load().catch(() => {});
@@ -428,7 +438,7 @@ $('bar-accept').onclick = () => {
   const approvals = items.filter(i => i.kind === 'approval').length;
   if (approvals && !$('bar-accept').classList.contains('armed')) {
     $('bar-accept').classList.add('armed');
-    $('bar-accept').textContent = `Tap again: ${approvals} ready`;
+    $('bar-accept').textContent = `Tap again to mark ${approvals} ready`;
     return;
   }
   sendBatch('accept', items);
@@ -489,7 +499,7 @@ const render = data => {
       el('div', {className: 'warn', textContent: 'Ready: confirm in the lead chat'}),
       el('h2', {textContent: item.question}),
       el('div', {className: 'meta', textContent: `${item.project} · ${item.id} · version ${item.version}${item.covers.commit ? ` · commit ${item.covers.commit}` : ''}`}),
-      el('div', {className: 'row'}, button('Reject · not required', () => submit(item, undefined, true))))));
+      el('div', {className: 'row'}, button('Reject · not needed', () => submit(item, undefined, true))))));
 
   // Cards that did not change stay as they are, so a refresh never takes the keyboard or half a sentence away.
   const open = $('open');
@@ -527,7 +537,7 @@ const render = data => {
     el('article', {},
       el('div', {className: 'meta', textContent: `${item.project} · back ${when(item.snoozedUntil)}`}),
       el('h2', {textContent: item.question}),
-      el('div', {className: 'row'}, button('Bring back now', () => snooze(item)), button('Reject · not required', () => submit(item, undefined, true))))));
+      el('div', {className: 'row'}, button('Bring back now', () => snooze(item)), button('Reject · not needed', () => submit(item, undefined, true))))));
   const working = data.lead ?? [];
   $('lead').replaceChildren(...(working.length ? [el('h3', {textContent: 'With the lead'})] : []), ...working.map(item =>
     el('article', {},
@@ -557,7 +567,7 @@ const look = async () => {
     // Sending locks the field, which would close the keyboard of somebody reading it over.
     for (const [id, draft] of Object.entries(drafts)) if (!draft.pending?.manual && cards.get(id)?.text !== document.activeElement) send(id);
   } catch {
-    $('note').textContent = 'No connection to the Mac. What you type is kept, and this tries again by itself.';
+    $('note').textContent = 'No connection to the Mac. What you type is kept, and the page will retry by itself.';
     if (!cards.size) $('count').textContent = 'Not connected';
   }
 };

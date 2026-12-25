@@ -1,0 +1,11 @@
+name: An idea
+description: Something you miss.
+title: ""
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do that you cannot do now?
+      description: Everybody can read this, so please leave out private data.
+    validations:
+      required: true

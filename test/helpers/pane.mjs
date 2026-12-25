@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer as createHttp, request} from 'node:http';
 import {connect, createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ROOT, TERN} from '../../src/util.mjs';
+import {git, ROOT, TERN} from '../../src/util.mjs';
 
 export const noTern = existsSync(TERN) ? false : 'Tern is not installed';
 
-const PHONE = ['size 390 844 3', 'phone', 'home-indicator 34'];
+const PHONE = ['phone', 'home-indicator 34'];
 const freePort = () => new Promise(done => {
   const probe = createServer().listen(0, '127.0.0.1', () => {
     const {port} = probe.address();
@@ -20,8 +20,10 @@ const freePort = () => new Promise(done => {
 /**
  * Huskyline's plugin in a Tern that draws to no screen, with a server, data and settings of its own. Nothing of it
  * reaches the owner's Tern, chats or list. `config` is what `config.json` holds; `prepare(dir)` runs before the server.
+ * `more(dir)` is further environment of the server, and `load` are modules it starts with, to put something made up in place of a program.
+ * `real` is only for pictures: a copy of Kim's own data, read by a server that can change nothing outside of it.
  */
-export const openTern = async (t, {phone = false, size = [1280, 860], config = {me: {name: 'Kim'}, areas: []}, prepare, plugin = join(ROOT, 'tern')} = {}) => {
+export const openTern = async (t, {phone = false, width = 390, text, size = [1280, 860], config = {me: {name: 'Kim'}, areas: []}, prepare, plugin = join(ROOT, 'tern'), real, more = {}, load = []} = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'wbp-'));
   for (const folder of ['home', 'config', 'fix/tern', 'fix/tern-plugins/fixtures', 'shots']) mkdirSync(join(dir, folder), {recursive: true});
   // Tern 1.0.1 loads no plugin of ours without a window, except from where its own test plugins would be.
@@ -35,8 +37,29 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
     HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TERN: '/usr/bin/false', FAKED: join(dir, 'faked'),
   };
   const started = [];
+  const own = {...env, ...(typeof more === 'function' ? more(dir) : more)};
+  const guard = load.flatMap(file => ['--import', file]);
+  if (real) {
+    env.HUSKYLINE_DATA = join(dir, 'data');
+    // A clone, which takes no room; the folder is readable by him alone and goes when the picture is made, or could not be.
+    t.after(() => {
+      for (const child of started) child.kill('SIGKILL');
+      rmSync(dir, {recursive: true, force: true, maxRetries: 20, retryDelay: 100});
+    });
+    try {
+      execFileSync('/bin/cp', ['-cR', real, env.HUSKYLINE_DATA], {stdio: 'ignore'});
+    } catch {
+      // A lock or a half-written file that went away while it was copied. All else is there.
+    }
+    writeFileSync(join(env.HUSKYLINE_DATA, 'last-tidy.json'), JSON.stringify({at: Date.now()}));
+    const main = join((await git(ROOT, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim(), '..');
+    // The pane reads the owner's name for all of this from the settings, and nothing else.
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({appName: JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8')).appName}));
+    Object.assign(own, env, {HOME: process.env.HOME, HUSKYLINE_TERN: TERN, HUSKYLINE_CONFIG: join(ROOT, 'config.json'), HUSKYLINE_TASKS: join(process.env.HOME, '.cache/huskyline-tasks'), HUSKYLINE_LEAD: join(main, 'lead')});
+    guard.push('--import', join(ROOT, 'test/helpers/only-reading.mjs'));
+  }
   const start = () => {
-    const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env});
+    const server = spawn(process.execPath, [...guard, join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: own});
     started.push(server);
     return server;
   };
@@ -61,6 +84,7 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
   let lost = null;
   const instead = new Map();
   const asked = [];
+  const replies = [];
   const between = createHttp((req, res) => {
     const other = instead.get(req.url);
     if (other !== undefined) {
@@ -74,6 +98,7 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
     }
     const on = request({host: '127.0.0.1', port, path: req.url, method: req.method, headers: req.headers}, reply => {
       if (lost?.test(req.url)) return reply.resume().on('end', () => res.destroy());
+      replies.push([req.url.replace('/api/', ''), reply.statusCode]);
       res.writeHead(reply.statusCode, reply.headers);
       reply.pipe(res);
     }).on('error', () => res.destroy());
@@ -88,7 +113,7 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
   t.after(async () => {
     for (const child of started) child.kill('SIGKILL');
     const log = readdirSync(join(dir, 'logs')).map(name => readFileSync(join(dir, 'logs', name), 'utf8')).join('');
-    rmSync(dir, {recursive: true, force: true, maxRetries: 5});
+    rmSync(dir, {recursive: true, force: true, maxRetries: 20, retryDelay: 100});
     // A handler that failed shows only as something missing in the pane.
     assert.equal(log.match(/.*plugin handler failed.*/)?.[0], undefined);
   });
@@ -115,7 +140,7 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
   const drawn = async () => (await tell('tree .sf')).nodes.map(n => `${n.text ?? ''}${n.value ?? ''}`).join('\n');
   const node = key => `[data-id$='${key}']`;
   const pane = {
-    dir, api, tell, until, drawn,
+    dir, port, api, tell, until, drawn,
     shows: text => until(async () => {
       await tell('wait 20');
       return (await drawn()).includes(text);
@@ -127,11 +152,28 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
       });
       await tell(`click "${node(key)}"`);
     },
+    /** Goes to a tab, or to what stands below it: `jobs/done`, `machine`. */
+    tab: async id => {
+      await tell(`click "${node(`tabs.${id}`)}"`);
+      // What stands below it follows a moment later.
+      await new Promise(done => setTimeout(done, 200));
+      await tell('wait 100');
+    },
+    sub: async label => {
+      const [x, y, w, h] = (await until(async () => (await tell(`tree [data-id*='subs.']`)).nodes.find(n => n.text === label), `a sub-tab ${label}`)).rect;
+      await tell(`click ${Math.round(x + w / 2)} ${Math.round(y + h / 2)}`);
+      await new Promise(done => setTimeout(done, 100));
+    },
     lose: pattern => (lost = pattern),
     /** What was asked of a method that got its answer from `answerWith`. */
     asked: method => asked.filter(([name]) => name === method).map(([, body]) => body),
+    /** How the real server answered a method so far, by status. */
+    replies: method => replies.filter(([name]) => name === method).map(([, status]) => status),
     /** What a method is answered with, until null: a text, or a function that gives one when it likes. The server does not hear of it. */
-    answerWith: (text, method = 'needs') => (text === null ? instead.delete(`/api/${method}`) : instead.set(`/api/${method}`, text)),
+    answerWith: (text, method = 'needs') => {
+      const url = method.startsWith('/') ? method : `/api/${method}`;
+      return text === null ? instead.delete(url) : instead.set(url, text);
+    },
     stopServer: () => server.kill('SIGKILL'),
     startServer: async () => {
       server = start();
@@ -143,14 +185,17 @@ export const openTern = async (t, {phone = false, size = [1280, 860], config = {
       await tell('plugins run plugin.faker.fake');
     },
   };
-  for (const line of [...(phone ? PHONE : [`size ${size.join(' ')} 2`]), 'ready', 'plugins fixtures']) await tell(line);
+  for (const line of [...(phone ? [`size ${width} 844 3`, ...PHONE] : [`size ${size.join(' ')} 2`]), 'ready', ...(text ? [`ui-font-size ${text}`, `font ${text}`] : []), 'plugins fixtures']) await tell(line);
   return pane;
 };
 
-export const openPane = async (t, title, options) => {
+/** What the + menu calls the pane. */
+export const BLOCK = readFileSync(join(ROOT, 'tern/plugin.toml'), 'utf8').match(/^title = "(.+)"$/m)[1];
+
+/** Opens the pane with Huskyline's own command: `needs`, `todos`, `machine`… */
+export const openPane = async (t, command, options) => {
   const pane = await openTern(t, options);
   await options?.seed?.(pane);
-  await pane.tell(`palette "New ${title} block"`);
-  await pane.tell('key Enter');
+  await pane.tell(`plugins run plugin.huskyline.${command}`);
   return pane;
 };

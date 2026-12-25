@@ -3,7 +3,8 @@ import {basename, dirname, join} from 'node:path';
 import {dayOf} from './backup.mjs';
 import {lastShipped, notOnStaging} from './brief.mjs';
 import {readJsonFile} from './files.mjs';
-import {LEAD_FOLDER} from './lead.mjs';
+import {covers, LEAD_FOLDER, leadAt} from './lead.mjs';
+import {createOffers, OFFERS_TITLE} from './offers.mjs';
 import {ALL, createRecords, pageProjects, unsafe} from './records.mjs';
 import {readTasks} from './tasks.mjs';
 import {DATA_DIR, git, inBatches, loadConfig, OWNER, PRIVATE, SETTINGS, WB} from './util.mjs';
@@ -71,14 +72,14 @@ const liveLine = async (branch, tasks) => {
   try {
     const [on, staged, ahead, unshipped] = await Promise.all([tip(repo, live), tip(repo, next), git(repo, ['rev-list', '--count', '--no-merges', `${live}..${next}`]).then(Number), notOnStaging(branch, tasks)]);
     const staging = on.id === staged.id ? 'at the same commit' : `at ${staged.id} (${staged.day}), ${ahead ? `${count(ahead, 'change')} that production does not have` : 'the same changes'}`;
-    const waiting = unshipped.changes ? ` Finished on task branches but on neither: ${count(unshipped.changes, 'change')} (${unshipped.branches.slice(0, 8).join(', ')}${unshipped.branches.length > 8 ? ', …' : ''}).` : '';
+    const waiting = unshipped.changes.length ? ` Finished on task branches but on neither: ${count(unshipped.changes.length, 'change')} (${unshipped.branches.slice(0, 8).join(', ')}${unshipped.branches.length > 8 ? ', …' : ''}).` : '';
     return `- ${title}: production is branch \`${short(live)}\` at ${on.id} (${on.day}); staging is branch \`${short(next)}\` ${staging}.${waiting}`;
   } catch (error) {
     return `- ${title}: could not be read from git (${flat(error.message, 100)})`;
   }
 };
 
-export const createStartPage = ({folder = DATA_DIR, root = PRIVATE, areas = loadConfig, projects = () => pageProjects(areas()), records = createRecords({folder, projects}), leadFolder = LEAD_FOLDER, now = Date.now} = {}) => {
+export const createStartPage = ({folder = DATA_DIR, root = PRIVATE, areas = loadConfig, projects = () => pageProjects(areas()), records = createRecords({folder, projects}), offers = createOffers({folder, areas}), leadFolder = LEAD_FOLDER, now = Date.now} = {}) => {
   const text = file => readFile(join(root, 'lead', file), 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '';
     throw error;
@@ -87,6 +88,8 @@ export const createStartPage = ({folder = DATA_DIR, root = PRIVATE, areas = load
   /** The projects a folder is about. A code copy, wherever it is, belongs to the project of its repo. */
   const projectsOf = async cwd => {
     if (cwd === leadFolder) return projects().map(p => p.name);
+    const lead = leadAt(cwd, folder);
+    if (lead?.projects) return projects().map(p => p.name).filter(p => covers(lead, p));
     const original = await git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']).then(d => dirname(d.trim()), () => null);
     const folders = projects().flatMap(p => p.folders.map(f => ({name: p.name, folder: f}))).sort((a, b) => b.folder.length - a.folder.length);
     const found = [original, cwd].filter(Boolean).map(path => folders.find(p => path === p.folder || path.startsWith(`${p.folder}/`))).find(Boolean);
@@ -156,6 +159,12 @@ export const createStartPage = ({folder = DATA_DIR, root = PRIVATE, areas = load
         ...(kept.text.length <= most ? [kept.text] : [...(most ? [`${kept.text.slice(0, most).trimEnd()}…`] : []), `The whole note: \`${WB} handover '${JSON.stringify({project: name})}'\``]),
       ];
     };
+    // A lead answers the owner and customers from it, so it has all of it at hand. An agent is told where it is.
+    const sold = async () => {
+      const page = await offers.page(name);
+      const all = `\`${WB} offers '${JSON.stringify({project: name})}'\``;
+      return !page ? [] : rules || tight > 1 ? [`- Prices, fees, bonuses and limits as they are live: ${all}. Look there before you name or change one.`] : [page];
+    };
     const map = `map/${name.toLowerCase()}.md`;
     const fromMap = work => async () => (tight > 2 ? [] : work(await text(map)));
     return (await Promise.all([
@@ -163,6 +172,7 @@ export const createStartPage = ({folder = DATA_DIR, root = PRIVATE, areas = load
       part('how each repo ships', fromMap(t => rowsOf(t, 'Repos'))),
       part('errors and live data', fromMap(t => bulletsOf(t, 'Errors and live data'))),
       part('rules', async () => (rules ? bulletsOf(await text('rules.md'), name) : [])),
+      part(OFFERS_TITLE, sold),
       part(`waiting on ${OWNER}`, waiting),
       part('note from the lead', note),
     ])).flat();

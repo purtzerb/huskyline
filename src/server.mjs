@@ -1,49 +1,91 @@
 import {spawn} from 'node:child_process';
 import {lookup} from 'node:dns/promises';
+import {existsSync} from 'node:fs';
+import {rmSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
+import {cpus, loadavg} from 'node:os';
 import {basename, join} from 'node:path';
 import {createAgents} from './agents.mjs';
+import {createAdvice, createLedger} from './advice.mjs';
+import {createAiPlans} from './ai-plans.mjs';
 import {backupDaily} from './backup.mjs';
-import {readAccounts} from './accounts.mjs';
 import {createAlerts} from './alerts.mjs';
 import {createContradictions, inWords} from './contradictions.mjs';
 import {createGoogleAdmin} from './google-admin.mjs';
 import {makeBrief, shippedSince, shipping} from './brief.mjs';
 import {archiveChat, listChats, openChat} from './chats.mjs';
-import {listCopies, removeCopy, reposOf} from './copies.mjs';
+import {createSeen, listCopies, removeCopy, reposOf} from './copies.mjs';
 import {createDateNight} from './date-night.mjs';
-import {isLeadId, openLead} from './lead.mjs';
+import {createConnected} from './connected.mjs';
+import {createShows} from './shows.mjs';
+import {tabStarts} from './first-run.mjs';
+import {firstRunService} from './first-run-server.mjs';
+import {agreesTo, readTurns, tookBack, turnOf} from './own-words.mjs';
+import {createFocus} from './focus.mjs';
+import {allLeads, covers, isMain, leadById, leadNamed, limitsOf, leadOf, MAIN, openLead, outside} from './lead.mjs';
+import {createLeads, ownerOf} from './leads.mjs';
 import {listDemos} from './demos.mjs';
+import {createFixes, sharedOut} from './findings.mjs';
 import {codeVersion, health} from './health.mjs';
 import {listQueue} from './heavy.mjs';
 import {lastRestart, restartDue} from './fsevents.mjs';
 import {createMachine} from './machine-probe.mjs';
+import {createIdleServers} from './idle-servers.mjs';
+import {machineService} from './machine-server.mjs';
 import {checkMap} from './map.mjs';
 import {createMapNight} from './map-night.mjs';
 import {addNote} from './map-notes.mjs';
+import {createJobWatch} from './job-watch.mjs';
+import {createNudges} from './nudge.mjs';
+import {createNight, nightRoutes} from './night.mjs';
 import {needsService} from './needs-server.mjs';
-import {openAgentsPane} from './pane.mjs';
+import {createPageTimes} from './page-times.mjs';
+import {browser, openAgentsPane} from './pane.mjs';
+import {changedBy, createPatches, paneViews} from './pane-views.mjs';
+import {createPostHogWatch} from './posthog-watch.mjs';
 import {createWatch} from './printer-watch.mjs';
 import {agentsCheck, briefCheck, factsCheck, healthCheck, inboxCheck, machineCheck, mistakesCheck, needsCheck, productionCheck, releasesCheck, watchNew, watchStuck} from './routine-checks.mjs';
 import {leadOfChats} from './routine-lead.mjs';
 import {createRoutines} from './routines.mjs';
+import {createReady} from './ready.mjs';
 import {createSentryWatch} from './sentry-watch.mjs';
+import {createLessons} from './lessons.mjs';
+import {createTouch} from './touch.mjs';
+import {createTrust} from './trust.mjs';
+import {trustService} from './trust-server.mjs';
+import {guardFolder, placeGuard} from './trust-setup.mjs';
+import {createMemory} from './memory.mjs';
+import {createOffersNight} from './offers.mjs';
+import {createMemoryView} from './memory-view.mjs';
+import {ownerService} from './owner-server.mjs';
+import {createCheck, createCheckNight} from './memory-check.mjs';
+import {createReader} from './memory-read.mjs';
+import {createSpareModel} from './spare-plan.mjs';
+import {createRecall} from './recall.mjs';
+import {createReadingWatch, readingNow} from './memory-progress.mjs';
 import {createStartPage} from './start-page.mjs';
 import {routinesService} from './routines-server.mjs';
 import {addProject} from './projects.mjs';
 import {createRecords} from './records.mjs';
 import {NAMES, runningReleases} from './release.mjs';
 import {pickWork, readTasks, startInBackground, taskStates} from './tasks.mjs';
-import {syncMethods, syncSettings} from './sync.mjs';
+import {ownRecords} from './settled-look.mjs';
+import {keyOf, syncMethods, syncSettings} from './sync.mjs';
 import {isListening, readChat, sendToLead, tell} from './talk.mjs';
 import {autoTidy, lastTidy, planTidy, saveTidy, tidyDaily, tidyNamed} from './tidy.mjs';
-import {add, readList, setDone} from './todos.mjs';
+import {add, change, isOpen, readList, startList} from './todos.mjs';
 import {clearPictures, liveMethods} from './live.mjs';
+import {clearAsked, KEPT} from './recall-asked.mjs';
+import {createViews} from './views.mjs';
 import {askAll, ignoredAlert, problemRows, slackSource, watchedSources} from './watch.mjs';
-import {DATA_DIR, feature, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS} from './util.mjs';
+import {BASE_URL, APP_NAME, DATA_DIR, feature, git, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, storedName, TASKS} from './util.mjs';
 import {dropIdleWatches, freeWatchman} from './watchman.mjs';
 import {createDaemonSweep} from './daemons.mjs';
+import {createThen} from './then.mjs';
+import {tapsFor} from './taps.mjs';
+import {createTrain} from './train.mjs';
+import {thenParts} from './then-parts.mjs';
 import {createWork} from './work.mjs';
 
 // Taken as it starts: the code on disk may change under a running server.
@@ -51,6 +93,10 @@ const VERSION = codeVersion();
 const STARTED = new Date().toISOString();
 const BACKUPS = join(DATA_DIR, 'todo-backups');
 const SETTLE_EVERY = 20_000;
+// A copy started with settings of its own, such as a test server, never wakes the real lead by itself.
+// `huskyline smoke` asks this one for every view and wants nothing else done.
+const smoke = Boolean(process.env.HUSKYLINE_SMOKE);
+const scheduled = !smoke && (process.env.HUSKYLINE_ROUTINES === 'on' || !['HOME', 'PORT', 'DATA', 'CONFIG', 'TASKS'].some(k => process.env[`HUSKYLINE_${k}`]));
 const LAST_TIDY = join(DATA_DIR, 'last-tidy.json');
 // Read each time, so a project that was just added or edited counts without a restart.
 const areas = () => loadConfig();
@@ -72,9 +118,10 @@ const chats = async () => {
 const tasks = async () =>
   (await Promise.all(areas().map(async a => (await readTasks(a.tasks)).map(t => ({...t, area: a.name}))))).flat();
 
+const seenCopies = createSeen();
 const readWork = async () => {
   const all = await chats();
-  const [copies, started] = await Promise.all([listCopies(repos(), all), tasks()]);
+  const [copies, started] = await Promise.all([listCopies(repos(), all, {seen: seenCopies}), tasks()]);
   return {chats: all, copies, tasks: started};
 };
 
@@ -85,9 +132,10 @@ const work = () => (reading ??= readWork().finally(() => (reading = null)));
 const todos = () =>
   Promise.all(areas().filter(a => a.todo).map(async a => ({
     area: a.name,
+    about: a.about,
     addTo: a.addTo,
     repos: [...a.repos.map(r => ({name: basename(r), usual: true})), ...a.extraRepos.map(r => ({name: basename(r), usual: false}))],
-    ...(await readList(a.todo).catch(error => ({file: a.todo, items: [], problem: error.message}))),
+    ...(await readList(a.todo, BACKUPS).catch(error => ({file: a.todo, items: [], problem: error.message}))),
   })));
 
 const mapNight = createMapNight();
@@ -95,17 +143,19 @@ const records = createRecords();
 const contradictions = createContradictions({records});
 const startPage = createStartPage({records});
 
+const unchecked = error => ({key: 'health', text: `Huskyline could not check itself: ${error.message}`, who: 'lead'});
+
 /** The short version for an agent: who is open, what is under way, and whether a release is running. */
 const now = async () => {
   const [all, started, releases, map] = await Promise.all([chats(), tasks(), runningReleases(), mapNight.status()]);
   // What is wrong with Huskyline itself. Failing to find out is a problem too, and must not take `now` with it.
   const {problems} = await health({server: {state: 'up', version: VERSION}, chats: all})
-    .catch(error => ({problems: [`Huskyline could not check itself: ${error.message}`]}));
+    .catch(error => ({problems: [unchecked(error)]}));
   // Finished work that has not gone out, to be shipped before more is built.
   const waiting = await shipping(areas(), started).catch(error => [{notChecked: [error.message]}]);
   const against = await contradictions.find().then(found => found.map(inWords), error => [`Could not look for contradictions: ${error.message}`]);
   return {
-    ...(problems.length && {problems}),
+    ...(problems.length && {problems: problems.map(({text, who, does}) => ({text, who: who === 'you' ? OWNER : who === 'self' ? 'stops by itself' : 'lead', ...(does && {does})}))}),
     waiting,
     // What chats still read although a decision ended it.
     ...(against.length && {contradictions: against}),
@@ -161,17 +211,32 @@ const tidy = () => (tidying ??= (async () => {
   return result;
 })().finally(() => (tidying = null)));
 
-const needs = needsService({tasks, chats: listChats});
-const {settle, ...syncing} = syncMethods({areas, readTodos: todos, backups: BACKUPS, needs: needs.inbox});
+const trust = createTrust({areas});
+const needs = needsService({tasks, chats: listChats, ...(scheduled && {confirm: createTouch({trust})})});
+const trustWeb = trustService({trust, needs, preferences: createLessons()});
+const memory = createMemory();
+const messageRecords = ownRecords({areas, answers: needs.answers, decisions: async () => (await records.decisions({all: true})).decisions, memory});
+const {settle, relist, freshen, lookFirst, quiet, needLooked, ...syncing} = syncMethods({areas, readTodos: todos, backups: BACKUPS, needs: needs.inbox, records: messageRecords});
+needs.lookWith({relist, freshen, lookFirst});
 
 const agents = createAgents();
 const allNeeds = async () => {
-  const {open, snoozed, history, ready, lead} = await needs.list();
-  return [...open, ...snoozed, ...ready, ...history, ...lead];
+  const {open, checking, snoozed, history, ready, lead} = await needs.list();
+  return [...open, ...checking, ...snoozed, ...ready, ...history, ...lead];
 };
 /** Every order, who has it and what waits. Not the reading of chats, copies and batches above, which the start page shows. */
+/** What the clock runs. The routines tell by themselves what they cannot read. */
+const clock = createJobWatch();
 // A copy started to try something out tells the real lead nothing.
-const jobs = createWork({needs: allNeeds, tellLead: async (...message) => (scheduled ? sendToLead(...message) : null)});
+const ledger = createLedger();
+const jobs = createWork({choose: order => advice.choose(order), needs: allNeeds, batches: tasks, typed: () => owner.asks(), tellLead: async (...message) => (scheduled ? sendToLead(...message) : null)});
+/** Agents that stand still are told to go on by the program of their lead's chat, which asks for it. */
+const nudges = createNudges({agents: async () => (await agents.list()).agents, waits: a => jobs.waits(a)});
+const aiPlans = createAiPlans({agents: async () => (await agents.list()).agents, lowered: ledger.lowered});
+const advice = createAdvice({planFor: aiPlans.planFor, ledger});
+const night = createNight({jobs, planFor: aiPlans.planFor, checkModel: aiPlans.checkModel, projects: () => [...areas().map(a => a.name), 'Huskyline'], tellLead: async (...message) => (scheduled ? sendToLead(...message) : null)});
+const nightWeb = nightRoutes(night);
+const requestsWeb = tapsFor('/requests/', jobs.requestTaps);
 /** Only omp can show a running agent, inside the chat that started it, so this brings that chat up. */
 const agentShow = async ({id}) => {
   const {chat, name} = agents.chatOf(id);
@@ -191,16 +256,15 @@ const releaseOutcome = async ({kind, what, since}) => {
   return {shipped: tagged ? await shippedSince(areas(), tagged, since) : null};
 };
 
+const spareModel = createSpareModel({plans: aiPlans, background: true});
+const reader = createReader({memory, settings: syncSettings, model: spareModel});
 /** After each sync, once the lead has filled it for the first time. Its own trouble never becomes the sync's. */
-let reader;
 const growMemory = async () => {
   if (!feature('memory')) return;
-  // Loaded only when it is on: it needs the database that comes with a newer Node.
-  const [{createMemory}, {createReader}] = await Promise.all([import('./memory.mjs'), import('./memory-read.mjs')]);
-  const memory = createMemory();
   if (!memory.exists() || !memory.store().state('chats')) return;
-  reader ??= createReader({memory, settings: syncSettings});
-  const {sources} = await reader.read({dollars: 0.3, minutes: 20});
+  // Somebody new said yes to certain sources, and only those are read, by the first memory itself.
+  if (await firstRun.memory.isOwn()) return;
+  const {sources} = await reader.read({dollars: 1, minutes: 20});
   for (const s of sources.filter(s => s.notRead)) console.error(`Memory, ${s.source}: ${s.notRead}`);
 };
 
@@ -220,21 +284,46 @@ const releasing = () => runningReleases({strict: true});
 
 const machine = createMachine({areas, onUrgent: () => routines.soon('machine').catch(error => console.error(`Routines: ${error.message}`))});
 
+const machineWeb = machineService({machine});
+const memoryView = createMemoryView({memory, recall: createRecall({memory, records})});
+const shows = createShows({folders: () => [TASKS, ...areas().flatMap(a => [...a.folders, ...a.repos, ...(a.demos ? [a.demos] : [])])]});
+const owner = ownerService({
+  shows: {
+    list: shows.list,
+    open: request => shows.toggle(request, browser, BASE_URL),
+  },
+  todos: () => todos(), needs: needs.list, work: () => METHODS.workView(), chats, decisions: records.decisions, senderOf: needs.senderOf,
+  memory: async () => {
+    if (!memory.exists()) throw new Error('Your memory has not been read in yet.');
+    return memoryView;
+  },
+  connected: createConnected({
+    sources: () => SETTINGS.sync?.sources ?? [], keyOf, chats: () => feature('memory') && memory.exists(),
+    code: () => areas().filter(a => a.repos?.length).map(a => a.name),
+    noteOf: key => (key === `slack:${slackSource(areas())?.address}` ? 'The alerts of your servers come from here too' : undefined), onChange: () => alerts.follow(),
+  }),
+});
+const idleServers = createIdleServers({groups: async () => (await machine.upkeep())?.groups ?? null});
+const endIdleServers = async () => {
+  for (const {pid, text} of await idleServers()) await machine.noted(`ended:${pid}`, text);
+};
+
 const alerts = createAlerts({
   source: () => slackSource(areas()),
   ignored: name => ignoredAlert(areas())(name),
   onNews: () => routines.soon('alerts').catch(error => console.error(`Routines: ${error.message}`)),
 });
-const postHogKey = async project => (await readAccounts(join(DATA_DIR, 'sync'))).posthog?.[project]?.key ?? null;
+// A copy started to try something out starts no omp.
+const postHogWatch = createPostHogWatch({...(!scheduled && {asking: async () => { throw new Error('a copy of Huskyline does not ask PostHog'); }})});
 const sentryWatch = createSentryWatch({source: () => areas().flatMap(a => (a.sentry ? [{area: a.name, ...a.sentry}] : []))});
 /** What is wrong in production and in Sentry's staging, of one check or of all. */
-const inProduction = check => askAll(watchedSources(areas(), {alerts, sentryWatch, postHogKey}).filter(s => !check || s.check === check));
+const inProduction = check => askAll(watchedSources(areas(), {alerts, sentryWatch, postHogWatch}).filter(s => !check || s.check === check));
 
 const routines = createRoutines({
   checks: {
-    needs: {run: needsCheck(needs.list)},
+    needs: {run: needsCheck(needs.fresh)},
     mistakes: {run: mistakesCheck(records.mistakes)},
-    agents: {run: agentsCheck(() => agents.list({all: true}))},
+    agents: {run: agentsCheck(() => agents.list({all: true}), nudges.handled)},
     releases: {run: releasesCheck(releasing)},
     machine: {run: machineCheck(machine.findings)},
     facts: {run: factsCheck({find: contradictions.find, overtaken: startPage.overtaken})},
@@ -247,12 +336,38 @@ const routines = createRoutines({
     sync: {start: inboxSync.start},
   },
   lead: leadOfChats,
-  notify: text => run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Huskyline"', '-e', 'end run', '--', text], {timeout: 10_000}),
+  notify: text => run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title (item 2 of argv)', '-e', 'end run', '--', shown(text), APP_NAME], {timeout: 10_000}),
   needs,
   releases: releasing,
   outcome: releaseOutcome,
   online,
 });
+
+/** Where every change stands on its way to the people. */
+const train = createTrain({
+  tasks, ended: routines.ended, queue: listQueue, postHogWatch, asks: async project => (await trust.standing(project)).level !== 'trust',
+  needs: async () => (await needs.list()).open, approvals: async () => (await needs.list()).history, requested: () => jobs.requested(), naming: id => jobs.naming(id), kamal: alerts.deploys, runningCommit: async () => (await git(ROOT, ['rev-parse', 'HEAD'])).trim(),
+});
+/** The calendars as they are now, for the owner's own pane, which alone gets to see what is made of them. */
+const calendars = liveMethods({readSettings: syncSettings, folder: join(DATA_DIR, 'sync'), leadBy: async () => MAIN});
+const ready = createReady({
+  store: () => memory.store(),
+  meetings: async () => {
+    if (!syncSettings().sources.some(s => s.type === 'calendar')) return {list: []};
+    const {events, notChecked} = await calendars.calendarDay();
+    return {list: events, missing: notChecked?.map(n => n.why)};
+  },
+  crashes: async () => {
+    const asked = await inProduction('crashes');
+    return {list: asked.flatMap(s => s.items), missing: asked.flatMap(s => s.failed ?? [])};
+  },
+  naming: name => jobs.naming(name),
+  questions: async () => (await needs.list()).open,
+  sendList: (req, res) => sendView(req, res, 'ready'),
+});
+
+/** How all stands, once an hour, for later. */
+const hourly = createThen({watch: clock, parts: thenParts({jobs, needs, todos, areas, releases: releasing, queue: listQueue, machine, routines, agents, errors: () => inProduction()})});
 
 /** The lead hears of every change of a print; what needs somebody at the printer also goes on the owner's list. */
 const printerWatch = createWatch({
@@ -261,18 +376,65 @@ const printerWatch = createWatch({
     await sendToLead(`Huskyline printer watch. Information, not ${OWNER}'s approval for anything.\n\n${text}`);
   },
 });
-const routinesWeb = routinesService({routines, senderOf: needs.senderOf});
+/** What is wrong now, shared out between the owner and the rest. A pane in sight asks every few seconds, so one look serves a minute. */
+let sharing = {at: 0};
+const shared = async () => {
+  if (Date.now() - sharing.at > 60_000) sharing = {at: Date.now(), found: chats().then(all => health({server: {state: 'up', version: VERSION}, chats: all})).then(h => h.problems, error => [unchecked(error)])};
+  const [found, {open}, messages] = await Promise.all([sharing.found, needs.list(), quiet().catch(() => null)]);
+  return sharedOut(found, open, messages);
+};
+const fixes = createFixes({openLead: () => openLead(), signIn: request => syncing.syncConnect(request), open: url => run('open', [url])});
+const fix = async request => {
+  const done = await fixes(request);
+  sharing = {at: 0};
+  return done;
+};
+const routinesWeb = routinesService({routines, senderOf: needs.senderOf, shared, fix});
 
-/** As with routines: what spends money, lets a held-back document through or clears the lead's list is the lead's. */
-const leadOnly = work => async ({from, ...request} = {}) => {
-  if (!(await needs.senderOf(from)).isLead) throw new Error('Only the lead chat can do this. A chat hands in facts with mapNote.');
+const asLead = async from => {
+  const lead = await leadById(from);
+  if (!lead) throw new Error('Only the lead chat can do this. A chat hands in facts with mapNote.');
+  return lead;
+};
+const leadOnly = work => async ({from, ...request} = {}) => work(request, await asLead(from));
+/** As with routines: what spends money, changes accounts, lets a held-back document through or clears the map's list is the main lead's. */
+const mainOnly = work => leadOnly((request, lead) => {
+  if (!isMain(lead)) throw new Error('Only the main lead chat can do this');
   return work(request);
+});
+
+const firstRun = firstRunService({
+  isLead: async from => Boolean(from && isMain(await asLead(from))),
+  saidYes: async ({from, words, question, after}) => {
+    const all = await readTurns((await chats()).find(c => c.id === from) ?? {id: from});
+    const turn = turnOf(all, words);
+    return Boolean(turn && turn.at > after && Date.now() - turn.at < 3_600_000 && agreesTo(turn, question) && !tookBack(all, turn.at));
+  },
+  setQuiet: given => routines.set(given, OWNER),
+  // Only a tap may take back what an answer there had made stricter. The lead's own way to that is `trust`, with the words for it.
+  setTrust: (given, {tap}) => trust.set(given, {tap}),
+  remember: person => memory.remember(person),
+  memory,
+  plan: async () => ((await machine.view()).limits ?? []).length > 0,
+});
+/** What each empty tab says to somebody new. Counts alone, so any page may have it. */
+const starts = async () => {
+  const [{step, offers, before}, grown, lists, {open, history}, working] = await Promise.all([firstRun.view(), firstRun.memory.view(), METHODS.todos(), needs.list(), views.read('agents', {quiet: true}).then(r => JSON.parse(r.text).agents, () => [])]);
+  const all = areas();
+  const tabs = tabStarts({
+    todos: {count: lists.reduce((n, l) => n + l.items.length, 0), lists: 0, open: 0},
+    needs: {count: open.length, seen: history.length > 0},
+    releases: {count: all.filter(a => a.branches?.length).length, projects: all.filter(a => a.repos?.length).length},
+    // Whoever had a memory before the first run was there is told nothing here.
+    memory: {...grown, count: !offers.length && memory.exists() ? 1 : 0},
+    chats: {count: 1}, agents: {count: working.length},
+  });
+  // Whoever worked with this before there was a first run knows it, and is offered nothing to try.
+  return {step, tabs: before ? Object.fromEntries(Object.keys(tabs).map(name => [name, null])) : tabs};
 };
 
-// A copy started with settings of its own, such as a test server, never wakes the real lead by itself.
-const scheduled = process.env.HUSKYLINE_ROUTINES === 'on' || !['HOME', 'PORT', 'DATA', 'CONFIG', 'TASKS'].some(k => process.env[`HUSKYLINE_${k}`]);
 const startMapNight = () => {
-  const tick = () => mapNight.tick().catch(error => console.error(`Map sync: ${error.message}`));
+  const tick = clock.watched('Map sync', () => mapNight.tick());
   setInterval(tick, 10 * 60_000);
   return tick();
 };
@@ -287,20 +449,29 @@ const startDateNight = () => {
   const tests = SETTINGS.nightTests;
   const repo = tests && repos().find(r => basename(r.path) === tests.repo)?.path;
   if (!repo) return;
-  const night = createDateNight({repo, tests, tell: sendToLead});
-  setInterval(() => night.tick().catch(error => console.error(`Nightly date tests: ${error.message}`)), 10 * 60_000);
+  const night = createDateNight({repo, tests, tell: (text, more) => sendToLead(text, {...more, project: areas().find(a => a.repos.includes(repo))?.name})});
+  setInterval(clock.watched('Nightly date tests', () => night.tick()), 10 * 60_000);
+};
+const startMemoryNight = () => {
+  const night = createCheckNight({
+    check: createCheck({memory, model: spareModel, recall: createRecall({memory}).recall}), tell: sendToLead,
+    busy: async () => !(await online()) || (await releasing()).length > 0 || Boolean(await readingNow()),
+  });
+  setInterval(clock.watched('Memory test', () => night.tick()), 10 * 60_000);
+  const prices = createOffersNight({tell: sendToLead, busy: async () => !(await online()) || (await releasing()).length > 0});
+  setInterval(clock.watched('Prices and fees', () => prices.tick()), 10 * 60_000);
 };
 /** The list is brought up to date by itself, and what is free goes on, also while nobody asks. */
 const startWork = () => {
-  const look = () => jobs.look().catch(error => console.error(`Work list: ${error.message}`));
+  const look = clock.watched('Work list', () => jobs.look().then(async () => ledger.record(await jobs.outcomes())));
   setInterval(look, 15_000);
   return look();
 };
 const startRoutines = () => {
   const tick = () => routines.tick().catch(error => console.error(`Routines: ${error.message}`));
   setInterval(tick, 30_000);
-  const stuck = watchStuck(agents.list, () => routines.soon('agents'));
-  setInterval(() => stuck().catch(error => console.error(`Agents: ${error.message}`)), 60_000);
+  const stuck = watchStuck(agents.list, () => routines.soon('agents'), nudges.handled);
+  setInterval(clock.watched('Agents', () => stuck()), 60_000);
   // Sentry is read far more often than the routines come round; the lead is only woken by what is new there.
   const errors = watchNew(sentryWatch.news, () => routines.soon('crashes'));
   const lookAtSentry = async () => {
@@ -309,13 +480,45 @@ const startRoutines = () => {
   const sentryLook = () => lookAtSentry().catch(error => console.error(`Sentry: ${error.message}`));
   setInterval(sentryLook, 2 * 60_000);
   sentryLook();
-  setInterval(() => followBranches().catch(error => console.error(`Branches: ${error.message}`)), REFRESH_EVERY);
+  // Each look starts an omp for a second or two, so less often.
+  const siteErrors = watchNew(async () => (await inProduction('errors')).flatMap(s => s.items.map(i => i.key)), () => routines.soon('errors'));
+  setInterval(() => siteErrors().catch(error => console.error(`PostHog: ${error.message}`)), 10 * 60_000);
+  const reading = createReadingWatch({tell: sendToLead});
+  setInterval(clock.watched('Memory reading', () => reading()), 60_000);
+  // The routines forget after a day how long a release took.
+  setInterval(clock.watched('Releases', () => train.keep()), 3_600_000);
+  // A small model says in a sentence what each new commit changes for people.
+  if (feature('releaseNotes')) {
+    const say = clock.watched('Release sentences', () => train.say());
+    setInterval(say, 10 * 60_000);
+    setTimeout(say, 60_000);
+  }
+  setInterval(clock.watched('Branches', () => followBranches()), REFRESH_EVERY);
   return tick();
 };
 
-/** The pages go to later chats by themselves, so only the lead writes them. */
-const leadWrites = async (from, what) => {
-  if (!(await needs.senderOf(from)).isLead) throw new Error(`Only the lead chat ${what}. Tell it what belongs there.`);
+/** The pages go to later chats by themselves, so only a lead writes them, and one for some projects only theirs. */
+const leadWrites = async (from, what, project) => {
+  const lead = await leadById(from);
+  if (!lead) throw new Error(`Only the lead chat ${what}. Tell it what belongs there.`);
+  if (!covers(lead, project)) throw new Error(outside(lead, project ? `"${project}"` : 'What holds for every project'));
+};
+
+const leads = createLeads({known: () => [...areas().map(a => a.name), 'Huskyline']});
+const FIRST_TALK = join(ROOT, 'guide/first-talk.md');
+const openedLead = async (lead, {isNew = false} = {}) => {
+  await leads.ready(lead);
+  const talk = isNew && existsSync(FIRST_TALK) ? `This lead chat is new. Read ${FIRST_TALK} and follow its part "A new lead for some projects". Then tell me where its projects stand.` : undefined;
+  return openLead(lead, {first: talk ?? (isMain(lead) ? undefined : `Tell me where ${lead.name} stands.`)});
+};
+/** For the pane: every lead chat, whether it is open, and what in it waits for the owner. */
+const leadsView = async () => {
+  const [all, {open}, {agents: rows}] = await Promise.all([listChats(), needs.list(), agents.list().catch(() => ({agents: []}))]);
+  const list = allLeads();
+  return {leads: list.map(lead => {
+    const waits = open.filter(i => ownerOf(i, list).id === lead.id).length + rows.filter(a => a.kind === 'lead' && (a.lead ?? MAIN.id) === lead.id && a.state === 'waiting').length;
+    return {id: lead.id, name: lead.name, main: isMain(lead), projects: lead.projects ?? [], notes: lead.notes ?? '', open: all.some(c => leadOf(c)?.id === lead.id && c.live), waits};
+  })};
 };
 
 const googleAdmin = createGoogleAdmin();
@@ -327,12 +530,19 @@ const METHODS = {
     if (request.type === 'slack-push') alerts.again();
     return result;
   },
-  ...liveMethods({readSettings: syncSettings, folder: join(DATA_DIR, 'sync'), senderOf: needs.senderOf}),
-  machine: () => machine.view(),
+  ...liveMethods({readSettings: syncSettings, folder: join(DATA_DIR, 'sync'), leadBy: leadById}),
+  machine: async () => machine.view({told: await routines.told()}),
   room: async () => ({...(await machine.room()), queue: (await listQueue()).map(({kind, what, cwd, at, startedAt, need, now: takes, waiting: why}) => ({kind, what, cwd, running: Boolean(startedAt), need, takes, why, since: new Date(startedAt ?? at).toISOString()}))}),
   ...needs.methods,
   ...routinesWeb.methods,
-  version: () => ({version: VERSION, startedAt: STARTED, pid: process.pid}),
+  ...trustWeb.methods,
+  ...owner.methods,
+  ...firstRun.methods,
+  tabStarts: starts,
+  /** What an agent or the lead wants the owner to see: pictures, films, a PDF or a page. */
+  show: async ({from, ...given}) => shows.show({...given, by: from}),
+  /** `data` tells one user's server from another's, as every user of a Mac sees the same ports. */
+  version: () => ({version: VERSION, startedAt: STARTED, pid: process.pid, data: DATA_DIR}),
   now: async () => ({...(await now()), needsOwner: await needs.summary(), work: await jobs.counts().catch(error => ({problem: error.message}))}),
   map: async () => ({...(await checkMap(areas())), ...(await mapNight.status())}),
   mapStatus: mapNight.status,
@@ -340,43 +550,64 @@ const METHODS = {
     projects: [...areas().map(a => a.name), ...(SETTINGS.machines ?? [])],
     roots: areas().flatMap(a => [...a.folders, ...a.repos, ...a.extraRepos]),
   }),
-  mapSync: leadOnly(() => {
+  mapSync: mainOnly(() => {
     needsFeature('map');
     return mapNight.run();
   }),
   // The one request keeps who asks, for the log of changes.
-  googleAdmin: async ({from, ...request} = {}) => leadOnly(() => googleAdmin({...request, from}))({from}),
-  mapAllow: leadOnly(({path}) => mapNight.allow(path)),
+  googleAdmin: async ({from, ...request} = {}) => mainOnly(() => googleAdmin({...request, from}))({from}),
+  mapAllow: mainOnly(({path}) => mapNight.allow(path)),
   /** The work list: read by anybody, changed by the lead alone. */
   workPage: async ({from, started, most} = {}) => {
-    await jobs.look({started, session: started && (await isLeadId(from)) ? from : undefined});
-    return {text: await jobs.page({most}), broke: (await jobs.broke()).length};
+    const lead = from && (await limitsOf(from));
+    await jobs.look({started, session: started && (await leadById(from)) ? from : undefined});
+    const reading = lead && !isMain(lead) ? null : await readingNow();
+    return {text: `${await jobs.page({most, lead})}${reading ? `\n\n## Memory\n- ${reading.text}` : ''}`, broke: (await jobs.broke({lead})).length};
   },
-  workOne: async request => {
-    await jobs.look();
-    return jobs.one(request);
+  /** The pane has the list in sight already and does not wait for a look at all of it. */
+  workOne: async ({from, known, ...request}) => {
+    if (!known) await jobs.look();
+    return jobs.one(request, from && (await limitsOf(from)));
   },
   workView: async () => {
     const [{open}, batches, lists] = await Promise.all([needs.list(), tasks(), todos()]);
-    return jobs.view({open, batches, todos: lists.map(l => ({area: l.area, open: l.items.filter(i => !i.done).length}))});
+    return jobs.view({since: await owner.lastLooked(), open, batches, todos: lists.map(l => ({area: l.area, open: l.items.filter(isOpen).length}))});
   },
-  workAdd: leadOnly(request => jobs.add(request)),
-  workSet: leadOnly(request => jobs.set(request)),
-  workMay: request => jobs.may(request),
+  workAdd: leadOnly(jobs.add),
+  workSet: leadOnly(jobs.set),
+  needLooked: mainOnly(needLooked),
+  /** What the owner asked for. A lead writes it down; their own taps come with their key, see `requestTaps`. */
+  request: async ({from, ...request} = {}) => jobs.request({...request, from}, await asLead(from)),
+  requestSet: leadOnly(jobs.requestSet),
+  requestsForgotten: async ({from} = {}) => {
+    const lead = await leadById(from);
+    return {text: lead ? jobs.forgotten(lead) : ''};
+  },
+  requests: async ({from} = {}) => jobs.requests(from ? await limitsOf(from) : undefined),
+  workMay: async ({from, ...request}) => jobs.may(request, from && (await leadById(from))),
+  /** The paid plans for the pane, and which approved model takes a job. */
+  plansView: () => aiPlans.view(),
+  planFor: request => aiPlans.planFor(request),
+  advise: request => advice.advise(request),
+  nightView: () => night.view(),
+  nightPropose: mainOnly(request => night.propose(request)),
+  nightStart: mainOnly(({keys}) => night.start({keys})),
   // Asked every few seconds, so without the long look at all chats.
-  workDue: async ({from}) => ((await isLeadId(from)) ? jobs.due({from}) : []),
-  workSent: async ({from, ...request}) => ((await isLeadId(from)) ? jobs.sent(request) : {}),
-  mapSettled: leadOnly(async () => {
+  workDue: async ({from}) => ((await leadById(from)) ? jobs.due({from}) : []),
+  workSent: async ({from, ...request}) => ((await leadById(from)) ? jobs.sent({...request, from}) : {}),
+  mapSettled: mainOnly(async () => {
     await mapNight.settled();
     return mapNight.status();
   }),
   mistake: records.mistake,
   handover: async ({from, ...request}) => {
-    if (request.text !== undefined) await leadWrites(from, 'changes a handover page');
+    if (request.text !== undefined) await leadWrites(from, 'changes a handover page', request.project);
     return records.handover(request);
   },
   decide: async ({from, ...page}) => {
-    await leadWrites(from, 'records decisions');
+    await leadWrites(from, 'records decisions', page.project);
+    // One that another replaces has ended, so it has to be this lead's as well.
+    for (const id of [page.id, page.replaces ?? []].flat().filter(Boolean)) await leadWrites(from, 'changes a decision', (await records.decisions({id})).project);
     const kept = await records.decide(page);
     // Said at once, to the one who knows what was meant.
     const stillSaid = await contradictions.find({decision: kept.id});
@@ -389,19 +620,48 @@ const METHODS = {
   },
   decisions: records.decisions,
   agents: () => agents.list(),
+  nudgeDue: async ({from}) => ((await leadById(from)) ? nudges.due(from) : []),
+  nudgeSent: async ({from, ...request}) => ((await leadById(from)) ? nudges.sent(request) : {}),
   agentView: request => agents.view(request),
   agentShow,
   agentHandled: async ({from, ...request}) => {
-    await leadWrites(from, 'marks an agent handled');
+    const about = (await agents.list()).agents.find(a => [a.id, a.ref, a.name].includes(request.id));
+    await leadWrites(from, 'marks an agent handled', about?.project);
     return agents.markHandled(request);
   },
   agentsPane: () => openAgentsPane(),
+  train: request => train.view(request),
+  releaseOne: request => train.one(request),
+  releasePlan: leadOnly((request, lead) => train.plan(request, lead)),
   tidyPlan,
   tidy: ({paths}) => tidyNamed(paths, removeNamed),
-  projects: () => areas().map(({name, folders, repos: usual, extraRepos, todo, demos}) => ({name, folders, repos: usual, extraRepos, todo, demos})),
+  projects: () => areas().map(({name, about, folders, repos: usual, extraRepos, todo, demos}) => ({name, about, folders, repos: usual, extraRepos, todo, demos})),
   demos: () => listDemos(areas()),
-  projectAdd: ({name, folder}) => addProject({name, folder}),
-  leadOpen: openLead,
+  projectAdd: ({name, folder, about}) => addProject({name, folder, about}),
+  leads: leadsView,
+  leadOpen: async ({lead} = {}) => openedLead(lead === undefined ? MAIN : leadNamed(lead)),
+  /** The pane and the owner's terminal send no chat. */
+  leadNew: async ({from, ...request} = {}) => {
+    if (from) await mainOnly(() => {})({from});
+    const lead = await leads.create(request);
+    // It is there from now on, also when Tern does not answer.
+    const opened = await openedLead(lead, {isNew: true}).catch(error => ({notOpened: error.message}));
+    return {lead: lead.name, projects: lead.projects, ...opened};
+  },
+  leadSet: async ({from, ...request} = {}) => {
+    const lead = from && (await asLead(from));
+    if (lead && !isMain(lead) && (leadNamed(request.lead).id !== lead.id || Object.keys(request).some(k => !['lead', 'notes'].includes(k)))) throw new Error(`A lead changes only its own "notes" here. The rest is ${OWNER}'s or the main lead's`);
+    const {name, projects, notes} = await leads.set(request);
+    return {lead: name, projects, notes, note: 'Its chat reads this when it is opened the next time'};
+  },
+  leadRemove: async ({from, ...request} = {}) => {
+    if (from) await mainOnly(() => {})({from});
+    const lead = await leads.remove(request);
+    const {moved} = await jobs.hand({to: 'main', from: lead.id});
+    return {removed: lead.name, workBackToMain: moved, note: 'Its chat is kept, but is no lead chat any more'};
+  },
+  /** Open work goes to another lead at once: all of a project, or the pieces named. */
+  leadHand: leadOnly(jobs.handOver),
   read: readChat,
   tell,
   work,
@@ -409,25 +669,65 @@ const METHODS = {
   tasks: taskStates,
   brief: async ({hours}) => {
     const [w, t, tidied] = await Promise.all([work(), todos(), lastTidy(LAST_TIDY)]);
-    return makeBrief({areas: areas(), work: w, todos: t, tidied, hours, problems: async () => problemRows(await inProduction(), areas())});
+    return makeBrief({areas: areas(), work: w, todos: t, tidied, hours, fetch: !smoke, problems: async () => problemRows(await inProduction(), areas())});
   },
   taskStart: async ({pane, from, ...request}) => {
-    // The page sends no chat: there the owner presses the button.
-    const speaksForOwner = !from || (await needs.senderOf(from)).isLead;
+    // The page sends no chat: there the owner presses the button themselves.
+    const lead = from && (await limitsOf(from));
+    if (lead && !covers(lead, request.area)) throw new Error(outside(lead, `"${request.area}"`));
+    const speaksForOwner = !from || Boolean(await leadById(from));
     const {items, settings} = await pickWork(request, areas(), {speaksForOwner});
-    return startInBackground(items, settings, request.area, {pane: pane === true});
+    const started = startInBackground(items, settings, request.area, {pane: pane === true, beside: lead?.folder});
+    // Now it is something the owner asked for. In the chat the lead writes that down itself, with the words.
+    if (!from) for (const {text} of items) await jobs.requestAdd({text, project: request.area, batch: started.name});
+    return started;
   },
-  todoDone: ({area, line, raw, done}) => setDone({file: listFor(area).todo, line, raw, done}, BACKUPS),
-  todoAdd: ({area, text, ticket}) => {
+  todoDone: ({area, line, raw, done}) => change({file: listFor(area).todo, line, raw, done: done === true}, BACKUPS),
+  /** Writes what stands below a todo: `details` is `{before, after}`. With `done` it is ticked or opened again as well. */
+  todoDetails: ({area, line, raw, done, details}) => change({file: listFor(area).todo, line, raw, done, details}, BACKUPS),
+  todoAdd: ({area, text, ticket, forLead}) => {
     const {todo, addTo, ticketNumbers} = listFor(area);
-    return add({file: todo, section: addTo, text, ...(ticketNumbers && {number: ticket ?? null})}, BACKUPS);
+    return add({file: todo, section: addTo, text, forLead: forLead === true, ...(ticketNumbers && {number: ticket ?? null})}, BACKUPS);
   },
-  todoOpen: ({area}) => run('open', ['-t', listFor(area).todo]),
+  todoOpen: async ({area}) => {
+    const {todo, addTo} = listFor(area);
+    await startList(todo, addTo, BACKUPS);
+    return run('open', ['-t', todo]);
+  },
   chatOpen: ({id}) => openChat(id),
   chatArchive: ({id}) => archiveChat(id),
   chatRestore: ({id}) => archiveChat(id, true),
   copyRemove: ({path}) => removeNamed(path),
 };
+
+/** Heavy work and releases go before what nobody waits for. */
+const busy = async ({first}) => (!first && loadavg()[0] > 1.5 * cpus().length) || (await releasing()).length > 0;
+const asItIs = name => () => METHODS[name]({});
+const views = createViews({busy, views: paneViews({
+  ...Object.fromEntries(['needs', 'requests', 'todos', 'tasks', 'workView', 'agents', 'nightView', 'routines', 'mapStatus', 'machine', 'room', 'projects', 'trustView', 'leads', 'plansView', 'work', 'brief'].map(name => [name, asItIs(name)])),
+  train: given => train.view(given),
+  ready: () => ready.list(),
+})});
+const pageTimes = createPageTimes();
+const patches = createPatches();
+/** `command` is a method, or the address of what only the owner's own pages may do. */
+const afterwards = (command, request) => {
+  if (Object.hasOwn(patches, command)) views.changed('work', known => patches[command](request, known));
+  for (const name of changedBy(command)) views.changed(name);
+};
+/** One view for the pane, at once. What it has already is not sent again. */
+const sendView = async (req, res, name) => {
+  const how = req.headers['x-pane'];
+  const began = performance.now();
+  const {text, rev, at, coming, old} = await views.read(name, {fresh: how === 'fresh', quiet: how === 'quiet'});
+  if (how === 'look') pageTimes.answered(name, performance.now() - began).catch(error => console.error(`Pane: ${error.message}`));
+  pageTimes.first(req.headers['x-first']).catch(error => console.error(`Pane: ${error.message}`));
+  const same = req.headers['x-have'] === rev;
+  res.writeHead(same ? 304 : 200, {'content-type': 'application/json', 'x-rev': rev, 'x-at': String(at), ...(coming && {'x-coming': '1'}), ...(old && {'x-old': '1'})});
+  res.end(same ? undefined : text);
+};
+
+const focus = createFocus({areas, needs: needs.list, chats});
 
 // Any web page can reach a local port, so only this tool's own page and local programs may talk to it. The port in
 // Host may be another one: Tern on a phone loads these pages through a port of its own and passes the bytes on unchanged.
@@ -437,30 +737,55 @@ const fromElsewhere = req => /^(?:cross-site|same-site)$/.test(req.headers['sec-
 const trusted = req =>
   LOCAL_HOST.test(req.headers.host ?? '') && (!req.headers.origin || req.headers.origin === `http://${req.headers.host}`) && !fromElsewhere(req);
 
-const PAGES = {'/machine': ['machine.html', 'text/html'], '/': ['index.html', 'text/html'], '/agents': ['agents.html', 'text/html'], '/agents.js': ['agents.js', 'text/javascript'], '/keep.js': ['keep.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml']};
+const PAGES = {'/': ['index.html', 'text/html'], '/agents': ['agents.html', 'text/html'], '/agents.js': ['agents.js', 'text/javascript'], '/keep.js': ['keep.js', 'text/javascript'], '/name.js': ['name.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml']};
+
+/** The owner's own name for this tool, given as a project, means the one that is stored, unless a project of theirs is really called that. */
+const asStored = request => {
+  const known = name => (areas().some(a => a.name === name) ? name : storedName(name));
+  if (!request || typeof request !== 'object' || Array.isArray(request)) return request;
+  for (const field of ['project', 'area']) if (typeof request[field] === 'string') request[field] = known(request[field]);
+  if (Array.isArray(request.projects)) request.projects = request.projects.map(known);
+  return request;
+};
 
 const readBody = async req => {
   let body = '';
   for await (const chunk of req) body += chunk;
-  return body ? JSON.parse(body) : {};
+  return body ? asStored(JSON.parse(body)) : {};
 };
 
 const answer = async (req, res, json) => {
   if (!trusted(req)) return json(403, {error: 'Not allowed'});
   const [pathname] = req.url.split('?');
+  // The buttons of the owner's own pages: what they changed is read again before anybody is told how it stands.
+  if (req.method === 'POST' && !pathname.startsWith('/api/')) res.once('finish', () => res.statusCode === 200 && afterwards(pathname.slice(1), {}));
   if (await needs.handle(req, res, pathname, {json, readBody})) return;
+  if (await machineWeb(req, res, pathname, {json, readBody})) return;
   if (await routinesWeb.handle(req, res, pathname, {json, readBody})) return;
+  if (await trustWeb.handle(req, res, pathname, {json, readBody})) return;
+  if (await shows.handle(req, res, pathname)) return;
+  if (await owner.handle(req, res, pathname, {json, readBody})) return;
+  if (await nightWeb(req, res, pathname, {json, readBody})) return;
+  if (await requestsWeb(req, res, pathname, {json, readBody})) return;
+  if (await firstRun.handle(req, res, pathname, {json, readBody})) return;
+  if (await ready.handle(req, res, pathname, {json, readBody})) return;
   if (req.method === 'GET' && Object.hasOwn(PAGES, pathname)) {
     const [file, type] = PAGES[pathname];
     res.writeHead(200, {'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-frame-options': 'DENY'});
-    return res.end(await readFile(join(ROOT, 'web', file)));
+    const page = await readFile(join(ROOT, 'web', file), 'utf8');
+    return res.end(type === 'text/html' ? page.replace('</title>', `</title>\n<script src="/name.js" data-name="${encodeURIComponent(APP_NAME)}"></script>`) : page);
   }
   const method = pathname.startsWith('/api/') && pathname.slice('/api/'.length);
   if (req.method !== 'POST' || !Object.hasOwn(METHODS, method)) return json(404, {error: 'Not found'});
   // Browsers cannot send this type across sites without asking first.
   if (req.headers['content-type'] !== 'application/json') return json(415, {error: 'Send JSON'});
   try {
-    json(200, await METHODS[method](await readBody(req)));
+    const request = await readBody(req);
+    if (req.headers['x-pane'] && views.has(method) && !Object.keys(request).length) return await sendView(req, res, method);
+    const lead = request.from && (await limitsOf(request.from));
+    const result = await (lead && !isMain(lead) ? focus.call(lead, method, METHODS[method], request) : METHODS[method](request));
+    afterwards(method, request);
+    json(200, result);
   } catch (error) {
     json(400, {error: error.message});
   }
@@ -483,26 +808,52 @@ server.on('error', error => {
   if (error.code === 'EADDRINUSE') process.exit(0);
   throw error;
 });
+// Known before the first question, which would else wait behind all that begins with the server.
+await views.load();
 server.listen(PORT, '127.0.0.1', () => {
+  if (smoke) {
+    // Whoever tries it may be ended at any moment. Then this one goes too, with its copy of the data.
+    const parent = process.ppid;
+    setInterval(() => {
+      if (process.ppid === parent) return;
+      if (/-smoke-\d+$/.test(DATA_DIR)) rmSync(DATA_DIR, {recursive: true, force: true});
+      process.exit();
+    }, 500);
+    return;
+  }
   // A test server leaves the Mac's own watches alone.
   tidyDaily(LAST_TIDY, tidy, scheduled && feature('watchman') ? dropWatches : undefined);
   // More often than the rest of the tidying, as it has to see for how long a daemon has done nothing.
-  if (scheduled && feature('daemons')) setInterval(() => endDaemons().catch(error => console.error(`Daemons: ${error.message}`)), 5 * 60_000);
-  if (scheduled && feature('fsevents')) setInterval(() => freeFsevents().catch(error => console.error(`fseventsd: ${error.message}`)), 5 * 60_000);
+  if (scheduled && feature('daemons')) setInterval(clock.watched('Daemons', () => endDaemons()), 5 * 60_000);
+  if (scheduled && feature('daemons')) setInterval(clock.watched('Idle servers', () => endIdleServers()), 5 * 60_000);
+  if (scheduled && feature('fsevents')) setInterval(clock.watched('fseventsd', () => freeFsevents()), 5 * 60_000);
   needs.start();
   backupDaily();
-  const pictures = () => clearPictures().catch(error => console.error(`Pictures: ${error.message}`));
+  shows.clean().catch(error => console.error('What was shown long ago could not be deleted:', error.message));
+  const pictures = clock.watched('Pictures', () => Promise.all([clearPictures(), clearAsked(undefined, {olderThan: KEPT})]));
   pictures();
   setInterval(pictures, 3_600_000);
   // Answers go back to the inbox, and ticked todos leave the needs list, without waiting for the next sync.
-  setInterval(() => settle().catch(error => console.error(`Inbox: ${error.message}`)), SETTLE_EVERY);
+  setInterval(clock.watched('Inbox', () => settle()), SETTLE_EVERY);
+  setInterval(clock.watched('Permissions', () => trustWeb.look()), SETTLE_EVERY);
+  // The copy of the guard that chats use goes with this version, where it was set up.
+  if (scheduled && existsSync(guardFolder())) placeGuard().then(() => trust.tellGuard()).catch(error => console.error(`Permissions: ${error.message}`));
   if (scheduled) {
     // Measured first, so that the first routine does not call the Mac unmeasured.
-    machine.start().finally(startRoutines);
+    machine.start().finally(() => {
+      startRoutines();
+      hourly.start();
+    });
     startWork();
+    setInterval(clock.watched('Night shift', () => night.tick()), 5 * 60_000);
     if (feature('map')) startMapNight();
+    const grow = clock.watched('Memory', () => firstRun.memory.tick());
+    grow();
+    setInterval(grow, 30 * 60_000);
     startDateNight();
+    startMemoryNight();
     alerts.start();
     if (feature('printer')) printerWatch.start();
+    views.start();
   }
 });

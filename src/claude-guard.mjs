@@ -6,8 +6,9 @@ import {refusal} from './release.mjs';
 try {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
-  const command = JSON.parse(input).tool_input?.command ?? '';
-  const reason = (await refusal(command)) ?? (await heavyRefusal(command));
+  const {tool_input: given, cwd} = JSON.parse(input);
+  const command = given?.command ?? '';
+  const reason = (await refusal(command)) ?? (await heavyRefusal(command, {cwd}));
   if (reason) console.log(JSON.stringify({hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason}}));
 } catch (error) {
   console.error(`release guard: ${error.message}`);

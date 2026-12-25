@@ -35,6 +35,7 @@
   .use { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
   .use:first-child { border-top: 0; }
   .use span:last-child { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  button { min-height: 44px; margin-top: 8px; padding: 0 14px; font: inherit; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   details > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); cursor: pointer; }
   svg { display: block; width: 100%; height: 56px; }
   polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -63,6 +64,12 @@ const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...kids.filter(k => k != null && k !== false && k !== ''));
   return node;
+};
+const stop = async (button, id) => {
+  button.disabled = true;
+  const res = await fetch('/machine/stop', {method: 'POST', headers: {'content-type': 'application/json', 'x-needs-key': '__PAGE_KEY__'}, body: JSON.stringify({id})}).catch(() => null);
+  if (!res?.ok) button.after(el('p', {className: 'bad', textContent: (await res?.json().catch(() => null))?.error ?? 'No connection to Huskyline.'}));
+  else load();
 };
 const post = async method => {
   const res = await fetch(`/api/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}', signal: AbortSignal.timeout(20_000)});
@@ -104,24 +111,26 @@ const use = u => el('div', {className: 'use'},
 
 const draw = data => {
   const now = data.now;
-  $('title').textContent = data.stale ? 'Not being measured' : data.healthy ? 'The Mac is fine' : `${data.findings.length} ${data.findings.length === 1 ? 'problem' : 'problems'} on the Mac`;
-  $('title').className = data.stale || !data.healthy ? 'bad' : '';
-  $('note').textContent = data.at ? `Measured ${clock(data.at)}. Only what a finished job left running is ever stopped by itself.` : 'Huskyline has not measured the Mac yet.';
-  $('findings').replaceChildren(...data.findings.map(f => el('article', {},
-    el('div', {className: f.urgent ? 'bad' : 'warn', textContent: f.text}),
-    el('p', {className: 'meta', textContent: f.action}))));
+  $('title').textContent = data.title;
+  $('title').className = data.forYou.length ? 'warn' : '';
+  $('note').textContent = data.at ? `Measured ${clock(data.at)}. Only leftovers of finished jobs and chat dev servers unused for 12 hours are stopped automatically.` : 'Huskyline has not measured the Mac yet.';
+  $('findings').replaceChildren(...data.forYou.map(f => el('article', {},
+    el('div', {className: 'warn', textContent: f.text}),
+    el('p', {className: 'meta', textContent: f.does}),
+    f.stop && el('button', {textContent: 'Shut it down', onclick: event => stop(event.target, f.stop)}))),
+  ...(data.handled.length ? [fold('handled', 'What is being handled', ...data.handled.map(f => el('p', {}, f.text, f.who && el('span', {className: 'meta', textContent: ` · ${f.who}`}))))] : []));
   $('numbers').replaceChildren(...(now ? [
-    figure('CPU idle', `${now.cpuIdle}%`, now.cpuIdle < 10 ? 'warn' : ''),
-    figure('Memory free', `${now.available}%`, now.pressure >= 2 ? 'bad' : ''),
+    figure('CPU idle', `${now.cpuIdle}%`),
+    figure('Memory free', `${now.available}%`),
     figure('Swap', size(now.swapUsed)),
-    figure('Disk free', size(now.diskFree), now.diskFree < 25 * GB ? 'bad' : ''),
+    figure('Disk free', size(now.diskFree)),
     figure('Writing', `${size(now.writeRate)}/s`),
     figure('Load', now.load.toFixed(0)),
   ] : []));
   const room = data.room;
   $('room').replaceChildren(el('h3', {textContent: 'Room for more now'}), el('article', {},
     el('div', {textContent: `${room.fits.heavy} heavy · ${room.fits.light} light · ${room.fits.simulator} simulator`}),
-    ...(room.queue.length ? room.queue.map(q => el('p', {className: q.running ? '' : 'warn', textContent: `${q.running ? 'Running' : 'Waiting'}: ${q.what} (${q.kind})${q.takes ? `, ${q.takes.memory} GB and ${q.takes.cores} cores now` : q.need ? `, needs about ${q.need.memory} GB and ${q.need.cores} cores` : ''}${q.why ? `. ${q.why}` : ''}`})) : [el('p', {className: 'meta', textContent: 'Nothing is queued.'})]),
+    ...(room.queue.length ? room.queue.map(q => el('p', {className: q.running ? '' : 'meta', textContent: `${q.running ? 'Running' : 'Waiting'}: ${q.what} (${q.kind})${q.takes ? `, ${q.takes.memory} GB and ${q.takes.cores} cores now` : q.need ? `, needs about ${q.need.memory} GB and ${q.need.cores} cores` : ''}${q.why ? `. ${q.why}` : ''}`})) : [el('p', {className: 'meta', textContent: 'Nothing is queued.'})]),
     fold('why', 'Why', ...room.why.map(w => el('p', {className: 'meta', textContent: w})))));
   const {rules} = data;
   $('rules').replaceChildren(el('h3', {textContent: 'How heavy work takes turns'}), el('article', {},
@@ -129,19 +138,19 @@ const draw = data => {
     fold('rules', 'The rules',
       ...[
         `Memory: a job starts when what it took in its last five runs fits into what is really free. ${rules.keepMemory} GB always stay free for you and the agents.`,
-        `If nothing else runs and a job still waits for memory, it starts after ${rules.starved} minutes anyway, so nothing hangs for ever.`,
+        `If nothing else runs and a job still waits for memory, it starts after ${rules.starved} minutes anyway, so nothing hangs forever.`,
         `Processor: jobs share the ${data.ncpu} cores, with ${rules.keepCores} kept free. More at once would not get done sooner, and tests would run out of time.`,
-        'A release has the Mac alone. What runs ends first, nothing new starts, agents are told why, and afterwards the line goes on by itself.',
-        `A few test files may pass a large job that waits, for at most ${rules.patience} minutes.`,
+        'A release gets the Mac to itself. Running jobs finish first, nothing new starts, agents are told why, and afterward the line moves on by itself.',
+        `A few test files may go ahead of a waiting large job, for at most ${rules.patience} minutes.`,
         'When a job ends, what it left running (Gradle, Metro, a dev server, test databases) is ended too. Simulators stay.',
-        ...(rules.fsevents ? ['The macOS service fseventsd is restarted when it has grown past 8 GB and nothing heavy runs, never beside a release.'] : []),
+        ...(rules.fsevents ? ['The macOS service fseventsd is restarted when it has grown past 8 GB and nothing heavy runs, never during a release.'] : []),
       ].map(t => el('p', {className: 'meta', textContent: t}))),
     data.needs.length ? fold('needs', 'What jobs really take', ...data.needs.map(n => el('div', {className: 'use'}, el('span', {textContent: n.what}),
       el('span', {textContent: `${n.memory} GB · ${n.cores} cores\n${Math.max(1, Math.round(n.seconds / 60))} min`, style: 'white-space: pre'})))) : null));
   const [first, rest] = [data.uses.slice(0, 6), data.uses.slice(6)];
   $('uses').replaceChildren(...(first.length ? [el('h3', {textContent: 'Who uses what'}), el('article', {}, ...first.map(use), rest.length ? fold('uses', `${rest.length} more`, ...rest.map(use)) : null)] : []));
   $('limits').replaceChildren(...(data.limits.length ? [el('h3', {textContent: 'Model limits'}), el('article', {}, ...data.limits.map(l => el('p', {className: l.runsOutAt ? 'warn' : '',
-    textContent: `${l.name}: ${Math.round(l.used)}% used${l.perHour === null ? '' : `, ${l.perHour} points an hour`}${l.runsOutAt ? `; full about ${day(l.runsOutAt)}, before it starts over ${day(l.resetsAt)}` : l.resetsAt ? `; starts over ${day(l.resetsAt)}` : ''}`})))] : []));
+    textContent: `${l.name}: ${Math.round(l.used)}% used${l.perHour === null ? '' : `, ${l.perHour} points an hour`}${l.runsOutAt ? `; full around ${day(l.runsOutAt)}, before it starts over ${day(l.resetsAt)}` : l.resetsAt ? `; starts over ${day(l.resetsAt)}` : ''}`})))] : []));
   const points = key => data.history.map(s => ({at: s.at, value: key(s)}));
   $('history').replaceChildren(...(data.history.length > 1 ? [el('h3', {textContent: 'The last day'}),
     chart('CPU busy', points(s => 100 - s.cpuIdle), 100),
@@ -152,7 +161,7 @@ const draw = data => {
   const before = data.fsevents.find(f => f.pid === files?.pid);
   $('fsevents').replaceChildren(...(files ? [el('h3', {textContent: 'File events (fseventsd)'}), el('article', {},
     el('div', {textContent: `${size(files.memory)}, ${files.ports ?? 'unknown'} ports${before === files ? '' : `; ${size(before.memory)} and ${before.ports ?? 'unknown'} at ${day(before.at)}`}`}),
-    el('p', {className: files.suspended.length ? 'warn' : 'meta', textContent: files.suspended.length ? `Suspended, so reading nothing: ${files.suspended.join(', ')}` : Object.entries(files.count).map(([sort, n]) => `${n} ${sort}`).join(' · ')}))] : []));
+    el('p', {className: 'meta', textContent: files.suspended.length ? `Suspended, so reading nothing: ${files.suspended.join(', ')}` : Object.entries(files.count).map(([sort, n]) => `${n} ${sort}`).join(' · ')}))] : []));
   $('lately').replaceChildren(...(data.lately.length ? [el('h3', {textContent: 'Found lately'}), el('article', {},
     fold('lately', `${data.lately.length} ${data.lately.length === 1 ? 'thing' : 'things'}`, ...data.lately.map(f => el('p', {className: 'meta', textContent: `${day(f.at)}: ${f.text}`}))))] : []));
 };

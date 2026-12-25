@@ -25,9 +25,10 @@ const world = async (fake = {limits: [{remaining_fraction: 0.8}]}, options = {})
   await symlink(FAKE, join(root, 'agy'));
   const records = join(root, 'records');
   const hooks = join(root, 'config/hooks.json');
-  const gemini = createGemini({agy: join(root, 'agy'), records, hooks, ...options});
+  const own = join(root, 'settings.json');
+  const gemini = createGemini({agy: join(root, 'agy'), records, hooks, own, ...options});
   const ran = async () => JSON.parse(await readFile(join(root, 'ran.json'), 'utf8'));
-  return {root, tree, records, hooks, ran, run: given => gemini({kind: 'review', folder: tree, task: 'Check a.js', ...given})};
+  return {root, tree, records, hooks, own, ran, run: given => gemini({kind: 'review', folder: tree, task: 'Check a.js', ...given})};
 };
 
 test('returns the answer, keeps other hooks, passes no keys along and leaves a record', async () => {
@@ -52,6 +53,15 @@ test('starts nothing when little is left, the amount is unreadable or nobody sig
     await assert.rejects(w.run(), said);
     await assert.rejects(w.ran(), /ENOENT/);
   }
+});
+
+test('a Claude model is held to its own allowance, and nothing starts while telemetry is on', async () => {
+  // The fake gives Gemini all it has and the Claude and GPT group nothing.
+  const w = await world({limits: [{remaining_fraction: 1}]});
+  await assert.rejects(w.run({model: 'claude-sonnet-5-5-high'}), /Claude and GPT has 0% left/);
+  await writeFile(w.own, JSON.stringify({enableTelemetry: true}));
+  await assert.rejects(w.run(), /Telemetry is switched on/);
+  await assert.rejects(w.ran(), /ENOENT/);
 });
 
 test('stops after the time limit and says so', async () => {

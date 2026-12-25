@@ -1,0 +1,2337 @@
+{
+ "developer": {
+  "look": {
+   "work": [],
+   "busy": null,
+   "coming": [],
+   "step": "look",
+   "offers": [],
+   "screens": []
+  },
+  "choose": {
+   "work": [
+    "~/code"
+   ],
+   "busy": null,
+   "coming": [],
+   "step": "choose",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "1 with git, 1 used in the last three months",
+     "names": [
+      "~/code/tidepool"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "a054c3408954"
+    },
+    {
+     "ready": true,
+     "id": "github",
+     "name": "GitHub",
+     "reads": "your issues, pull requests and what was merged",
+     "youGet": "first todos, and which change is where",
+     "never": "writes a comment, merges or pushes",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "e8bc4916d063"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "eca7c67a0fc3",
+     "trouble": {
+      "what": "macOS does not let Huskyline read the calendars yet",
+      "steps": [
+       "Open System Settings, Privacy & Security, Calendars.",
+       "Give Tern \"Full Access\". It is only ever read."
+      ]
+     }
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": []
+  },
+  "questions": {
+   "work": [
+    "~/code"
+   ],
+   "busy": null,
+   "coming": [],
+   "step": "questions",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "1 with git, 1 used in the last three months",
+     "names": [
+      "~/code/tidepool"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": true,
+     "version": "a054c3408954"
+    },
+    {
+     "ready": true,
+     "id": "github",
+     "name": "GitHub",
+     "reads": "your issues, pull requests and what was merged",
+     "youGet": "first todos, and which change is where",
+     "never": "writes a comment, merges or pushes",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "e8bc4916d063"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": [
+    {
+     "id": "projects",
+     "ask": "Are these your projects?",
+     "value": [
+      {
+       "id": "9f8107f4afd0",
+       "name": "Tidepool",
+       "about": "Tells surfers when the tide is right at their beach.",
+       "details": {
+        "folders": [
+         "~/code/tidepool"
+        ],
+        "domain": "tidepool.test",
+        "branches": [],
+        "list": "~/code/tidepool/TODO.md"
+       },
+       "why": [
+        "You worked on it 9 times in the last half year"
+       ]
+      }
+     ],
+     "why": "From 1 folder you worked in during the last half year",
+     "version": "390d5b7a2eed"
+    },
+    {
+     "id": "trust",
+     "ask": "What may go live without asking you?",
+     "value": {
+      "Tidepool": "ask"
+     },
+     "why": "I ask each time until you say otherwise, for each project on its own",
+     "version": "1a3d9af64e21"
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "22:00",
+      "to": "08:00"
+     },
+     "why": "A usual night, as there is too little to tell yours",
+     "version": "4a535c753ac7"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "d348c7b23b3e",
+       "text": "Show the tide in feet as well",
+       "why": "Stands in TODO.md of tidepool",
+       "project": "Tidepool"
+      },
+      {
+       "id": "24a0ef70325f",
+       "text": "The widget is empty after midnight",
+       "why": "Stands in TODO.md of tidepool",
+       "project": "Tidepool"
+      }
+     ],
+     "why": "Found in your folders. Nothing starts by itself",
+     "version": "3e6b4b77eb0b"
+    }
+   ]
+  },
+  "halfway": {
+   "work": [
+    "~/code"
+   ],
+   "busy": null,
+   "coming": [],
+   "step": "questions",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "1 with git, 1 used in the last three months",
+     "names": [
+      "~/code/tidepool"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": true,
+     "version": "a054c3408954"
+    },
+    {
+     "ready": true,
+     "id": "github",
+     "name": "GitHub",
+     "reads": "your issues, pull requests and what was merged",
+     "youGet": "first todos, and which change is where",
+     "never": "writes a comment, merges or pushes",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "e8bc4916d063"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": [
+    {
+     "id": "projects",
+     "ask": "Are these your projects?",
+     "value": [
+      {
+       "id": "9f8107f4afd0",
+       "name": "Tidepool",
+       "about": "Tells surfers when the tide is right at their beach.",
+       "details": {
+        "folders": [
+         "~/code/tidepool"
+        ],
+        "domain": "tidepool.test",
+        "branches": [],
+        "list": "~/code/tidepool/TODO.md"
+       },
+       "why": [
+        "You worked on it 9 times in the last half year"
+       ]
+      }
+     ],
+     "why": "From 1 folder you worked in during the last half year",
+     "version": "390d5b7a2eed",
+     "answer": {
+      "value": [
+       {
+        "id": "9f8107f4afd0",
+        "name": "Tidepool",
+        "about": "Tells surfers when the tide is right at their beach.",
+        "details": {
+         "folders": [
+          "~/code/tidepool"
+         ],
+         "domain": "tidepool.test",
+         "branches": [],
+         "list": "~/code/tidepool/TODO.md"
+        },
+        "why": [
+         "You worked on it 9 times in the last half year"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "trust",
+     "ask": "What may go live without asking you?",
+     "value": {
+      "Tidepool": "ask"
+     },
+     "why": "I ask each time until you say otherwise, for each project on its own",
+     "version": "1a3d9af64e21",
+     "answer": {
+      "skipped": true
+     }
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "22:00",
+      "to": "08:00"
+     },
+     "why": "A usual night, as there is too little to tell yours",
+     "version": "4a535c753ac7"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "d348c7b23b3e",
+       "text": "Show the tide in feet as well",
+       "why": "Stands in TODO.md of tidepool",
+       "project": "Tidepool"
+      },
+      {
+       "id": "24a0ef70325f",
+       "text": "The widget is empty after midnight",
+       "why": "Stands in TODO.md of tidepool",
+       "project": "Tidepool"
+      }
+     ],
+     "why": "Found in your folders. Nothing starts by itself",
+     "version": "3e6b4b77eb0b"
+    }
+   ]
+  },
+  "done": {
+   "work": [
+    "~/code"
+   ],
+   "busy": null,
+   "coming": [],
+   "step": "done",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "1 with git, 1 used in the last three months",
+     "names": [
+      "~/code/tidepool"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": true,
+     "version": "a054c3408954"
+    },
+    {
+     "ready": true,
+     "id": "github",
+     "name": "GitHub",
+     "reads": "your issues, pull requests and what was merged",
+     "youGet": "first todos, and which change is where",
+     "never": "writes a comment, merges or pushes",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "e8bc4916d063"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": [
+    {
+     "id": "projects",
+     "ask": "Are these your projects?",
+     "value": [
+      {
+       "id": "9f8107f4afd0",
+       "name": "Tidepool",
+       "about": "Tells surfers when the tide is right at their beach.",
+       "details": {
+        "folders": [
+         "~/code/tidepool"
+        ],
+        "domain": "tidepool.test",
+        "branches": [],
+        "list": "~/code/tidepool/TODO.md"
+       },
+       "why": [
+        "You worked on it 9 times in the last half year"
+       ]
+      }
+     ],
+     "why": "From 1 folder you worked in during the last half year",
+     "version": "390d5b7a2eed",
+     "answer": {
+      "value": [
+       {
+        "id": "9f8107f4afd0",
+        "name": "Tidepool",
+        "about": "Tells surfers when the tide is right at their beach.",
+        "details": {
+         "folders": [
+          "~/code/tidepool"
+         ],
+         "domain": "tidepool.test",
+         "branches": [],
+         "list": "~/code/tidepool/TODO.md"
+        },
+        "why": [
+         "You worked on it 9 times in the last half year"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "trust",
+     "ask": "What may go live without asking you?",
+     "value": {
+      "Tidepool": "ask"
+     },
+     "why": "I ask each time until you say otherwise, for each project on its own",
+     "version": "1a3d9af64e21",
+     "answer": {
+      "skipped": true
+     }
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "22:00",
+      "to": "08:00"
+     },
+     "why": "A usual night, as there is too little to tell yours",
+     "version": "4a535c753ac7"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "d348c7b23b3e",
+       "text": "Show the tide in feet as well",
+       "why": "Stands in TODO.md of tidepool",
+       "project": "Tidepool"
+      },
+      {
+       "id": "24a0ef70325f",
+       "text": "The widget is empty after midnight",
+       "why": "Stands in TODO.md of tidepool",
+       "project": "Tidepool"
+      }
+     ],
+     "why": "Found in your folders. Nothing starts by itself",
+     "version": "3e6b4b77eb0b"
+    }
+   ]
+  },
+  "busy": {
+   "work": [
+    "~/code"
+   ],
+   "busy": {
+    "text": "Looking at your folders",
+    "done": 12,
+    "of": 40
+   },
+   "coming": [],
+   "step": "choose",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "1 with git, 1 used in the last three months",
+     "names": [
+      "~/code/tidepool"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "a054c3408954"
+    },
+    {
+     "ready": true,
+     "id": "github",
+     "name": "GitHub",
+     "reads": "your issues, pull requests and what was merged",
+     "youGet": "first todos, and which change is where",
+     "never": "writes a comment, merges or pushes",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "e8bc4916d063"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "eca7c67a0fc3",
+     "trouble": {
+      "what": "macOS does not let Huskyline read the calendars yet",
+      "steps": [
+       "Open System Settings, Privacy & Security, Calendars.",
+       "Give Tern \"Full Access\". It is only ever read."
+      ]
+     }
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": []
+  }
+ },
+ "agency": {
+  "look": {
+   "work": [],
+   "busy": null,
+   "coming": [],
+   "step": "look",
+   "offers": [],
+   "screens": []
+  },
+  "choose": {
+   "work": [
+    "~/Clients"
+   ],
+   "busy": null,
+   "coming": [],
+   "step": "choose",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "6 with git, 6 used in the last three months",
+     "names": [
+      "~/Clients/choir",
+      "~/Clients/dentist",
+      "~/Clients/museum-api",
+      "~/Clients/museum-site",
+      "~/Clients/bakery/orders",
+      "~/Clients/bakery/web"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "d4484d8f2ace"
+    },
+    {
+     "ready": true,
+     "id": "vercel",
+     "name": "Vercel",
+     "reads": "which version of your websites is live, and failed builds",
+     "youGet": "the Releases tab",
+     "never": "puts anything live or reads your variables",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "d6c4aa7334d2"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "eca7c67a0fc3"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": []
+  },
+  "questions": {
+   "work": [
+    "~/Clients"
+   ],
+   "busy": null,
+   "coming": [
+    {
+     "at": 1798221600000,
+     "what": "Monday round",
+     "when": "Friday, December 25, 10:00 AM",
+     "who": [
+      "Jonas Pell",
+      "Aiko Sand"
+     ]
+    }
+   ],
+   "step": "questions",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "6 with git, 6 used in the last three months",
+     "names": [
+      "~/Clients/choir",
+      "~/Clients/dentist",
+      "~/Clients/museum-api",
+      "~/Clients/museum-site",
+      "~/Clients/bakery/orders",
+      "~/Clients/bakery/web"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": true,
+     "version": "d4484d8f2ace"
+    },
+    {
+     "ready": true,
+     "id": "vercel",
+     "name": "Vercel",
+     "reads": "which version of your websites is live, and failed builds",
+     "youGet": "the Releases tab",
+     "never": "puts anything live or reads your variables",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "d6c4aa7334d2"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": [
+    {
+     "id": "projects",
+     "ask": "Are these your projects?",
+     "value": [
+      {
+       "id": "f61eacdbcecb",
+       "name": "Museum",
+       "about": "Site and tickets of the harbour museum.",
+       "details": {
+        "folders": [
+         "~/Clients/museum-api",
+         "~/Clients/museum-site"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "museum-api and museum-site begin with the same name"
+       ]
+      },
+      {
+       "id": "1a0afb830a35",
+       "name": "Bakery",
+       "about": "The web shop of a bakery with three branches.",
+       "details": {
+        "folders": [
+         "~/Clients/bakery/orders",
+         "~/Clients/bakery/web"
+        ],
+        "domain": null,
+        "branches": [],
+        "list": "~/Clients/bakery/web/TODO.md"
+       },
+       "why": [
+        "orders and web lie together in bakery"
+       ]
+      },
+      {
+       "id": "153d2030910e",
+       "name": "Choir",
+       "about": "",
+       "details": {
+        "folders": [
+         "~/Clients/choir"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "You worked on it 12 times in the last half year"
+       ]
+      },
+      {
+       "id": "d9388748ad0e",
+       "name": "Dentist",
+       "about": "Booking for a dentist in town.",
+       "details": {
+        "folders": [
+         "~/Clients/dentist"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "You worked on it 12 times in the last half year"
+       ]
+      }
+     ],
+     "why": "From 6 folders you worked in during the last half year",
+     "version": "dd2155ae0e10"
+    },
+    {
+     "id": "trust",
+     "ask": "What may go live without asking you?",
+     "value": {
+      "Museum": "ask",
+      "Bakery": "ask",
+      "Choir": "ask",
+      "Dentist": "ask"
+     },
+     "why": "I ask each time until you say otherwise, for each project on its own",
+     "version": "a0b81a05109c"
+    },
+    {
+     "id": "people",
+     "ask": "Who matters most to you?",
+     "value": [
+      {
+       "id": "28eb5a0d1a8a",
+       "name": "Jonas Pell",
+       "address": "jonas@studio.example",
+       "why": "6 meetings, works on museum-site, orders and web"
+      },
+      {
+       "id": "aa139d88528a",
+       "name": "Aiko Sand",
+       "address": "aiko@studio.example",
+       "why": "6 meetings"
+      }
+     ],
+     "why": "People you write to, meet or build with",
+     "version": "eea56d2eb5bc"
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "18:00",
+      "to": "05:00"
+     },
+     "why": "You hardly ever work or write between 18:00 and 05:00",
+     "version": "9bc34e51c90b"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "e2fd77edf42c",
+       "text": "Opening hours over New Year",
+       "why": "Stands in TODO.md of web",
+       "project": "Bakery"
+      }
+     ],
+     "why": "Found in your folders. Nothing starts by itself",
+     "version": "753340e991a1"
+    }
+   ]
+  },
+  "halfway": {
+   "work": [
+    "~/Clients"
+   ],
+   "busy": null,
+   "coming": [
+    {
+     "at": 1798221600000,
+     "what": "Monday round",
+     "when": "Friday, December 25, 10:00 AM",
+     "who": [
+      "Jonas Pell",
+      "Aiko Sand"
+     ]
+    }
+   ],
+   "step": "questions",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "6 with git, 6 used in the last three months",
+     "names": [
+      "~/Clients/choir",
+      "~/Clients/dentist",
+      "~/Clients/museum-api",
+      "~/Clients/museum-site",
+      "~/Clients/bakery/orders",
+      "~/Clients/bakery/web"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": true,
+     "version": "d4484d8f2ace"
+    },
+    {
+     "ready": true,
+     "id": "vercel",
+     "name": "Vercel",
+     "reads": "which version of your websites is live, and failed builds",
+     "youGet": "the Releases tab",
+     "never": "puts anything live or reads your variables",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "d6c4aa7334d2"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": [
+    {
+     "id": "projects",
+     "ask": "Are these your projects?",
+     "value": [
+      {
+       "id": "f61eacdbcecb",
+       "name": "Museum",
+       "about": "Site and tickets of the harbour museum.",
+       "details": {
+        "folders": [
+         "~/Clients/museum-api",
+         "~/Clients/museum-site"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "museum-api and museum-site begin with the same name"
+       ]
+      },
+      {
+       "id": "1a0afb830a35",
+       "name": "Bakery",
+       "about": "The web shop of a bakery with three branches.",
+       "details": {
+        "folders": [
+         "~/Clients/bakery/orders",
+         "~/Clients/bakery/web"
+        ],
+        "domain": null,
+        "branches": [],
+        "list": "~/Clients/bakery/web/TODO.md"
+       },
+       "why": [
+        "orders and web lie together in bakery"
+       ]
+      },
+      {
+       "id": "153d2030910e",
+       "name": "Choir",
+       "about": "",
+       "details": {
+        "folders": [
+         "~/Clients/choir"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "You worked on it 12 times in the last half year"
+       ]
+      },
+      {
+       "id": "d9388748ad0e",
+       "name": "Dentist",
+       "about": "Booking for a dentist in town.",
+       "details": {
+        "folders": [
+         "~/Clients/dentist"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "You worked on it 12 times in the last half year"
+       ]
+      }
+     ],
+     "why": "From 6 folders you worked in during the last half year",
+     "version": "dd2155ae0e10",
+     "answer": {
+      "value": [
+       {
+        "id": "f61eacdbcecb",
+        "name": "Museum",
+        "about": "Site and tickets of the harbour museum.",
+        "details": {
+         "folders": [
+          "~/Clients/museum-api",
+          "~/Clients/museum-site"
+         ],
+         "domain": null,
+         "branches": []
+        },
+        "why": [
+         "museum-api and museum-site begin with the same name"
+        ]
+       },
+       {
+        "id": "1a0afb830a35",
+        "name": "Bakery",
+        "about": "The web shop of a bakery with three branches.",
+        "details": {
+         "folders": [
+          "~/Clients/bakery/orders",
+          "~/Clients/bakery/web"
+         ],
+         "domain": null,
+         "branches": [],
+         "list": "~/Clients/bakery/web/TODO.md"
+        },
+        "why": [
+         "orders and web lie together in bakery"
+        ]
+       },
+       {
+        "id": "153d2030910e",
+        "name": "Choir",
+        "about": "",
+        "details": {
+         "folders": [
+          "~/Clients/choir"
+         ],
+         "domain": null,
+         "branches": []
+        },
+        "why": [
+         "You worked on it 12 times in the last half year"
+        ]
+       },
+       {
+        "id": "d9388748ad0e",
+        "name": "Dentist",
+        "about": "Booking for a dentist in town.",
+        "details": {
+         "folders": [
+          "~/Clients/dentist"
+         ],
+         "domain": null,
+         "branches": []
+        },
+        "why": [
+         "You worked on it 12 times in the last half year"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "trust",
+     "ask": "What may go live without asking you?",
+     "value": {
+      "Museum": "ask",
+      "Bakery": "ask",
+      "Choir": "ask",
+      "Dentist": "ask"
+     },
+     "why": "I ask each time until you say otherwise, for each project on its own",
+     "version": "a0b81a05109c",
+     "answer": {
+      "skipped": true
+     }
+    },
+    {
+     "id": "people",
+     "ask": "Who matters most to you?",
+     "value": [
+      {
+       "id": "28eb5a0d1a8a",
+       "name": "Jonas Pell",
+       "address": "jonas@studio.example",
+       "why": "6 meetings, works on museum-site, orders and web"
+      },
+      {
+       "id": "aa139d88528a",
+       "name": "Aiko Sand",
+       "address": "aiko@studio.example",
+       "why": "6 meetings"
+      }
+     ],
+     "why": "People you write to, meet or build with",
+     "version": "eea56d2eb5bc"
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "18:00",
+      "to": "05:00"
+     },
+     "why": "You hardly ever work or write between 18:00 and 05:00",
+     "version": "9bc34e51c90b"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "e2fd77edf42c",
+       "text": "Opening hours over New Year",
+       "why": "Stands in TODO.md of web",
+       "project": "Bakery"
+      }
+     ],
+     "why": "Found in your folders. Nothing starts by itself",
+     "version": "753340e991a1"
+    }
+   ]
+  },
+  "done": {
+   "work": [
+    "~/Clients"
+   ],
+   "busy": null,
+   "coming": [
+    {
+     "at": 1798221600000,
+     "what": "Monday round",
+     "when": "Friday, December 25, 10:00 AM",
+     "who": [
+      "Jonas Pell",
+      "Aiko Sand"
+     ]
+    }
+   ],
+   "step": "done",
+   "offers": [
+    {
+     "ready": true,
+     "id": "code",
+     "name": "Your code folders",
+     "seen": "6 with git, 6 used in the last three months",
+     "names": [
+      "~/Clients/choir",
+      "~/Clients/dentist",
+      "~/Clients/museum-api",
+      "~/Clients/museum-site",
+      "~/Clients/bakery/orders",
+      "~/Clients/bakery/web"
+     ],
+     "reads": "names, addresses, authors and dates, the first lines of the read-me and your todo lists",
+     "youGet": "your projects, and first todos",
+     "never": "changes a file or sends code anywhere",
+     "cost": "a few seconds, no AI",
+     "on": true,
+     "version": "d4484d8f2ace"
+    },
+    {
+     "ready": true,
+     "id": "vercel",
+     "name": "Vercel",
+     "reads": "which version of your websites is live, and failed builds",
+     "youGet": "the Releases tab",
+     "never": "puts anything live or reads your variables",
+     "seen": "here, and probably signed in",
+     "cost": "a few seconds, no AI",
+     "on": false,
+     "version": "d6c4aa7334d2"
+    },
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "baac170bde6e"
+    }
+   ],
+   "screens": [
+    {
+     "id": "projects",
+     "ask": "Are these your projects?",
+     "value": [
+      {
+       "id": "f61eacdbcecb",
+       "name": "Museum",
+       "about": "Site and tickets of the harbour museum.",
+       "details": {
+        "folders": [
+         "~/Clients/museum-api",
+         "~/Clients/museum-site"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "museum-api and museum-site begin with the same name"
+       ]
+      },
+      {
+       "id": "1a0afb830a35",
+       "name": "Bakery",
+       "about": "The web shop of a bakery with three branches.",
+       "details": {
+        "folders": [
+         "~/Clients/bakery/orders",
+         "~/Clients/bakery/web"
+        ],
+        "domain": null,
+        "branches": [],
+        "list": "~/Clients/bakery/web/TODO.md"
+       },
+       "why": [
+        "orders and web lie together in bakery"
+       ]
+      },
+      {
+       "id": "153d2030910e",
+       "name": "Choir",
+       "about": "",
+       "details": {
+        "folders": [
+         "~/Clients/choir"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "You worked on it 12 times in the last half year"
+       ]
+      },
+      {
+       "id": "d9388748ad0e",
+       "name": "Dentist",
+       "about": "Booking for a dentist in town.",
+       "details": {
+        "folders": [
+         "~/Clients/dentist"
+        ],
+        "domain": null,
+        "branches": []
+       },
+       "why": [
+        "You worked on it 12 times in the last half year"
+       ]
+      }
+     ],
+     "why": "From 6 folders you worked in during the last half year",
+     "version": "dd2155ae0e10",
+     "answer": {
+      "value": [
+       {
+        "id": "f61eacdbcecb",
+        "name": "Museum",
+        "about": "Site and tickets of the harbour museum.",
+        "details": {
+         "folders": [
+          "~/Clients/museum-api",
+          "~/Clients/museum-site"
+         ],
+         "domain": null,
+         "branches": []
+        },
+        "why": [
+         "museum-api and museum-site begin with the same name"
+        ]
+       },
+       {
+        "id": "1a0afb830a35",
+        "name": "Bakery",
+        "about": "The web shop of a bakery with three branches.",
+        "details": {
+         "folders": [
+          "~/Clients/bakery/orders",
+          "~/Clients/bakery/web"
+         ],
+         "domain": null,
+         "branches": [],
+         "list": "~/Clients/bakery/web/TODO.md"
+        },
+        "why": [
+         "orders and web lie together in bakery"
+        ]
+       },
+       {
+        "id": "153d2030910e",
+        "name": "Choir",
+        "about": "",
+        "details": {
+         "folders": [
+          "~/Clients/choir"
+         ],
+         "domain": null,
+         "branches": []
+        },
+        "why": [
+         "You worked on it 12 times in the last half year"
+        ]
+       },
+       {
+        "id": "d9388748ad0e",
+        "name": "Dentist",
+        "about": "Booking for a dentist in town.",
+        "details": {
+         "folders": [
+          "~/Clients/dentist"
+         ],
+         "domain": null,
+         "branches": []
+        },
+        "why": [
+         "You worked on it 12 times in the last half year"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "trust",
+     "ask": "What may go live without asking you?",
+     "value": {
+      "Museum": "ask",
+      "Bakery": "ask",
+      "Choir": "ask",
+      "Dentist": "ask"
+     },
+     "why": "I ask each time until you say otherwise, for each project on its own",
+     "version": "a0b81a05109c",
+     "answer": {
+      "skipped": true
+     }
+    },
+    {
+     "id": "people",
+     "ask": "Who matters most to you?",
+     "value": [
+      {
+       "id": "28eb5a0d1a8a",
+       "name": "Jonas Pell",
+       "address": "jonas@studio.example",
+       "why": "6 meetings, works on museum-site, orders and web"
+      },
+      {
+       "id": "aa139d88528a",
+       "name": "Aiko Sand",
+       "address": "aiko@studio.example",
+       "why": "6 meetings"
+      }
+     ],
+     "why": "People you write to, meet or build with",
+     "version": "eea56d2eb5bc"
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "18:00",
+      "to": "05:00"
+     },
+     "why": "You hardly ever work or write between 18:00 and 05:00",
+     "version": "9bc34e51c90b"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "e2fd77edf42c",
+       "text": "Opening hours over New Year",
+       "why": "Stands in TODO.md of web",
+       "project": "Bakery"
+      }
+     ],
+     "why": "Found in your folders. Nothing starts by itself",
+     "version": "753340e991a1"
+    }
+   ]
+  }
+ },
+ "office": {
+  "look": {
+   "work": [],
+   "busy": null,
+   "coming": [],
+   "step": "look",
+   "offers": [],
+   "screens": []
+  },
+  "choose": {
+   "work": [],
+   "busy": null,
+   "coming": [],
+   "step": "choose",
+   "offers": [
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": false,
+     "version": "eca7c67a0fc3"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      },
+      {
+       "id": "apple",
+       "name": "Apple Mail on this Mac",
+       "ready": true,
+       "onMac": true,
+       "cost": "a few seconds, no AI",
+       "needs": "Tern may already read all files on this Mac (\"Full Disk Access\"), and Mail with them. So nothing has to be allowed any more, but only your yes makes me read it."
+      }
+     ],
+     "on": false,
+     "version": "cd5b23e7d33b"
+    }
+   ],
+   "screens": []
+  },
+  "questions": {
+   "work": [],
+   "busy": null,
+   "coming": [
+    {
+     "at": 1798506000000,
+     "what": "Hall, look at it together",
+     "when": "Monday, December 28, 5:00 PM",
+     "where": "Hall by the old church, Elmsworth",
+     "who": [
+      "Otto Quist"
+     ]
+    },
+    {
+     "at": 1799287200000,
+     "what": "Club evening",
+     "when": "Wednesday, January 6, 6:00 PM",
+     "where": "Hall by the old church, Elmsworth"
+    }
+   ],
+   "step": "questions",
+   "offers": [
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      },
+      {
+       "id": "apple",
+       "name": "Apple Mail on this Mac",
+       "ready": true,
+       "onMac": true,
+       "cost": "a few seconds, no AI",
+       "needs": "Tern may already read all files on this Mac (\"Full Disk Access\"), and Mail with them. So nothing has to be allowed any more, but only your yes makes me read it."
+      }
+     ],
+     "on": true,
+     "version": "cd5b23e7d33b",
+     "way": "apple"
+    }
+   ],
+   "screens": [
+    {
+     "id": "people",
+     "ask": "Who matters most to you?",
+     "value": [
+      {
+       "id": "c6d854faae5d",
+       "name": "Vera Lund",
+       "address": "vera@caterer.example",
+       "why": "19 mails both ways"
+      },
+      {
+       "id": "268410a74986",
+       "name": "Otto Quist",
+       "address": "otto@hall.example",
+       "why": "18 mails both ways, 1 meeting"
+      }
+     ],
+     "why": "People you write to, meet or build with",
+     "version": "a0e8f7998b69"
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "20:00",
+      "to": "07:00"
+     },
+     "why": "You hardly ever work or write between 20:00 and 07:00",
+     "version": "145c49d6c1e3"
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "9a4867c6afaa",
+       "text": "Answer Vera Lund: Menu for the club evening",
+       "why": "They asked 4 days ago",
+       "url": "message://%3Cm3%3E"
+      }
+     ],
+     "why": "Found in your mail. Nothing starts by itself",
+     "version": "ad51e9dae42b"
+    }
+   ]
+  },
+  "halfway": {
+   "work": [],
+   "busy": null,
+   "coming": [
+    {
+     "at": 1798506000000,
+     "what": "Hall, look at it together",
+     "when": "Monday, December 28, 5:00 PM",
+     "where": "Hall by the old church, Elmsworth",
+     "who": [
+      "Otto Quist"
+     ]
+    },
+    {
+     "at": 1799287200000,
+     "what": "Club evening",
+     "when": "Wednesday, January 6, 6:00 PM",
+     "where": "Hall by the old church, Elmsworth"
+    }
+   ],
+   "step": "questions",
+   "offers": [
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      },
+      {
+       "id": "apple",
+       "name": "Apple Mail on this Mac",
+       "ready": true,
+       "onMac": true,
+       "cost": "a few seconds, no AI",
+       "needs": "Tern may already read all files on this Mac (\"Full Disk Access\"), and Mail with them. So nothing has to be allowed any more, but only your yes makes me read it."
+      }
+     ],
+     "on": true,
+     "version": "cd5b23e7d33b",
+     "way": "apple"
+    }
+   ],
+   "screens": [
+    {
+     "id": "people",
+     "ask": "Who matters most to you?",
+     "value": [
+      {
+       "id": "c6d854faae5d",
+       "name": "Vera Lund",
+       "address": "vera@caterer.example",
+       "why": "19 mails both ways"
+      },
+      {
+       "id": "268410a74986",
+       "name": "Otto Quist",
+       "address": "otto@hall.example",
+       "why": "18 mails both ways, 1 meeting"
+      }
+     ],
+     "why": "People you write to, meet or build with",
+     "version": "a0e8f7998b69",
+     "answer": {
+      "value": [
+       {
+        "id": "c6d854faae5d",
+        "name": "Vera Lund",
+        "address": "vera@caterer.example",
+        "why": "19 mails both ways"
+       },
+       {
+        "id": "268410a74986",
+        "name": "Otto Quist",
+        "address": "otto@hall.example",
+        "why": "18 mails both ways, 1 meeting"
+       }
+      ]
+     }
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "20:00",
+      "to": "07:00"
+     },
+     "why": "You hardly ever work or write between 20:00 and 07:00",
+     "version": "145c49d6c1e3",
+     "answer": {
+      "skipped": true
+     }
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "9a4867c6afaa",
+       "text": "Answer Vera Lund: Menu for the club evening",
+       "why": "They asked 4 days ago",
+       "url": "message://%3Cm3%3E"
+      }
+     ],
+     "why": "Found in your mail. Nothing starts by itself",
+     "version": "ad51e9dae42b"
+    }
+   ]
+  },
+  "done": {
+   "work": [],
+   "busy": null,
+   "coming": [
+    {
+     "at": 1798506000000,
+     "what": "Hall, look at it together",
+     "when": "Monday, December 28, 5:00 PM",
+     "where": "Hall by the old church, Elmsworth",
+     "who": [
+      "Otto Quist"
+     ]
+    },
+    {
+     "at": 1799287200000,
+     "what": "Club evening",
+     "when": "Wednesday, January 6, 6:00 PM",
+     "where": "Hall by the old church, Elmsworth"
+    }
+   ],
+   "step": "done",
+   "offers": [
+    {
+     "ready": true,
+     "id": "calendar",
+     "name": "Calendar",
+     "seen": "your meetings",
+     "reads": "when, what and with whom",
+     "youGet": "what is coming up, who matters, your quiet hours",
+     "never": "adds, moves or answers anything",
+     "cost": "a few seconds, no AI",
+     "ways": [
+      {
+       "id": "apple",
+       "name": "The calendars this Mac shows",
+       "ready": false,
+       "needs": "macOS asks you once, for calendars only.",
+       "onMac": true
+      },
+      {
+       "id": "claude",
+       "name": "The Google Calendar you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "about a minute of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      }
+     ],
+     "on": true,
+     "version": "eca7c67a0fc3",
+     "way": "apple"
+    },
+    {
+     "ready": true,
+     "id": "mail",
+     "name": "Mail",
+     "seen": "who wrote to you",
+     "reads": "the last 30 days, without junk, drafts and adverts",
+     "youGet": "who waits for an answer, and the people you deal with",
+     "never": "writes, sends, moves or deletes",
+     "cost": "counted and shown before it starts",
+     "company": true,
+     "ways": [
+      {
+       "id": "claude",
+       "name": "The Gmail you connected in Claude",
+       "ready": true,
+       "needs": "Works only if you have connected it there. It is asked first whose it is.",
+       "cost": "a few minutes of your Claude plan"
+      },
+      {
+       "id": "google",
+       "name": "A Google sign-in of your own",
+       "ready": false,
+       "needs": "You make a small Google project of your own. Half an hour, once.",
+       "onMac": true
+      },
+      {
+       "id": "apple",
+       "name": "Apple Mail on this Mac",
+       "ready": true,
+       "onMac": true,
+       "cost": "a few seconds, no AI",
+       "needs": "Tern may already read all files on this Mac (\"Full Disk Access\"), and Mail with them. So nothing has to be allowed any more, but only your yes makes me read it."
+      }
+     ],
+     "on": true,
+     "version": "cd5b23e7d33b",
+     "way": "apple"
+    }
+   ],
+   "screens": [
+    {
+     "id": "people",
+     "ask": "Who matters most to you?",
+     "value": [
+      {
+       "id": "c6d854faae5d",
+       "name": "Vera Lund",
+       "address": "vera@caterer.example",
+       "why": "19 mails both ways"
+      },
+      {
+       "id": "268410a74986",
+       "name": "Otto Quist",
+       "address": "otto@hall.example",
+       "why": "18 mails both ways, 1 meeting"
+      }
+     ],
+     "why": "People you write to, meet or build with",
+     "version": "a0e8f7998b69",
+     "answer": {
+      "value": [
+       {
+        "id": "c6d854faae5d",
+        "name": "Vera Lund",
+        "address": "vera@caterer.example",
+        "why": "19 mails both ways"
+       },
+       {
+        "id": "268410a74986",
+        "name": "Otto Quist",
+        "address": "otto@hall.example",
+        "why": "18 mails both ways, 1 meeting"
+       }
+      ]
+     }
+    },
+    {
+     "id": "quiet",
+     "ask": "When should I be quiet?",
+     "value": {
+      "from": "20:00",
+      "to": "07:00"
+     },
+     "why": "You hardly ever work or write between 20:00 and 07:00",
+     "version": "145c49d6c1e3",
+     "answer": {
+      "skipped": true
+     }
+    },
+    {
+     "id": "todos",
+     "ask": "Shall these go on your list?",
+     "value": [
+      {
+       "id": "9a4867c6afaa",
+       "text": "Answer Vera Lund: Menu for the club evening",
+       "why": "They asked 4 days ago",
+       "url": "message://%3Cm3%3E"
+      }
+     ],
+     "why": "Found in your mail. Nothing starts by itself",
+     "version": "ad51e9dae42b"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,44 @@
+name: Something is wrong or unclear
+description: Three questions. No private data, please.
+title: ""
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everybody can read this.** Please leave out names, email addresses, messages, customer data, keys, and text from your chats or logs. Cover them in screenshots too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see instead? "I did not understand this page" is a good report too.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Setting it up
+        - The first conversation with the lead
+        - Connections or Memory
+        - One of the pages
+        - Agents, copies of the code, or the queue
+        - Extras
+        - The documentation
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Your Mac and versions
+      description: Paste what this prints. It has no names in it.
+      placeholder: git -C ~/huskyline log -1 --format=%h; sw_vers -productVersion; uname -m; node -v
+      render: text
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: There is nothing private in it, mine or anybody else's.
+          required: true

@@ -260,7 +260,7 @@ test('a commit is pushed only from a branch in step, and one that did not get th
   w.time += 86_400_000;
   await w.night.run();
   assert.equal((await w.night.status()).unpushed.length, 1);
-  assert.match((await mapProblemsIn(w.folder, w.time, w.root)).join(), /not on origin/);
+  assert.match((await mapProblemsIn(w.folder, w.time, w.root)).map(p => p.text).join(), /not on origin/);
 
   const before = origin.head();
   rmSync(join(origin.path, 'hooks/pre-receive'));
@@ -317,13 +317,13 @@ test('a damaged file or a failed first run is said, and asking never fails', asy
   writeFileSync(join(w.folder, 'map/notes.json'), '{');
   assert.match((await w.night.status()).failed, /cannot be read/);
   writeFileSync(join(w.folder, 'map/state.json'), '{');
-  assert.match((await mapProblemsIn(w.folder, NOW, w.root)).join(), /cannot be read/);
+  assert.match((await mapProblemsIn(w.folder, NOW, w.root)).map(p => p.text).join(), /cannot be read/);
 
   const first = world(t);
   rmSync(join(first.root, 'lead/map-sources.json'));
   writeFileSync(join(first.root, 'lead/map-sources.json'), '{');
   await first.night.run();
-  assert.match((await mapProblemsIn(first.folder, NOW, first.root)).join(), /check failed/);
+  assert.match((await mapProblemsIn(first.folder, NOW, first.root)).map(p => p.text).join(), /check failed/);
 });
 
 // 10

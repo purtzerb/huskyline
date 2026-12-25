@@ -2,10 +2,14 @@ import {createHash} from 'node:crypto';
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {readFile, statfs} from 'node:fs/promises';
 import {join} from 'node:path';
+import {isStopped} from './connected.mjs';
 import {pushProblemsIn} from './alerts.mjs';
 import {backupDays, damagedIn, dayOf} from './backup.mjs';
-import {isLead} from './lead.mjs';
+import {oneEach} from './findings.mjs';
+import {failingJobsIn} from './job-watch.mjs';
+import {isMain, leadOf} from './lead.mjs';
 import {mapProblemsIn} from './map-night.mjs';
+import {slowPagesIn} from './page-times.mjs';
 import {routineProblemsIn} from './routines.mjs';
 import {linkedFrom, portHolders, readService, serverState, startsAtLogin} from './service.mjs';
 import {BASE_URL, DATA_DIR, feature, loadConfig, ROOT, run, TERN} from './util.mjs';
@@ -62,7 +66,7 @@ const syncState = async folder => {
     if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
     throw error;
   }
-  const sources = Object.entries(state.sources ?? {}).map(([key, s]) => ({key, okAt: s.okAt ?? null, problem: s.problem}));
+  const sources = Object.entries(state.sources ?? {}).filter(([key]) => !isStopped(key, folder)).map(([key, s]) => ({key, okAt: s.okAt ?? null, problem: s.problem, steps: s.steps}));
   const ok = sources.map(s => s.okAt).filter(Boolean);
   return {at: ok.length ? Math.max(...ok) : null, lastRun: state.lastRun ?? null, sources};
 };
@@ -72,41 +76,57 @@ const age = (at, now) => {
   return hours < 48 ? `${hours} hours` : `${Math.round(hours / 24)} days`;
 };
 
-/** Only what is really wrong, in sentences. */
+/** Who can end that a source cannot be read. Only the owner can sign in; anything else the lead looks into. */
+const unread = ({key, problem, steps}, others) => {
+  const [type, address] = key.split(/:(.*)/);
+  const google = type === 'mail' || type === 'calendar';
+  const text = `Sync cannot read ${[key, ...others.map(s => s.key)].join(', ')}: ${problem}`;
+  const known = {key: `sync:${steps ? address : problem.replace(/\d+/g, '#')}`, text, why: problem};
+  if (!steps) return {...known, who: 'lead', does: 'Look why with `syncCheck`'};
+  return {...known, who: 'you', does: google ? `Sign in as ${address} and allow reading` : 'The lead walks you through the sign-in', fix: google ? {what: `google:${address}`, label: 'Sign in to Google'} : {what: 'lead', label: 'Open the lead chat'}};
+};
+
+/** Only what is really wrong, as findings (see findings.mjs). */
 export const problemsIn = (facts, now = Date.now()) => {
   const {server, service, cleanup, sync, damaged, leadOpen, freeBytes, timeMachine: backedUp, copy} = facts;
   const found = [];
-  if (server.state === 'down') found.push('The server is not running');
-  else if (server.state === 'taken') found.push(`Another program (process ${server.pid}) holds the server's port, so Huskyline cannot run: stop that program. \`restart\` leaves it alone`);
-  else if (server.state === 'stuck') found.push('The server holds its port but does not answer: run `restart`');
-  else if (server.version !== server.onDisk) found.push('The server runs older code than is on disk: run `restart`');
+  const lead = (key, text, does, more) => found.push({key, text, who: 'lead', ...(does && {does}), ...more});
+  const urgent = {urgent: true};
+  if (server.state === 'down') lead('server', 'The server is not running', 'Run `up`', urgent);
+  else if (server.state === 'taken') lead('server-port', `Another program (process ${server.pid}) holds the server's port, so Huskyline cannot run`, 'Stop that program. `restart` leaves it alone', urgent);
+  else if (server.state === 'stuck') lead('server', 'The server holds its port but does not answer', 'Run `restart`', urgent);
+  else if (server.version !== server.onDisk) lead('server-old', 'The server runs older code than is on disk', 'Run `restart`');
   // Without Tern nothing here can start it by itself; the README says so.
   if (service.possible === false) {}
-  else if (!service.on) found.push('Starting by itself is off: run `serviceOn`');
-  else if (!service.atLogin) found.push("Tern's Start at login is off, so after a reboot nothing starts until Tern is opened");
-  if (service.starts >= 3) found.push(`The server keeps stopping: ${service.starts} starts without staying up. See server.log`);
+  else if (!service.on) lead('service', 'Starting by itself is off', 'Run `serviceOn`');
+  else if (!service.atLogin) lead('at-login', 'Nothing starts after a reboot until Tern is opened', "Turn on Start at login in Tern's settings");
+  if (service.starts >= 3) lead('server-stops', `The server keeps stopping: ${service.starts} starts without staying up`, 'See server.log', urgent);
   if (cleanup === undefined) {} // Switched off
-  else if (!cleanup) found.push('The daily cleanup has never finished');
-  else if (now - cleanup > 2 * DAY) found.push(`The daily cleanup last finished ${age(cleanup, now)} ago`);
+  else if (!cleanup) lead('cleanup', 'The daily cleanup has never finished', 'See server.log');
+  else if (now - cleanup > 2 * DAY) lead('cleanup', `The daily cleanup last finished ${age(cleanup, now)} ago`, 'See server.log');
   // Until the first run it is not in use.
   if (sync?.lastRun) {
-    if (now - sync.lastRun > 26 * HOUR) found.push(`The sync last ran ${age(sync.lastRun, now)} ago`);
-    for (const s of sync.sources) {
-      if (s.problem && (!s.okAt || now - s.okAt > 26 * HOUR)) found.push(`Sync cannot read ${s.key}: ${s.problem}`);
-    }
+    if (now - sync.lastRun > 26 * HOUR) lead('sync-old', `The sync last ran ${age(sync.lastRun, now)} ago`, 'Run `sync`');
+    const out = sync.sources.filter(s => s.problem && (!s.okAt || now - s.okAt > 26 * HOUR));
+    // Two mailboxes with one reason are one thing to do, but each sign-in is its own.
+    for (const [first, ...others] of Object.values(Object.groupBy(out, s => `${s.problem}\n${s.steps ? s.key.split(/:(.*)/)[1] : ''}`))) found.push(unread(first, others));
   }
-  if (damaged.length) found.push(`Damaged data files: ${damaged.join(', ')}. \`backups\` lists the copies to restore`);
-  if (copy.has && (!copy.last || copy.last < dayOf(now - 2 * DAY))) found.push(copy.last ? `The newest copy of the data is from ${copy.last}` : 'There is no copy of the data yet');
-  if (leadOpen === false) found.push('No lead chat is open');
-  if (freeBytes < LEAST_FREE) found.push(`Only ${Math.round(freeBytes / 1e9)} GB of disk space is free`);
-  if (backedUp === null) found.push('Time Machine has never finished a backup');
-  else if (backedUp !== undefined && now - backedUp > 3 * DAY) found.push(`Time Machine last finished ${age(backedUp, now)} ago`);
+  if (damaged.length) lead('damaged', `Damaged data files: ${damaged.join(', ')}`, '`backups` lists the copies to restore', urgent);
+  if (copy.has && (!copy.last || copy.last < dayOf(now - 2 * DAY))) lead('data-copy', copy.last ? `The newest copy of the data is from ${copy.last}` : 'There is no copy of the data yet', 'See server.log');
+  if (leadOpen === false) found.push({key: 'no-lead', text: 'No lead chat is open', who: 'self', does: 'One opens by itself when there is something for it'});
+  if (freeBytes < LEAST_FREE) lead('disk', `Only ${Math.round(freeBytes / 1e9)} GB of disk space is free`, 'Run the cleanup, and remove old build output', urgent);
+  if (backedUp === null || (backedUp !== undefined && now - backedUp > 3 * DAY)) {
+    found.push({
+      key: 'time-machine', text: backedUp === null ? 'Time Machine has never finished a backup' : `Time Machine last finished ${age(backedUp, now)} ago`, who: 'you', about: 'Time Machine',
+      does: 'Connect the backup drive; the backup then starts by itself', fix: {what: 'time-machine', label: 'Open Time Machine'},
+    });
+  }
   return found;
 };
 
 /** `server` is what `askServer` gives; `chats` the list of chats, to see whether the lead is open. */
 export const health = async ({server, chats, folder = DATA_DIR, timeMachineFile = TIME_MACHINE, slack = slackSource(loadConfig()), now = Date.now()}) => {
-  const [cleanup, sync, damaged, days, disk, backedUp, atLogin, needs, routines, map, push] = await Promise.all([
+  const [cleanup, sync, damaged, days, disk, backedUp, atLogin, needs, routines, map, push, pages, jobs] = await Promise.all([
     readFile(join(folder, 'last-tidy.json'), 'utf8').then(t => JSON.parse(t).at ?? null, () => null).catch(() => null),
     syncState(folder),
     damagedIn(folder),
@@ -117,7 +137,9 @@ export const health = async ({server, chats, folder = DATA_DIR, timeMachineFile 
     readFile(join(folder, 'needs.json')).then(() => true, () => false),
     routineProblemsIn(folder, now),
     mapProblemsIn(folder, now),
-    pushProblemsIn(folder, slack, now),
+    pushProblemsIn(folder, slack && !isStopped(`slack:${slack.address}`, folder) ? slack : null, now),
+    slowPagesIn(folder, now),
+    failingJobsIn(folder, now),
   ]);
   const facts = {
     server: {...server, onDisk: codeVersion()},
@@ -125,14 +147,14 @@ export const health = async ({server, chats, folder = DATA_DIR, timeMachineFile 
     cleanup: feature('cleanup') ? cleanup : undefined,
     sync,
     damaged,
-    leadOpen: chats.some(c => isLead(c) && c.live),
+    leadOpen: chats.some(c => isMain(leadOf(c)) && c.live),
     freeBytes: disk.bavail * disk.bsize,
     timeMachine: backedUp,
     copy: {has: needs || cleanup !== null, last: days.at(-1) ?? null},
   };
   const when = at => (at ? new Date(at).toISOString() : at === null ? 'never' : 'unknown');
   return {
-    problems: [...problemsIn(facts, now), ...routines, ...map, ...push],
+    problems: oneEach([...problemsIn(facts, now), ...routines, ...map, ...push, ...pages, ...jobs]),
     server: facts.server,
     startsByItself: facts.service,
     lastCleanup: when(cleanup),

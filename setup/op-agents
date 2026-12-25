@@ -1,0 +1,54 @@
+#!/bin/sh
+# 1Password for agents, with the service account that sees the vault "Agents" and nothing else.
+#   op-agents save                                 the person puts the token into the Keychain, in Terminal
+#   op-agents vault list | item list               names only, never a key
+#   op-agents run --env-file=<file> -- <command>   the command gets the keys the file names, and not the token
+# Nothing else is passed on, as `op read`, `op inject` and `op item get` print keys into the chat.
+# A program that runs as this person can still ask the Keychain for the token. So the vault holds only what may be lost.
+name=huskyline-op-agents
+keychain=$HUSKYLINE_KEYCHAIN # only for the test
+
+stop() { echo "$1" >&2; exit 1; }
+kept() { /usr/bin/security find-generic-password -s "$name" -a agents -w $keychain 2> /dev/null; }
+
+if [ "$1" = save ]; then
+  [ $# -eq 1 ] || stop 'Never put the token behind the command: run `op-agents save` and paste it when asked.'
+  if [ -t 0 ]; then
+    # Terminal hands over at most 1024 characters of a line unless told to pass each on.
+    before=$(stty -g)
+    trap 'stty "$before"' EXIT
+    trap 'exit 1' INT TERM
+    printf 'Paste the token and press Return. Nothing is shown: ' >&2
+    stty -echo -icanon min 1
+  fi
+  IFS= read -r token
+  [ -t 0 ] && echo >&2
+  case $token in
+    ops_*[!A-Za-z0-9_=.-]* | '') stop 'Not saved: that is no token of a service account.' ;;
+    ops_*) ;;
+    *) stop 'Not saved: a token of a service account begins with ops_.' ;;
+  esac
+  # Through stdin, as every program can see the words behind a command.
+  printf 'add-generic-password -U -s "%s" -a agents -w "%s" %s\n' "$name" "$token" "$keychain" | /usr/bin/security -i > /dev/null 2>&1
+  [ "$(kept)" = "$token" ] || stop 'Not saved: the Keychain gave back something else. Is this Mac unlocked?'
+  echo 'Saved.'
+  exit
+fi
+
+case "$1 $2" in
+  'vault list' | 'item list') [ $# -eq 2 ] || stop 'Only `vault list` and `item list`, with nothing behind.' ;;
+  'run --env-file='*)
+    [ "$3" = -- ] && [ $# -ge 4 ] || stop 'Like this: op-agents run --env-file=<file> -- <command>'
+    file=$2
+    shift 3
+    # `op run` hands its own token on. The command does not get it.
+    set -- run "$file" -- /usr/bin/env -u OP_SERVICE_ACCOUNT_TOKEN "$@"
+    ;;
+  *) stop 'Only: save, vault list, item list, run --env-file=<file> -- <command>. Others would print keys into the chat.' ;;
+esac
+token=$(kept) && [ -n "$token" ] || stop 'No token in the Keychain. See step "1password" in setup/steps.md.'
+# With one of these a signed-in 1Password would answer instead, with all that the person can see.
+unset OP_ACCOUNT OP_CONNECT_HOST OP_CONNECT_TOKEN
+# With this one `op run` would no longer hide the keys in what a command prints.
+unset OP_RUN_NO_MASKING
+OP_SERVICE_ACCOUNT_TOKEN=$token exec op "$@"

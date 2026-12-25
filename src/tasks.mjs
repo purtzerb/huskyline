@@ -61,6 +61,7 @@ also not in the address bar, a notification or another app. Open only what the d
 
 Save it as \`${demos}/$(date +%F)_${name}_<a-few-words>.mp4\`, keeping the date and \`${name}\` exactly so it can be found.
 Videos go only there: never into the code copies, and never into git.
+Then show it: \`huskyline show '{"file":"<the file>","title":"<what it shows, in plain words>"}'\`. It stands in the pane with a still picture and plays on the phone too.
 
 - Web: in \`eval\`, \`tab = await browser.open({name: "demo", app: "own", url, viewport: {width: 1280, height: 720}})\`, then
   \`await tab.recordStart("<the file>")\`, do the steps with a second between them, wait two more seconds, \`await tab.recordStop()\`.
@@ -230,13 +231,13 @@ const running = new Map();
 export const taskStates = () => Object.fromEntries(running);
 
 /** Makes fresh copies of the code, writes the brief and opens one chat on all the items. */
-export const startTask = async (items, settings, {open = openTask, pane = false, onStep = () => {}} = {}) => {
+export const startTask = async (items, settings, {open = openTask, pane = false, beside, onStep = () => {}} = {}) => {
   const folder = join(settings.folder, workName(items));
   const name = basename(folder);
   const unopened = join(folder, UNOPENED);
   const openChat = async () => {
     try {
-      await open(folder, pane);
+      await open(folder, pane, beside);
     } catch (error) {
       throw new Error(`The code copies are ready in ${folder}, but its chat did not open: ${error.message}. Start it again to open the chat.`);
     }
@@ -302,9 +303,9 @@ export const startTask = async (items, settings, {open = openTask, pane = false,
 };
 
 /** A tab, or a pane beside the lead chat when asked and there is room. Splitting from here leaves the keyboard where it is. */
-const openTask = async (folder, pane) => {
+const openTask = async (folder, pane, beside = LEAD_FOLDER) => {
   const launch = ['--cwd', folder, '--keep-open', '--', '/bin/zsh', '-lic', 'omp "Read TASK.md, then start on it."'];
-  const spot = pane && besideLead(await ternSessions(), LEAD_FOLDER);
+  const spot = pane && besideLead(await ternSessions(), beside);
   if (spot) {
     const split = await run(TERN, ['split', String(spot.block), spot.dir, ...launch]).then(() => true, error => console.error(`No pane beside the lead: ${error.message}`));
     if (split) return;
@@ -313,13 +314,13 @@ const openTask = async (folder, pane) => {
 };
 
 /** Copying takes a while, so it runs on its own and the page asks how far it is. */
-export const startInBackground = (items, settings, area, {pane} = {}) => {
+export const startInBackground = (items, settings, area, {pane, beside} = {}) => {
   const name = workName(items);
   const about = {area, items: items.map(({number, text}) => ({number, text}))};
   const busy = [...running.values()].some(t => t.step && t.area === area && t.items.some(a => items.some(b => sameItem(a, b))));
   if (busy) throw new Error('One of these is already being started');
   running.set(name, {...about, step: 'Starting'});
-  startTask(items, settings, {pane, onStep: step => running.set(name, {...about, step})}).then(
+  startTask(items, settings, {pane, beside, onStep: step => running.set(name, {...about, step})}).then(
     () => running.delete(name),
     error => running.set(name, {...about, error: error.message}),
   );

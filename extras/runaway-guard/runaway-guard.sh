@@ -6,6 +6,8 @@
 # KEEP names more programs that are never stopped, like KEEP='ollama|Xcode'.
 # A process owned by root is never touched. One that cannot be stopped is logged once an hour, and Huskyline reads that.
 MAX_CHILDREN=${MAX_CHILDREN:-300}
+# An iPhone simulator is one process with all of iOS below it: 277 to 302 with the app and a test open (Dec 25).
+MAX_SIMULATOR=${MAX_SIMULATOR:-600}
 MAX_GB=${MAX_GB:-40}
 SWAP_WARN_GB=${SWAP_WARN_GB:-60}
 # DRY=1 only says what it would stop.
@@ -79,6 +81,7 @@ kill_tree() {
 while read -r ppid count; do
   if [ "$count" -gt "$MAX_CHILDREN" ]; then
     cmd=$("$PS" -o command= -p "$ppid" | cut -c1-120)
+    case "$cmd" in launchd_sim\ *|*/launchd_sim\ *) [ "$count" -gt "$MAX_SIMULATOR" ] || continue ;; esac
     protected "$ppid" "$cmd" && continue
     what="with $count child processes"
     if system "$ppid"; then

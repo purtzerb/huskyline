@@ -1,10 +1,12 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { LEAD_FOLDER } from "../src/lead.mjs";
+import { isMain, leadAt } from "../src/lead.mjs";
+import { writesMainLead } from "../src/leads.mjs";
 import { BASE_URL, ROOT } from "../src/util.mjs";
 import { holdOf, SENT } from "../src/work-orders.mjs";
 
 const TYPE = "huskyline.work";
 const POLL_MS = 5000;
+const NUDGE_MS = 30_000;
 /** omp may go on with cut off agents by itself; what still stands after this did not. */
 const SETTLE_MS = 15_000;
 
@@ -15,7 +17,8 @@ type Due = { id: string; to: string; text: string; what: string };
  * used up waits on it; and a word that waited for something goes to its agent by itself once that is over.
  */
 export default function (pi: ExtensionAPI) {
-	const isLead = (ctx: ExtensionContext) => ctx.agent.kind === "main" && ctx.cwd === LEAD_FOLDER;
+	const leadOf = (ctx: ExtensionContext) => (ctx.agent.kind === "main" ? leadAt(ctx.cwd) : undefined);
+	const isLead = (ctx: ExtensionContext) => Boolean(leadOf(ctx));
 
 	const ask = async (method: string, body: object, ms = 20_000) => {
 		const res = await fetch(`${BASE_URL}/api/${method}`, {
@@ -79,6 +82,24 @@ export default function (pi: ExtensionAPI) {
 		}
 	};
 
+	/** An agent that stands still gets one sentence from here, and the lead is not woken for it. */
+	let nudging = false;
+	const nudge = async (ctx: ExtensionContext) => {
+		if (nudging) return;
+		nudging = true;
+		const from = ctx.sessionManager.getSessionId();
+		try {
+			for (const due of (await ask("nudgeDue", { from })) as Due[]) {
+				const ok = await send(ctx, due).then(() => true, () => false);
+				await ask("nudgeSent", { from, id: due.id, ok });
+			}
+		} catch {
+			// The server is not up. Without a word from here it wakes the lead as before.
+		} finally {
+			nudging = false;
+		}
+	};
+
 	pi.on("session_start", (_event, ctx) => {
 		if (!isLead(ctx) || !ctx.hasUI) return;
 		// Loaded into a chat whose agents are at work: nothing was cut off.
@@ -94,6 +115,14 @@ export default function (pi: ExtensionAPI) {
 			}
 		}, SETTLE_MS);
 		ctx.setInterval(() => sendDue(ctx), POLL_MS);
+		ctx.setInterval(() => nudge(ctx), NUDGE_MS);
+	});
+
+	// Beside a turn that begins anyway, so that a wish nobody wrote down costs no turn of its own.
+	pi.on("before_agent_start", async (_event, ctx) => {
+		if (!isLead(ctx)) return;
+		const { text } = await ask("requestsForgotten", { from: ctx.sessionManager.getSessionId() }, 2000).catch(() => ({ text: "" }));
+		if (text) return { message: { customType: TYPE, content: text, display: false, attribution: "agent" } };
 	});
 
 	pi.on("session_compact", async (_event, ctx) => {
@@ -106,11 +135,22 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		if (event.toolName !== "task" || !isLead(ctx)) return;
-		const input = event.input as { model?: string; tasks?: { model?: string }[] };
+		const lead = leadOf(ctx);
+		if (!lead) return;
+		if (!isMain(lead) && ["write", "edit"].includes(event.toolName) && writesMainLead({ cwd: ctx.cwd, input: event.input }))
+			return { block: true, reason: "The main lead's rules and map are its own to change. Tell it what belongs there; your own additions go through `huskyline leadSet`." };
+		if (event.toolName !== "task") return;
+		type Task = { model?: string; task?: string; assignment?: string; prompt?: string };
+		const input = event.input as Task & { tasks?: Task[] };
+		const tasks = input.tasks ?? [input];
 		// A list that cannot be asked must never stop all work.
-		const may = await ask("workMay", { models: (input.tasks ?? [input]).map(t => t.model ?? "") }, 10_000).catch(() => null);
+		const may = await ask("workMay", { from: ctx.sessionManager.getSessionId(), models: tasks.map(t => t.model ?? ""), texts: tasks.map(t => t.task ?? t.assignment ?? t.prompt ?? "") }, 20_000).catch(() => null);
 		if (may?.wait) return { block: true, reason: may.wait };
+		// Which model the plans and the past jobs speak for. The lead overrules it with a reason in the order.
+		const call = event.input as { i?: string; context?: string; model?: string; task?: string; name?: string; tasks?: { model?: string; task?: string; name?: string }[] };
+		const orders = (call.tasks ?? [call]).map(t => ({ title: t.name || call.i || "", text: `${t.task ?? ""}\n${call.context ?? ""}`, model: t.model ?? call.model ?? "" }));
+		const told = await ask("advise", { orders }, 40_000).catch(() => null);
+		if (told?.advice) return { block: true, reason: told.advice };
 	});
 
 	pi.on("tool_result", (event, ctx) => {

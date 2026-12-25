@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {OWNER} from './util.mjs';
 
 /** Names as dictation writes them: another spelling, an accent lost, two words for one. */
 
@@ -46,4 +47,15 @@ export const isOrdinary = word => {
     words = new Set();
   }
   return words.has(word);
+};
+
+/** Words that say nothing about what a question is about. */
+export const SMALL = new Set(`before after since until during around late early while ago day days week weeks month months year years january february march april june july august september october november december a about all came come comes happen happens became become whatever tell told idea mean means am an and any are as at be been but by can could did do does done find for from get give go had has have they her here them their how i if in into is it its just know last let like look made make me more my new no not now of off on one only or our out over please really regarding remember remind say said she should show so some somebody someone something tell than that the their them then there these they thing things think this those to too up us use used want was we were what when where which who whom whose why will with work would yes you your everything anything happened going status context full`.split(' ').concat(wordsIn(OWNER)));
+/** What kind of thing it is, not which one: "the Working Hours app" is about Working Hours. */
+const KIND_OF = new Set('app apps application program tool tools thing website site page account person guy company firm service software project subscription'.split(' '));
+/** The words of a question that say which one is meant. */
+export const subjectOf = text => {
+  const words = wordsIn(text).filter(w => !SMALL.has(w));
+  const core = words.filter(w => !KIND_OF.has(w));
+  return core.length ? core : words;
 };

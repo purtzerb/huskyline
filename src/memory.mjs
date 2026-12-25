@@ -2,8 +2,11 @@ import {createWriteStream, existsSync, mkdirSync} from 'node:fs';
 import {readdir, readFile, rename, stat} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {once} from 'node:events';
+import {clearAsked} from './recall-asked.mjs';
+import {createAvailability} from './availability.mjs';
 import {factId, FILE, flat, isSound, KINDS, mayKeep, openStore, plainName, PRIVATE, STATES, TYPES} from './memory-store.mjs';
 import {isMoney, isPersonsHealth} from './private.mjs';
+import {likeness, SAME} from './sync-read.mjs';
 import {BASE_URL, DATA_DIR, git, HOME, OWNER, ROOT, WB} from './util.mjs';
 
 /** What the lead is shown of the owner's memory. It is theirs alone, so no other chat and no agent gets it. */
@@ -24,6 +27,12 @@ const STORY = 9000;
 const isoDay = at => new Date(at).toLocaleDateString('en-CA');
 export const dayName = at => new Date(at).toLocaleDateString('en-US', {month: 'short', day: 'numeric', ...(new Date(at).getFullYear() !== new Date().getFullYear() && {year: 'numeric'})});
 
+/** Where a thing is known for sure, against where somebody says so. */
+const SURE = /^(?:released|decision|production switches|calendar|noted by the lead|corrected by the owner)/;
+export const isSure = f => !f.doubt && (Boolean(f.own) || SURE.test(f.place));
+/** Enough of an id to name a fact by, as in `huskyline correct`. */
+export const shortId = f => `#${f.id.slice('fact-'.length, 'fact-'.length + 7)}`;
+export const LEGEND = `How sure: "sure" is from git, production, the calendar, a decision or ${OWNER}. Without it, it is what the named source says, no more.`;
 const HOW = {done: 'done', changed: 'changed', wrong: 'found to be wrong'};
 export const factLine = f => {
   if (f.private && !f.text) return `- ${isoDay(f.at)} something private about ${f.private}`;
@@ -32,14 +41,17 @@ export const factLine = f => {
   const time = `${isoDay(f.at)}${f.over_at ? ` until ${isoDay(f.over_at)}` : ''}`;
   const notes = [
     f.over_at && `${HOW[f.over_how]}${f.then ? `, since then: ${f.then}` : ''}`, f.before?.length && `in place of: ${f.before.join(' / ')}`,
+    f.switches,
     f.doubt && `NOT SURE, something else says: ${f.doubt}. Look at the sources before you say it`,
   ].filter(Boolean).map(n => ` [${n}]`).join('');
-  return `- ${time} ${f.type}${f.state ? `, ${f.state === 'built' ? 'built, not live' : f.state}` : ''} (${who}${f.place}${learned}${f.own ? `, ${OWNER}'s own words` : ''}${f.private ? `, private: ${f.private}` : ''}): ${f.text}${notes}${f.url ? ` <${f.url}>` : ` [${f.source}]`}`;
+  return `- ${time} ${f.type}${f.state ? `, ${f.state === 'built' ? 'built, not live' : f.state}` : ''} (${who}${f.place}${learned}${f.own ? `, ${OWNER}'s own words` : ''}${isSure(f) ? ', sure' : ''}${f.private ? `, private: ${f.private}` : ''}): ${f.text}${notes}${f.url ? ` <${f.url}>` : ` [${f.source}]`} ${shortId(f)}`;
 };
 /** With what took the place of each fact, and what it took the place of itself. */
 export const linked = (store, facts, {open = false} = {}) => Promise.all(facts.map(async f => {
+  // How far a feature has come is read from production, whatever was true when it was built.
+  const keys = f.place === 'production switches' ? [] : [...new Set(f.text?.match(/\bv\d_\w+/g))].filter(k => store.state('switches')?.[k]);
   const [then, before] = await Promise.all([f.over_by ? store.fact(f.over_by, {open}) : null, store.replacedBy(f.id, {open})]);
-  return {...f, then: then?.text && flat(`${then.text} (${isoDay(then.at)})`, 240), before: before.filter(b => b.text && b.over_how !== 'done').slice(-2).map(b => flat(`${b.text} (${isoDay(b.at)})`, 160))};
+  return {...f, switches: keys.map(k => `${k} is ${store.state('switches')[k].on ? 'on' : 'off'} in production now`).join(', '), then: then?.text && flat(`${then.text} (${isoDay(then.at)})`, 240), before: before.filter(b => b.text && b.over_how !== 'done').slice(-2).map(b => flat(`${b.text} (${isoDay(b.at)})`, 160))};
 }));
 
 /** Other names that say more than a part of the name itself. */
@@ -60,7 +72,7 @@ const newest = (lines, room) => {
 
 export const isAim = page => ['goal', 'project'].includes(page.kind);
 /** What a project or goal has to answer first: what was done for it already. */
-const SECTIONS = [[`What ${OWNER} wants`, ['wanted'], 0.12], ['Built and released', ['released'], 0.42], ['Tried or dropped, and why', ['dropped'], 0.12], ['What the numbers said', ['measured'], 0.12], ['Decided', ['decided'], 0.1], ['Besides', ['said', 'happened', 'meeting', 'asked', 'promised'], 0.12]];
+const SECTIONS = [[`What ${OWNER} wants`, ['wanted'], 0.16], ['What they like', ['liked'], 0.06], ['What annoyed them', ['annoyed'], 0.1], ['Built and released', ['released'], 0.42], ['Tried or dropped, and why', ['dropped'], 0.12], ['What the numbers said', ['measured'], 0.12], ['Decided', ['decided'], 0.1], ['Besides', ['said', 'happened', 'meeting', 'asked', 'promised'], 0.12]];
 export const sections = (facts, waiting, room) => SECTIONS.flatMap(([title, types, share]) => {
   const own = facts.filter(f => f.text && types.includes(f.type) && !waiting.some(w => w.id === f.id));
   const lines = newest(own.map(factLine), room * share);
@@ -88,6 +100,7 @@ export const pageText = async (store, id, {room = STORY, since, until, on, histo
   const total = store.countOf(id);
   const story = newest(facts.map(factLine), room);
   const secrets = open ? [] : store.privateOf(id);
+  const tied = page.kind === 'project' ? [] : store.goesWith(id);
   const months = store.months(id);
   // With many years behind it, the years are enough.
   const before = months.length > 24 ? [...Map.groupBy(months, m => m.month.slice(0, 4))].map(([year, list]) => ({month: year, n: list.reduce((a, m) => a + m.n, 0)})) : months;
@@ -96,7 +109,8 @@ export const pageText = async (store, id, {room = STORY, since, until, on, histo
   const shown = (aims && !timed ? facts.length : story.length) + waiting.length + over.length + secrets.reduce((a, s) => a + s.n, 0);
   return [
     `# ${page.name}${otherNames(page)}: ${page.kind}${on === undefined ? '' : `, as of ${isoDay(on)}`}`,
-    page.who || 'Not yet written down who or what this is.', ...(page.now && today ? [`Now: ${page.now}`] : []), ...(page.more.length ? [`More: ${page.more.join(', ')}`] : []),
+    LEGEND,
+    page.who || 'Not yet written down who or what this is.', ...(page.now && today ? [`Now: ${page.now}`] : []), ...(page.more.length ? [`More: ${page.more.join(', ')}`] : []), ...(tied.length && today ? [`Goes with: ${tied.map(t => t.name).join(', ')}`] : []),
     ...(today && found.some(f => now - f.at > STALE) ? ['What is older than two months here may have changed since without a word: look at its source before you say it is so today.'] : []),
     ...(waiting.length ? ['', '## Open, as far as is known', ...waiting.map(factLine)] : []), ...lines,
     ...(over.length ? ['', timed ? '## Ended in that time' : '## No longer so: never give these as today\'s', ...newest(over.map(factLine), timed ? room : room / 3)] : []),
@@ -141,7 +155,7 @@ export const createMemory = ({folder = DATA_DIR, reports = REPORTS, root = ROOT,
   const store = () => (opened ??= openStore({file, keyOf, now}));
 
   /** What the lead itself knows: who somebody is, another name, where more is, or one fact with its source. */
-  const remember = async ({name, kind = 'person', aka = [], who, state, more = [], fact, type = 'happened', source, at, by, to, private: secret, is, replaces, how = 'changed'} = {}) => {
+  const remember = async ({name, kind = 'person', aka = [], who, state, more = [], fact, type = 'happened', source, at, by, to, private: secret, is, replaces, how = 'changed', same} = {}) => {
     if (!flat(name)) throw new Error('Say the "name"');
     if (!KINDS.includes(kind)) throw new Error(`"kind" is one of: ${KINDS.join(', ')}`);
     if (!flat(source)) throw new Error('Say in "source" where this is known from: a link, a file or a chat');
@@ -158,12 +172,17 @@ export const createMemory = ({folder = DATA_DIR, reports = REPORTS, root = ROOT,
     if (s.isForgotten(name)) throw new Error(`${OWNER} had this forgotten, so nothing about it is noted`);
     const id = s.pageFor({name: flat(name), kind}, {aims: true});
     if (!id) throw new Error(`That is ${OWNER}, or no name`);
+    if (same) {
+      const other = s.pageFor({name: flat(same), kind}, {make: false});
+      if (!other) throw new Error(`There is no page called ${same}`);
+      if (other !== id) s.merge(other, id, {own: true});
+    }
     for (const a of aka.map(a => flat(a, 60))) s.addName(id, 'aka', a);
     s.describe(id, {
       ...(who && {who: flat(who, 300), byLead: flat(source, 200)}), ...(state && {now: flat(state, 300)}),
       ...(more.length && {more: [...new Set([...s.page(id).more, ...more.map(m => flat(m, 200))])]}),
     });
-    const old = replaces && (await s.fact(replaces));
+    const old = replaces && ((await s.fact(replaces)) ?? (await s.factNamed(String(replaces).replace(/^(?:#|fact-)/, ''))));
     if (replaces && !old) throw new Error(`No fact is called ${replaces}`);
     if (fact) await s.absorb([{...(is && {state: is}), learned: now(), about: [{name: s.page(id).name, kind: s.page(id).kind}], at: when, type, text: fact, by, toward: to, place: 'noted by the lead', source: flat(source, 300), ...(/^https?:/.test(source) && {url: source}), ...(secret && {private: secret})}]);
     const last = fact ? await s.fact(factId({source: flat(source, 300), text: fact})) : null;
@@ -172,22 +191,66 @@ export const createMemory = ({folder = DATA_DIR, reports = REPORTS, root = ROOT,
     return {page: s.page(id).name, facts: s.countOf(id), ...(last && {fact: last.id})};
   };
 
-  /** Takes a page away for good, from the daily copies as well, and nothing about it is noted again. */
-  const forget = async ({name} = {}) => {
-    if (!plainName(name ?? '')) throw new Error('Say the "name" as its page has it');
-    const gone = await store().forget([name]);
+  /**
+   * What the owner says is wrong. The fact is closed as wrong, with their correction in its place and as its source. `similar`: other
+   * facts that say the same, for the lead to look at; those in nearly the same words are closed along with it. `by`, `to` and
+   * `about` (a name) when it was somebody else: the words may stay.
+   */
+  const correct = async ({fact: named, words, right: newWords, at, by, to, about, source = `${OWNER}, in the lead chat`} = {}) => {
+    const s = store();
+    const old = await s.factNamed(String(named ?? '').replace(/^(?:#|fact-)/, ''), {open: true});
+    if (!old) throw new Error('Say in "fact" which one is wrong, as `recall` shows it at the end of its line, like "#3fa09c1"');
+    if (!flat(words)) throw new Error(`Say in "words" what ${OWNER} said, exactly`);
+    const other = [by, to, about].some(Boolean);
+    const right = newWords ?? (other ? old.text : undefined);
+    const text = flat(right);
+    if (text && !mayKeep(text)) throw new Error('The correction holds a password, code or key, so it is not kept');
+    const from = at === undefined ? old.at : Date.parse(`${at}T12:00:00`);
+    if (Number.isNaN(from)) throw new Error('"at" is a day like 2027-01-04: since when the right one is true');
+    const pages = s.pagesOf(old.id).map(id => s.page(id));
+    const given = {source: `${source}: "${flat(words, 200)}"`, text};
+    if (text) await s.absorb([{...given, about: about ? [{name: about, kind: 'person'}, ...pages.filter(p => p.kind !== 'person').map(p => ({name: p.name, kind: p.kind}))] : pages.map(p => ({name: p.name, kind: p.kind})), at: from, learned: now(), type: old.type, state: old.state, by: by ?? old.by, toward: to ?? old.toward, own: true, place: 'corrected by the owner', excerpt: words, ...(old.private && {private: old.private})}]);
+    const kept = text ? await s.fact(factId(given)) : null;
+    if (text && !kept) throw new Error(`The correction was not kept: it names somebody ${OWNER} had forgotten`);
+    const close = f => s.end(f.id, {at: f.at, how: 'wrong', by: kept?.id ?? null});
+    close(old);
+    const others = [...new Map(pages.flatMap(p => s.like(p.id, old.text, {before: now(), most: 6})).filter(f => f.id !== old.id && f.id !== kept?.id).map(f => [f.id, f])).values()];
+    // With the same words kept, those are right.
+    const twins = text === old.text ? [] : others.filter(f => likeness(f.text, old.text) >= SAME);
+    for (const f of twins) close(f);
+    s.setState('corrections', [...(s.state('corrections') ?? []), {at: now(), about: pages[0]?.name ?? null, ...(old.private ? {} : {was: old.text, right: text || null})}].slice(-200));
+    return {wrong: old.text, right: text || 'nothing in its place', alsoClosed: twins.map(f => f.text), similar: others.filter(f => !twins.includes(f)).map(f => `${shortId(f)} ${f.text}`)};
+  };
+
+  /** What is forgotten goes from the daily copies as well. */
+  const inCopies = async work => {
     const [backups, own] = [join(folder, 'backups'), join(folder, 'memory')];
     const asides = (await readdir(own).catch(() => [])).filter(n => n.includes('.before-restore-')).map(n => join(own, n));
     for (const copy of [...asides, ...(await readdir(backups).catch(() => [])).map(day => join(backups, day, FILE))]) {
       if (!existsSync(copy)) continue;
       const old = openStore({file: copy, keyOf, now});
       try {
-        await old.forget(gone.names, {person: gone.person});
+        await work(old);
       } finally {
         old.close();
       }
     }
+  };
+  /** Takes a page away for good, and nothing about it is noted again. */
+  const forget = async ({name} = {}) => {
+    if (!plainName(name ?? '')) throw new Error('Say the "name" as its page has it');
+    const gone = await store().forget([name]);
+    await inCopies(old => old.forget(gone.names, {person: gone.person}));
+    await clearAsked(folder);
     return {forgotten: gone.names, hadPage: gone.pages > 0};
+  };
+  /** Everything that came from one source; `from` is how its notes name it. When the owner is away stays only if they said so. */
+  const forgetSource = async from => {
+    const gone = existsSync(file) ? await store().forgetSource(from) : {facts: 0};
+    await inCopies(old => old.forgetSource(from));
+    await createAvailability({folder, now}).forget(from);
+    await clearAsked(folder);
+    return gone;
   };
 
   /** Plain files that need nothing of ours to be read. Private facts stay locked unless the owner asks at the keyboard. */
@@ -269,5 +332,5 @@ export const createMemory = ({folder = DATA_DIR, reports = REPORTS, root = ROOT,
     ].join('\n');
   };
 
-  return {store, exists: () => existsSync(file), remember, forget, exportTo, restore, always, close: () => (opened?.close(), (opened = null))};
+  return {store, availability: () => createAvailability({folder, now}).list(), exists: () => existsSync(file), remember, correct, forget, forgetSource, exportTo, restore, always, close: () => (opened?.close(), (opened = null))};
 };

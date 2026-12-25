@@ -13,6 +13,7 @@ const LOOK_EVERY = 15 * SECOND;
 /** A longer silence of our own clock means that the Mac slept, and then the old connection is dead without saying so. */
 const SLEPT = MINUTE;
 
+export const NO_TOKEN = 'Huskyline has no app token';
 const HOPELESS = {
   invalid_auth: 'Slack refuses the app token', not_authed: 'Slack refuses the app token', token_revoked: 'the app token was revoked', token_expired: 'the app token has expired',
   not_allowed_token_type: 'that is not an app token', missing_scope: 'the app token lacks connections:write', no_permission: 'the app token lacks connections:write',
@@ -28,8 +29,8 @@ export const askForAddress = async (token, fetching = fetch) => {
 
 /**
  * Keeps one connection open. `token` gives the app token or null; `onEvent` gets every event, already answered; `onState`
- * hears {up: true} for each new connection, as something may have been missed before it, and {up: false, why} when there
- * is none.
+ * hears {up: true} for each new connection, as something may have been missed before it, and {up: false, why, rarely} when there
+ * is none, `rarely` when trying again will not help.
  */
 export const openPush = ({token, onEvent, onState, fetching = fetch, Socket = globalThis.WebSocket, now = Date.now, shortest = SECOND, lookEvery = LOOK_EVERY}) => {
   let current = null;
@@ -43,7 +44,7 @@ export const openPush = ({token, onEvent, onState, fetching = fetch, Socket = gl
   /** Settles once Slack has said hello, or cannot be reached. */
   const connect = async () => {
     const held = await token();
-    if (!held) throw Object.assign(new Error('Huskyline has no app token'), {rarely: true});
+    if (!held) throw Object.assign(new Error(NO_TOKEN), {rarely: true});
     const {url} = await askForAddress(held, fetching);
     return new Promise((done, fail) => {
       const socket = new Socket(url);
@@ -88,7 +89,7 @@ export const openPush = ({token, onEvent, onState, fetching = fetch, Socket = gl
   const lost = (why, wait = shortest) => {
     current = null;
     if (stopped) return;
-    onState({up: false, why});
+    onState({up: false, why, rarely: wait === RARELY});
     later(wait);
   };
   const renew = () => (opening ??= connect().then(
@@ -105,7 +106,7 @@ export const openPush = ({token, onEvent, onState, fetching = fetch, Socket = gl
       onState({up: true});
     },
     error => {
-      if (!current && !stopped) onState({up: false, why: error.message});
+      if (!current && !stopped) onState({up: false, why: error.message, rarely: Boolean(error.rarely)});
       later(error.rarely ? RARELY : Math.min(shortest * 2 ** failures++, MINUTE));
     },
   ).finally(() => (opening = null)));

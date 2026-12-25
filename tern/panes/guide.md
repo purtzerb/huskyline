@@ -5,42 +5,94 @@ tab that shows my print". Nothing of Tern has to be changed or built for it. The
 
 ## Where things are
 
-| You want to change | File in `tern/panes/` |
+One pane holds everything. Its tabs keep their place; below a tab stand its views, one level deep and no deeper. Files are in
+`tern/panes/`:
+
+| You want to change | File |
 | --- | --- |
+| Which tabs there are, what is below them, their order | `views.luau` |
+| Today, and the cards on it: what is already ready | `today.luau`, `cards.luau`, `ready.luau` |
+| "Look": pictures and films made for you, on Today and at a request | `look.luau`, `src/shows.mjs` |
 | What waits for you | `needs.luau` |
-| All work: now, waiting, done today | `jobs.luau` |
-| Todos and the next batch | `todos.luau` |
-| Routines, reminders, the project map | `routines.luau` |
-| The Mac | `machine.luau` |
-| Today, chats, code copies, new project | `start.luau` |
-| Tabs, their order, Undo, fields, how often panes read | `shell.luau` |
+| Requests: what you asked for, by project and in your order | `requests.luau` |
+| Below it: running and done, agents, releases, chats | `jobs.luau`, `agents.luau`, `releases.luau`, `chats.luau` |
+| Todos, the next batch, a new project | `todos.luau`, `project.luau` |
+| Memory: people, goals, topics, decisions | `memory.luau`, `decisions.luau` |
+| The line on top of every tab, and what it finds | `line.luau` |
+| System: the Mac, routines, AI plans, permissions | `machine.luau`, `routines.luau`, `plans.luau`, `permissions.luau` |
+| What a tab without content offers | `starts.luau` |
+| The first hour of somebody new, and what may be read | `connections.luau` |
+| What lists have in common: a line, a heading, finding, "All fine" | `rows.luau` |
+| Tabs, Undo, fields, how often panes read | `shell.luau` |
+| What each page is for: its sentence and what "?" says | `../about.json`, drawn by `about.luau` |
+| The button "Lead chat" | `leads.luau` |
 | How a time, a size or a count is written | `words.luau` |
 
-The Agents pane is in `tern/host.luau`, commands and the "waiting on you" widget in `tern/window.luau`, the names in the
-+ menu in `tern/plugin.toml`. What the numbers and rules are comes from the server in `src/`, never from a pane.
+Commands and the "waiting on you" widget are in `tern/window.luau`, the + menu in `tern/plugin.toml`. What the numbers and
+rules are comes from the server in `src/`, never from a pane.
+
+## A view
+
+A file that returns a table, its name in `views.luau`, and its words in `tern/about.json`. That is all; for a command of its own add a line in
+`tern/window.luau`.
+
+- `id`, `label` (its sub-tab), `title` (of the pane while it shows), `every` (milliseconds between two readings, else ten seconds)
+- `new(saved)` gives its state, `save(state)` what outlives a restart
+- `load(state, h, done, asked)` puts the server's answer in `state.data` and calls `done(problem)`; `asked` when it was asked for just now
+- `view(state, h)` gives the nodes, first `h.head(title, more, { h.refresh() })`; `dock(state, h)` those at the bottom
+- `tap(state, h, verb, arg)` for what decides something: `ui.button("Stop", { actions = { click = h.tap("stop", id) } })`
+- `act(state, h, verb, arg)` for what only changes the view: `actions = { click = "open=" .. id }`
+- `count(state)`, the number on the tab: only things that wait for the owner
+- `parts(state)` when one view stands as several sub-tabs, `{ { id, label } }`; the chosen one is in `state.part`
+- `leave(state)` when he goes to another view: nothing private stays behind
+- `change(state, h, id, value)` for the `change` events of an `image` or `carousel`. Any program could send one, so it only
+  fills in what a button with `h.tap` then sends
+- `pick(state, h, id)` for a tap elsewhere that leads to one thing in it: `h.go("needs", id)`
+
+`h.about(project)` is the sentence of a project (`about` in `config.json`), to stand under its name. `h.pop(key, title, nodes)`
+draws a window over the pane.
+
+`h` also has `ask(method, body, done)`, `as_owner` (the same with their key), `field` and `typed`, `fold`, `confirm`,
+`offer_undo`, `toast`, `reload`, `open(url)`, `visible()`, `blob(bytes, mime)` for a picture, and `moved(id)`: call it when
+the order of a list changed, and a tap that was already on its way is left out. What only the owner may see or do is in
+`src/owner-server.mjs`. `h.ask("todos", {}, done)`, without words of its
+own, is for a view of the server: it is answered at once with what was read last, and a newer one follows by itself. Name it in
+`src/pane-views.mjs`, with how fresh it is kept and what of it the pane draws. `h.anew(method, done)` waits for a new reading.
+
+A card on Today is the same table with `card(state, h)` in place of `view`: one node, or nil when there is nothing to say. Its
+name goes in `cards.luau`. It writes view-only clicks as `h.act(verb, arg)`.
+
+A part of an answer that a view relies on goes in `PARTS` in `server.luau`, so that a strange answer never breaks a pane.
+`huskyline smoke '{"folder":"<your worktree>"}'` starts its server beside the real one, with a copy of the real data, and asks for each.
+
+## How it looks
+
+"If you are taking care of it, I don't need to see or worry about it." So on top stands what needs the owner, with a button, or one
+calm line: `rows.calm(h, rows.fine(n), { { text, who } })`, which opens to what is being handled and who is on it. Yellow and red
+only for what he must act on. A tap on a thing opens it in its place, with all of it and all he can do with it. Draw with Tern's
+own kinds and tones, no colors or styles of our own: `tern docs guides/design`.
+
+Three questions for every page before it goes live. Does he know after three seconds whether all is well? Is there something he
+can do, with a button? Is every word one they would use themselves, and no address, id, branch or unit they do
+not know? What is empty is not there at all, and a view that is not good yet is not in `views.luau`.
+
+On a phone nothing may stand out to the right, at 360 points and with large text: let rows of buttons wrap, give text
+beside a button `grow = 1, basis = 0`, and put a field that shares a row into such a column. A test measures every page.
+The same block may be open on a Mac and a phone at once, and has one width for both. So the top looks the same at every width, and
+only `h.wide` and `h.broad`, which change slowly, may turn one column into two.
 
 ## Doing it
 
 1. Work in a worktree. The Tern in use takes `tern/` of the main checkout and reloads the moment a file there changes.
-2. Change the view. Draw with Tern's own kinds and tones, no colors or styles of our own: `tern docs guides/design`.
-3. Run `node --test test/tern-needs.test.mjs test/tern-panes.test.mjs`. They draw in a Tern without a window, at Mac and
-   phone size. For a picture add `await pane.tell('shot name')`; its answer says where the file is.
-4. Merge. Open panes change by themselves, and what was typed in them stays. If one does not: `tern plugin reload`.
-5. Not good? `git revert` the merge, and the old pane is back.
-
-A new tab is a new file that returns a table like the others, named in `VIEWS` in `shell.luau`, with a `[[blocks]]` entry
-in `plugin.toml` and a line in `VIEWS` of `window.luau`:
-
-- `id`, `label` (on the tab), `title` (of the pane)
-- `new(saved)` gives its state, `save(state)` what outlives a restart
-- `load(state, h, done, asked)` puts the server's answer in `state.data` and calls `done(problem)`
-- `view(state, h)` gives the nodes, `dock` those at the bottom, `count` the number on the tab
-- `tap` for what decides something, `act` for what only changes the view, `key` for moving about
-- `pick(state, id)` for a tap elsewhere that leads to one thing in it: `h.go("needs", id)`
-
-When the order of a list changed, `h.moved(id)` leaves out a tap that was already on its way.
-
-A part of an answer that a view relies on goes in `PARTS` in `server.luau`, so that a strange answer never breaks a pane.
+2. Change the view. Made-up answers for tests and pictures are in `test/fixtures/pane-answers.mjs`.
+3. Test it in `test/tern-panes.test.mjs`, in a Tern without a window: `openPane(t, 'machine', {phone: true})` opens what the
+   command of that name opens, `pane.shows(text)` waits for it, `pane.press(key)` taps, `pane.asked(method)` says what reached
+   the server. Run `node --test test/tern-needs.test.mjs test/tern-panes.test.mjs`.
+4. Look at it: `node test/helpers/pane-picture.mjs machine` puts a picture for the phone and one for the Mac in a folder and says
+   where. `--dark`, and `--tap "Running"` to go on from there.
+   `--real` shows his own things as they are, from a copy; those pictures stay on this Mac.
+5. Merge. Open panes change by themselves, and what was typed in them stays. If one does not: `tern plugin reload`.
+6. Not good? `git revert` the merge, and the old pane is back.
 
 ## What must stay
 

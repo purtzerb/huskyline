@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Chats, code copies and todos in one Tern page",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\" && node --test \"test/alone/*.test.mjs\"",

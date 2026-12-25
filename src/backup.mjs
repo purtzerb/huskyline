@@ -10,7 +10,11 @@ import {DATA_DIR} from './util.mjs';
  */
 
 const KEEP = 14;
-const LEFT_OUT = new Set(['service.json']);
+/**
+ * What the first look found holds words of mail that were never confirmed, and has to be gone when its source is. What the owner stopped
+ * stays stopped, whatever day is put back.
+ */
+const LEFT_OUT = new Set(['service.json', 'first-run-found.json', 'sources-off.json']);
 const DAY_NAME = /^\d{4}-\d{2}-\d{2}$/;
 const BEFORE_RESTORE = /^before-restore-[\dTZ-]+$/;
 
@@ -36,7 +40,7 @@ const sound = (name, text) => {
 export const damagedIn = async (folder = DATA_DIR) => {
   const bad = (await allNames(folder)).filter(n => n.includes('.damaged-'));
   for (const name of await dataFiles(folder)) if (!sound(name, await readFile(join(folder, name), 'utf8'))) bad.push(name);
-  return bad;
+  return [...bad, ...(await (await import('./then.mjs')).damagedDays(folder))];
 };
 
 /**
@@ -139,6 +143,7 @@ export const backupDaily = (folder = DATA_DIR) => {
       await makeBackup(folder);
       // Loaded only here, as the memory writes its own files with what this file offers, and not at all without a memory.
       if (existsSync(join(folder, 'memory/facts.db'))) await (await import('./memory-store.mjs')).backupStore(folder, dayOf(Date.now()));
+      await (await import('./then.mjs')).backupThen(folder, dayOf(Date.now()));
     } catch (error) {
       console.error(`Backup failed: ${error.message}`);
     } finally {

@@ -4,7 +4,7 @@
 
 ## What you see
 
-Tests about dates fail when an agent runs them and pass in your own terminal. Node writes `M11 23, Mon` in place of `Mon, Nov 23`.
+Date tests fail when an agent runs them and pass in your own terminal. Node writes `M11 23, Mon` in place of `Mon, Nov 23`.
 
 ## Reproduce
 
@@ -22,9 +22,9 @@ LC_ALL=en_US.UTF-8 node -e "$DATE"   # Mon, Nov 23
 
 ## Cause
 
-`LC_ALL` is set to an **empty** text. Node then takes the locale `und` (nobody's), as `Intl.DateTimeFormat().resolvedOptions().locale` shows. With
-`LC_ALL` unset it is right, so the empty value alone does it. The fix for [oh-my-pi#18540](https://github.com/can1357/oh-my-pi/issues/18540) set it on
-purpose, in place of `C.UTF-8`, which macOS does not have. Why Node reads empty as `und` we did not trace.
+`LC_ALL` is set to an **empty** string. Node then uses the locale `und` (undetermined), as `Intl.DateTimeFormat().resolvedOptions().locale` shows. With
+`LC_ALL` unset the output is right, so the empty value alone does it. The fix for [oh-my-pi#18540](https://github.com/can1357/oh-my-pi/issues/18540) set it on
+purpose, in place of `C.UTF-8`, which macOS does not have. We did not trace why Node reads an empty value as `und`.
 
 ## Workaround
 

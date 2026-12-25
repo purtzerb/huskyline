@@ -175,12 +175,12 @@ const slack = {
 
 // ── Email ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const AUTOMATIC = /no[-_.]?reply|do[-_.]?not[-_.]?reply|notif|mailer|bounce|newsletter|marketing|receipt|billing|alerts?@|updates?@|news@|digest|automat|@(e|em|email|mail|mailer|send|mkt|marketing)\.|calendar-notification|recap@/i;
-const address = text => (text ?? '').match(/[\w.+-]+@[\w.-]+/)?.[0].toLowerCase() ?? '';
+export const AUTOMATIC = /no[-_.]?reply|do[-_.]?not[-_.]?reply|notif|mailer|bounce|newsletter|marketing|receipt|billing|alerts?@|updates?@|news@|digest|automat|@(e|em|email|mail|mailer|send|mkt|marketing)\.|calendar-notification|recap@/i;
+export const address = text => (text ?? '').match(/[\w.+-]+@[\w.-]+/)?.[0].toLowerCase() ?? '';
 
 /** Only the new words: what is quoted below them was read when it arrived. */
 export const newWords = text =>
-  text.split(/\n\s*(?:On [^\n]{5,200}(?:\n[^\n]{0,200})?wrote:|-{2,} ?(?:Original|Forwarded) Message|From: [^\n]+\n(?:Sent|Date): |_{10,})/)[0]
+  text.split(/\n[^\S\n]*(?:On [^\n]{5,200}(?:\n[^\n]{0,200})?wrote:|-{2,} ?(?:Original|Forwarded) Message|From: [^\n]+\n(?:Sent|Date): |_{10,})/)[0]
     .split('\n').filter(l => !l.startsWith('>')).join('\n').split(/\n-- ?\n/)[0].replace(/\n{3,}/g, '\n\n').trim();
 
 /** What the sender wrote: also without a message they only passes on, which `newWords` keeps because it can be a request. */
@@ -310,6 +310,7 @@ export const readEvents = (events, settings) =>
       source: `calendar:${settings.address}`, ref: e.id, what: secret ? 'Private' : e.summary || 'Busy', who: others.slice(0, 6).join(', '), allDay: !e.start?.dateTime,
       start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date, zone: e.start?.timeZone, link: secret ? undefined : e.conferenceUrl ?? e.hangoutLink ?? e.location?.match(/https:\/\/\S+/)?.[0] ?? e.description?.match(CALL)?.[0],
       url: e.htmlLink, unanswered: self?.responseStatus === 'needsAction', sender: e.organizer?.email,
+      ...(/^out_?of_?office$/i.test(e.eventType ?? '') && {away: true}), ...(e.location && !/^https?:/.test(e.location.trim()) && {outside: true}),
       ...(isForProgram(e.summary, e.description, e.location, e.organizer?.displayName, ...(e.attendees ?? []).map(a => a.displayName)) && {forProgram: true}),
     }];
   });

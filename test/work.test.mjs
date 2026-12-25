@@ -246,7 +246,7 @@ test('what waits goes on by itself when it is free, the most important first, an
   assert.deepEqual(await work.due({from: 'lead-1'}), [], 'not twice while it is on its way');
   for (const d of due) {
     chat.put({type: 'custom', customType: SENT, data: d});
-    await work.sent({id: d.id, ok: true});
+    await work.sent({from: 'lead-1', id: d.id, ok: true});
   }
   w.minute = 4;
   chat.does('A', 'Running the suite');
@@ -276,7 +276,7 @@ test('a word taken for sending and never confirmed is looked for before it goes 
   w.minute = 4;
   assert.deepEqual((await work.due({from: 'lead-1'})).map(d => d.to), ['B']);
   const list = await w.list(work);
-  await work.sent({id: list['More of B'].id, ok: false, why: 'omp changed'});
+  await work.sent({from: 'lead-1', id: list['More of B'].id, ok: false, why: 'omp changed'});
   w.minute = 5;
   await work.look();
   assert.equal(w.told.length, 1);
@@ -333,7 +333,7 @@ test('nothing new starts while memory is critically short, and one release goes 
   await work.look();
   const [first, ...rest] = await work.due({from: 'lead-1'});
   assert.deepEqual([first.to, rest.length], ['A', 0]);
-  await work.sent({id: first.id, ok: true});
+  await work.sent({from: 'lead-1', id: first.id, ok: true});
   chat.put({type: 'custom', customType: SENT, data: first});
   w.minute = 3;
   chat.does('A', 'Releasing');
@@ -478,6 +478,8 @@ test('an agent whose job waits for room says so, in words', async t => {
   chat.orders('A', 'Test', {i: 'Testing'});
   w.tickets = [{kind: 'suite', chat: 'id-A', what: 'suite', waiting: 'it needs about 22 GB of memory and 14 GB can be given out (34 GB free). Most used by: Docker 13 GB'}];
   assert.deepEqual([(await w.list(work)).Testing.state, (await work.items())[0].why], ['slot', 'Waits for room on the Mac: it needs about 22 GB of memory and 14 GB can be given out (34 GB free).']);
+  // Waiting for its turn it is right to stand still, and is not told to go on.
+  assert.deepEqual([work.waits({ref: 'A', chat: chat.id ?? 'lead-1'}), work.waits({ref: 'B', chat: chat.id ?? 'lead-1'})], [true, false]);
 });
 
 test('a release is on the list whoever runs it, and how it ended comes from the command, not from what is said next', async t => {
@@ -641,7 +643,7 @@ test('two words for an agent at work both go out, and end with that work', async
   w.minute = 1;
   for (const d of due) {
     chat.put({type: 'custom', customType: SENT, data: d});
-    await work.sent({id: d.id, ok: true});
+    await work.sent({from: 'lead-1', id: d.id, ok: true});
   }
   chat.does('A', 'Testing');
   w.minute = 2;
@@ -685,7 +687,8 @@ test('Kim sees plain sentences without the names of agents, and the questions on
   w.needs = [{id: 'need-1a', status: 'open', project: 'Walnut', question: 'Print 100 or 500?', kind: 'question', askedAt: START}];
   await work.look();
   const view = await work.view({open: w.needs, batches: [{name: 'b1', area: 'ORB', stage: 'building', items: [{text: 'Fix the label'}, {text: 'And more'}]}], todos: [{area: 'Walnut', open: 3}]});
-  assert.deepEqual(view.now.map(r => r.text), ['Making the map faster.', 'Checking what another agent built.', 'Fix the label (and 1 more).']);
+  assert.deepEqual(view.now.map(r => r.text), ['Fix the label (and 1 more).']);
+  assert.equal(view.more.now, 2, 'what is written for agents is only counted');
   assert.deepEqual(view.needsYou.map(r => [r.text, r.need]), [['Print 100 or 500?', 'need-1a']]);
   assert.deepEqual(view.waiting.map(r => [r.text, r.state]), [['The new version.', 'Waits for Apple.']]);
   assert.ok(!JSON.stringify([view.now, view.waiting]).includes('MapSpeed'));

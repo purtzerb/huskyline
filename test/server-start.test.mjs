@@ -65,5 +65,8 @@ test('the server starts as `huskyline restart` starts it, with all it does by it
   assert.equal((await ask('version')).pid, pid, 'still the same one');
   assert.deepEqual((await ask('projects')).map(p => p.name), ['Walnut', 'ORB']);
   assert.deepEqual((await ask('workView')).todos, [{area: 'Walnut', open: 1}]);
+  const {step, tabs} = await ask('tabStarts');
+  assert.deepEqual([step, Object.values(tabs).filter(Boolean)], ['done', []], 'who was set up before is offered nothing to try');
+  assert.match((await ask('firstRun')).error, /lead/, 'what was found has names in it');
   assert.doesNotMatch(log(), /(?:Type|Reference|Syntax)Error|is not (?:a function|defined|iterable)|Cannot read|must be of type/);
 });

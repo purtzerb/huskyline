@@ -46,10 +46,12 @@ const todoFor = async (folder, id, lists) => {
 };
 
 /** Adds a project to the settings. A folder that does not exist yet becomes a new project with git turned on. */
-export const addProject = async ({name, folder}, {config = CONFIG, home = HOME, code = CODE, lists = join(CODE, 'todos')} = {}) => {
+export const addProject = async ({name, folder, about}, {config = CONFIG, home = HOME, code = CODE, lists = join(CODE, 'todos')} = {}) => {
   const title = name?.trim() ?? '';
   const id = slug(title);
   if (!id || title.length > 40) throw new Error('Give the project a name of up to 40 characters');
+  const sentence = about?.trim() ?? '';
+  if (sentence.length > 100) throw new Error('Say in one short sentence what it is, up to 100 characters');
   const path = normalize(folder?.trim() ? expand(folder.trim()) : join(code, id)).replace(/\/$/, '');
   if (!path.startsWith(`${home}/`)) throw new Error('Choose a folder inside your home folder');
 
@@ -69,6 +71,7 @@ export const addProject = async ({name, folder}, {config = CONFIG, home = HOME, 
   const extra = repos.slice(USUAL_REPOS).map(short);
   settings.areas.push({
     name: title,
+    ...(sentence && {about: sentence}),
     todo: short(todo),
     addTo,
     folders: [short(path)],

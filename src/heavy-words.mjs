@@ -98,6 +98,15 @@ export const heavyIn = command => stages(parse(command)).flatMap(({words: parts}
   return size ? [{size, words: unwrap(words).join(' ').replaceAll('\0', '…').slice(0, 80)}] : [];
 });
 
+/** The words of each program a command runs outside the queue, in order. */
+export const commandsIn = command => stages(parse(command)).flatMap(({words: parts}) => {
+  const words = parts.map(text);
+  if (isQueued(words)) return [];
+  const [program = '', ...args] = unwrap(words);
+  const at = /^(?:ba|z)?sh$/.test(basename(program)) ? args.findIndex(w => /^-\w*c$/.test(w)) : -1;
+  return at >= 0 ? commandsIn(args[at + 1] ?? '') : [[program, ...args]];
+});
+
 /** Whether a command runs only a few test files or checks, which take far less than a suite. */
 export const onlySomeTests = command => {
   const found = heavyIn(command);

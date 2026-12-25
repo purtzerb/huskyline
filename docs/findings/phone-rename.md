@@ -6,7 +6,7 @@ it was reproduced there. We only add the cause.
 ## Cause (from the source, not run)
 
 Renaming a tab places the field by the desktop's tab button, which a phone does not show. 1.0.1 then puts it at the very top. 1.0.3 falls back to a fixed
-place 56 points down (`open_rename` in `app/tern/src/view/menus.rs`), which leaves out the safe area. Renaming a session hangs on the phone's top bar and should be
+place 56 points down (`open_rename` in `app/tern/src/view/menus.rs`), which leaves out the safe area. The session rename field hangs from the phone's top bar and should be
 clear of it.
 
 ## Workaround

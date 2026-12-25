@@ -20,7 +20,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const FILE = 'sentry.json';
 /** Preview and development builds are somebody trying something out. */
-const ENVIRONMENTS = [['production', ['production', 'vercel-production']], ['staging', ['staging', 'vercel-staging']]];
+export const PRODUCTION = ['production', 'vercel-production'];
+const ENVIRONMENTS = [['production', PRODUCTION], ['staging', ['staging', 'vercel-staging']]];
 /** A sharp rise: so many events in the last two hours, and so many times what two hours usually bring. */
 const RISE = {times: 20, usual: 5};
 /** One slow answer is not Sentry being unreadable. */
@@ -51,10 +52,10 @@ const TOPICS = [
 const topicOf = issue => TOPICS.find(([, words]) => words.test(`${issue.title}\n${issue.culprit ?? ''}\n${issue.logger ?? ''}`))?.[0];
 
 /** N+1 queries and the like. */
-const isNote = issue => issue.level === 'info' || issue.level === 'debug' || String(issue.issueType).startsWith('performance_');
+export const isNote = issue => issue.level === 'info' || issue.level === 'debug' || String(issue.issueType).startsWith('performance_');
 const isStaging = (issue, environment) => environment === 'staging' || (WATCHDOG && issue.logger === WATCHDOG && /-staging(?:-\d+)?\b/.test(issue.title));
 
-const askSentry = async path => {
+export const askSentry = async path => {
   if (!existsSync(SENTRY)) throw new Error('the Sentry tool is not installed');
   const out = await run(SENTRY, ['api', path], {timeout: 30_000, cwd: HOME}).catch(error => {
     // Not the command line, which says nothing about what went wrong.
@@ -84,7 +85,7 @@ const firstCrashesPath = ({org, projects}, environments) => {
 };
 
 /** What a release can break, from the arguments of its script (`what`). */
-const releaseTarget = ({kind, what}) => {
+export const releaseTarget = ({kind, what}) => {
   const words = what.split(/\s+/);
   if (kind === 'promote') return {env: 'production', part: 'api'};
   // A build for Play's internal testers reaches nobody else.
@@ -94,7 +95,7 @@ const releaseTarget = ({kind, what}) => {
 };
 
 /** The part of the product an issue is from. Null for what no release touches, such as another container. */
-const partOf = issue => {
+export const partOf = issue => {
   const words = `${issue.title}\n${issue.culprit ?? ''}\n${issue.logger ?? ''}`;
   if (/jobs[-_]worker/i.test(words)) return 'jobs';
   if (WATCHDOG && issue.logger === WATCHDOG) return null;

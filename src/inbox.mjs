@@ -65,6 +65,30 @@ const pokesDue = (state, {pokeAfterWorkingDays: limit, integrations}, todos, now
 export const dayName = at => new Date(at).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
 const clock = at => new Date(at).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZoneName: 'short'});
 
+export const monthDay = at => new Date(at).toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
+
+/** Without a new word for this long, the lead looks at it before the owner sees it again. */
+const OLD_WORD = 7 * DAY;
+/** So long a look (settled.mjs) counts for showing something. The server looks again well before. */
+export const LOOK_COUNTS = 30 * 60_000;
+/**
+ * Whether an item may reach the owner: 'show'. Else it is 'settled', put off until 'later', waits for Huskyline to look 'again',
+ * stays 'quiet' because it is unclear, or, once it would have been their next, is for the 'lead' to look at. `why` says it.
+ */
+export const standing = (check, item, now) => {
+  if (!check) return {to: 'again', why: 'Not looked at yet'};
+  const doubtful = why => ({to: check.raised ? 'lead' : 'quiet', why});
+  if (check.state === 'settled') return {to: 'settled', why: check.why};
+  if (check.state === 'later') return now < check.until ? {to: 'later', why: check.why, until: check.until} : {to: 'again', why: `${check.why}. That day has come`};
+  if (check.state !== 'open') return doubtful(check.why);
+  // Somebody to poke has no message of their own, only the day since when it is quiet.
+  const sign = Math.min(now, Math.max(item.lastAt ?? item.at ?? item.since, check.signAt ?? 0));
+  if (now - sign > OLD_WORD && !(now - check.looked?.at < OLD_WORD)) return doubtful(`Nobody wrote about it since ${monthDay(sign)}`);
+  if (now - check.at <= LOOK_COUNTS) return {to: 'show'};
+  // Once is bad luck and is tried again.
+  return check.fails > 1 && !check.looked ? doubtful('Huskyline could not look at it again, twice') : {to: 'again', why: 'The last look is too long ago'};
+};
+
 const weight = (item, now) => {
   const due = item.by ? (localDate(item.by) - midnight(now)) / DAY : null;
   return (due === null ? 0 : due <= 0 ? 60 : due <= 2 ? 40 : due <= 7 ? 15 : 0)
@@ -99,11 +123,19 @@ export const sortInbox = ({state: {items, integrations, poked}, todos, settings,
 
 export const isDue = (item, now) => Boolean(item.by) && localDate(item.by) <= midnight(now);
 
+/** What `mailRead` needs to open the thread a message stands in. */
+const mailOf = ref => {
+  const [, address, thread] = ref?.talk?.match(/^mail:(.+):([^:]+)$/) ?? [];
+  return thread ? {thread, address} : undefined;
+};
+
 /**
  * What was found, short first: today's meetings, and a count of the rest. What needs an answer from the owner is handed to the
  * needs list and only marked here. `all` gives everything.
  */
 export const makeInbox = ({state, todos, settings, now, labels = {}, handed = new Set(), all = false}) => {
+  const stands = item => standing(state.checks?.[item.id], item, now);
+  const withLead = item => stands(item).to === 'lead';
   const show = item => {
     const ref = item.refs?.at(-1);
     return Object.fromEntries(Object.entries({
@@ -124,6 +156,11 @@ export const makeInbox = ({state, todos, settings, now, labels = {}, handed = ne
       from: ref ? `${labels[ref.source] ?? ref.source}, ${dayName(ref.at)}` : undefined,
       url: ref?.url ?? item.url ?? undefined,
       onNeeds: handed.has(item.id) || undefined,
+      lookedAt: state.checks?.[item.id] ? `${dayName(state.checks[item.id].at)}, ${clock(state.checks[item.id].at)}` : undefined,
+      lookFirst: withLead(item) ? stands(item).why : undefined,
+      unclear: stands(item).to === 'quiet' ? stands(item).why : undefined,
+      putOffUntil: stands(item).to === 'later' ? dayName(stands(item).until) : undefined,
+      mail: item.kind !== 'meeting' ? mailOf(ref) : undefined,
     }).filter(([, v]) => v !== undefined && v !== null));
   };
 
@@ -159,6 +196,9 @@ export const makeInbox = ({state, todos, settings, now, labels = {}, handed = ne
       looksFinished: finished.map(show),
       waiting: waiting.map(show),
       forProgram: forProgram.map(show),
+      // What the owner is not asked before the lead has looked, and what closed itself.
+      leadLooks: [...onList, ...unsure, ...pokes].filter(withLead).map(show),
+      settled: state.items.filter(i => i.proof && now - i.closed < 7 * DAY).map(i => ({...show(guarded(i)), proof: i.proof.text, proofUrl: i.proof.url, proofMail: i.proof.read})),
       integrations: settings.integrations.map(({name}) => {
         const {state: where, next, about, contactAt, at, url, doubt} = integrations[name] ?? {};
         return {

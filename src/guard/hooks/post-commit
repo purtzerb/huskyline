@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs the repo's own hook of the same name. `reference-transaction` and `post-index-change` have no file here, so those two do
+# not run: git would start them several times for every commit.
+name=${0##*/}
+. "$(dirname -- "$0")/own.sh"
+[ -x "$own/$name" ] || exit 0
+exec "$own/$name" "$@"

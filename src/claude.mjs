@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {setPriority, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOME} from './util.mjs';
@@ -34,10 +34,16 @@ const ALLOWED = new Set(Object.values(READS));
  * Claude Code puts the contents of a file in its request wherever a prompt says @ and a path, even without any tool.
  * Prompts here are JSON, where \u0040 means the same and is never taken for a path.
  */
-const withoutPaths = text => text.replaceAll('@', '\\u0040');
+export const withoutPaths = text => text.replaceAll('@', '\\u0040');
 
+/** Lets everything else on this Mac go first. */
+export const yields = child => {
+  try {
+    if (child.pid) setPriority(child.pid, 10);
+  } catch {} // Already over
+};
 /** Text goes in through stdin: arguments can be seen by every program on this Mac. */
-const claude = (args, {input, cwd, timeout, env, cage}) =>
+const claude = (args, {input, cwd, timeout, env, cage, low}) =>
   new Promise((done, fail) => {
     const [program, first] = cage ? ['/usr/bin/sandbox-exec', ['-p', cage, 'claude']] : ['claude', []];
     const child = execFile(program, [...first, '-p', '--no-session-persistence', '--setting-sources', '', '--tools', '', '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', ...args],
@@ -53,6 +59,7 @@ const claude = (args, {input, cwd, timeout, env, cage}) =>
         if (error && (error.killed || !log.length)) return fail(new Error(error.killed ? 'Claude took too long' : 'Claude could not be started'));
         done({init: log.find(e => e.subtype === 'init'), result: log.find(e => e.type === 'result')});
       });
+    if (low) yields(child);
     child.stdin.on('error', () => {});
     child.stdin.end(withoutPaths(input));
   });
@@ -76,10 +83,10 @@ const withPictures = (prompt, pictures) => JSON.stringify({type: 'user', message
 ]}});
 
 /** One question to a model that has no tools at all, so nothing in the text it reads can make it do anything. `pictures` are [{name, jpeg}]. */
-export const askModel = async ({system, prompt, model, timeout, dollars, pictures}) => {
+export const askModel = async ({system, prompt, model, timeout, dollars, pictures, low}) => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), 'huskyline-empty-')));
   const {init, result} = await claude(['--model', model, '--strict-mcp-config', '--disable-slash-commands', ...(dollars ? ['--max-budget-usd', dollars.toFixed(4)] : []), ...(pictures ? ['--input-format', 'stream-json'] : []), '--system-prompt', system], {
-    input: pictures ? withPictures(prompt, pictures) : prompt, cwd: folder, timeout, cage: cageFor(folder), env: {ENABLE_CLAUDEAI_MCP_SERVERS: 'false'},
+    input: pictures ? withPictures(prompt, pictures) : prompt, cwd: folder, timeout, low, cage: cageFor(folder), env: {ENABLE_CLAUDEAI_MCP_SERVERS: 'false'},
   }).finally(() => rm(folder, {recursive: true, force: true}));
   if (init?.tools?.length) throw new Error('The model was given tools, so its answer is not used');
   if (!result || result.is_error) throw Object.assign(new Error(`Claude: ${String(result?.result ?? result?.subtype ?? 'no answer').slice(0, 200)}`), result && {usage: usageOf(result)});

@@ -75,6 +75,25 @@ test('Undo within its time puts everything one tap did back and the lead hears n
   assert.match(sent.at(-1), /brought back 1 item/);
 });
 
+test('a yes to an approval can be taken back at any time; the lead hears of it only when it heard the yes', async t => {
+  const {needs, later, sent} = setup(t);
+  const {id} = await needs.add(APPROVAL);
+  await needs.answer({id, version: 1, choice: 'Yes', submission: 'y1', undoable: true});
+  await needs.undo({id});
+  await later();
+  assert.deepEqual([(await needs.list()).ready.length, ids((await needs.list()).open), sent.length], [0, [id], 0]);
+  await needs.answer({id, version: 1, choice: 'Yes', submission: 'y2', undoable: true});
+  await later();
+  assert.equal(sent.length, 1);
+  await needs.undo({id});
+  await later();
+  assert.match(sent.at(-1), /no longer counts/);
+  // An answer to anything else is an order that may be under way.
+  const other = await needs.add(QUESTION);
+  await needs.answer({id: other.id, version: 1, choice: QUESTION.choices[0], submission: 'q1'});
+  await assert.rejects(needs.undo({id: other.id}), /holds no Yes/);
+});
+
 test('a batch is one message; an approval in it only means ready, and what needs its own answer is left', async t => {
   const {needs, later, sent} = setup(t);
   const approval = await needs.add(APPROVAL);
@@ -190,4 +209,22 @@ test('a rejected item from a message counts as "Not mine" for the inbox, once Un
   await needs.undo({id});
   await back();
   assert.equal(state.items[0].closed, undefined);
+});
+
+test('a yes confirmed on the Mac is told once, as his yes, and is no longer waiting; one not confirmed stays ready', async t => {
+  for (const confirmed of [true, false]) {
+    const {needs, sent, clock} = setup(t);
+    const {id} = await needs.add(APPROVAL);
+    await needs.answer({id, version: 1, choice: 'Yes', submission: 's1', undoable: true});
+    assert.equal(await needs.confirming({id, submission: 'other', most: 100_000}), null);
+    assert.equal((await needs.confirming({id, submission: 's1', most: 100_000})).id, id);
+    clock.now += UNDO_HOLD + 1000;
+    await needs.tick();
+    assert.equal(sent.length, 0, 'the sheet still stands there');
+    await needs.confirming({id, submission: 's1', confirmed});
+    await needs.tick();
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], confirmed ? /this is their yes, for exactly this and once/ : /not permission to deploy/);
+    assert.equal((await needs.list()).ready.length, confirmed ? 0 : 1);
+  }
 });

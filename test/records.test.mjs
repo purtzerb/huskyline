@@ -50,7 +50,7 @@ test('a handover page is at most 2,000 characters, and a refused one leaves the 
 
 test('secrets and customer data are refused everywhere and never written', async () => {
   const {records} = setup();
-  const unsafe = ['Deploys use token=ghp_abcdefghijklmnop1234567890', 'The customer is jane.doe@example.com', 'Admin password is hunter2secret'];
+  const unsafe = [`Deploys use token=ghp_${'abcdefghijklmnop'}1234567890`, 'The customer is jane.doe@example.com', 'Admin password is hunter2secret'];
   for (const bad of unsafe) {
     await assert.rejects(records.handover({project: 'ORB', text: `Going on\n${bad}`}), /line 2/, bad);
     await assert.rejects(records.mistake({what: bad, where: 'x'}), /secret or private/, bad);

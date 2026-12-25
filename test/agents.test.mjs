@@ -227,8 +227,22 @@ test('a stuck agent wakes the lead by name within minutes, at night too, once fo
   // Woken, it went on, and fell for the same thing again.
   await appendFile(file, lines([{...answered(0, 'b', {op: 'wait', jobs: [], interrupted: true}), timestamp: later(0)}, ...calls(0, {c: 'bash', d: 'wait'}).map(e => ({...e, timestamp: later(0)})), {...answered(0, 'c'), timestamp: later(0)}]));
   await minutes(6);
+  assert.equal(sent.length, 1, 'one wake an hour in the quiet hours');
+  await minutes(14);
   assert.equal(sent.length, 2);
   assert.deepEqual(notified, []);
+});
+
+test('one that waits for the lead, for a job of the lead or for a named agent is not stuck', async () => {
+  const waits = (i, more = []) => ({entries: [...more, did(12, i, 'wait')]});
+  const {byName} = await world({subs: {
+    LeadMemory: waits("Waiting for Main's mail round"), DryRun: waits("Waiting for Main's dry run"), Held: waits('Waiting for go on'),
+    Asleep: waits('Waiting for the tests'), Behind: waits('Waiting for Asleep and its commit'), Third: waits("Waiting for Behind's branch"),
+    RingOne: waits('Waiting for RingTwo'), RingTwo: waits('Waiting for RingOne'), Gone: waits('Waiting for Finished'), Finished: {entries: [said(30, 'Done.')]},
+  }});
+  const stuck = Object.values(await byName()).filter(a => a.stuck).map(a => a.ref).sort();
+  // The one all others wait behind is the news; a ring and a wait for one that is done would else last for ever.
+  assert.deepEqual(stuck, ['Asleep', 'Gone', 'RingOne', 'RingTwo']);
 });
 
 test('lists nothing from a lead chat that is closed', async () => {
@@ -342,7 +356,7 @@ test('masks the ways passwords are usually written', () => {
     `host=db user=app password='${pw}' dbname=shop`,
   ];
   assert.deepEqual(hidden.filter(text => mask(text).includes(pw)), []);
-  const address = 'Open http://localhost:4727/agents and mail kim@example.com about it.';
+  const address = 'Open http://localhost:4737/agents and mail kim@example.com about it.';
   assert.equal(mask(address), address);
 });
 
@@ -356,8 +370,8 @@ test('a long awkward text does not hold the server up', () => {
 test('masks passwords, keys and tokens but leaves ordinary text', () => {
   for (const [secret, text] of [
     ['hunter2secret', 'DATABASE_URL=postgres://app:hunter2secret@db.local/x'],
-    ['sk-ant-api03-abcdefghijklmnop', 'use sk-ant-api03-abcdefghijklmnop now'],
-    ['ghp_0123456789abcdefghij', 'token ghp_0123456789abcdefghij'],
+    [`sk-ant-${'api03'}-abcdefghijklmnop`, `use sk-ant-${'api03'}-abcdefghijklmnop now`],
+    [`ghp_${'0123456789'}abcdefghij`, `token ghp_${'0123456789'}abcdefghij`],
     ['abc123def456ghi789', 'Authorization: Bearer abc123def456ghi789'],
     ['correct-horse', '{"password": "correct-horse"}'],
     ['s3cr3tvalue', 'export STRIPE_SECRET_KEY=s3cr3tvalue'],
@@ -794,12 +808,12 @@ test('agents list includes server clock, project attribution, and last-words vie
   assert.equal(agents.chatOf('WalnutPush').chat, 'lead');
 });
 
-test('openAgentsPane does not open a browser block when the native Agents block is already open', async () => {
+test('openAgentsPane opens nothing while the native pane is open, and leaves it at the tab he chose', async () => {
   const calls = [];
   const tern = {
     sessions: async () => [{shown: true, tabs: [{shown: true, blocks: [
       {id: 1, live: true, cwd: LEAD_FOLDER},
-      {id: 2, live: true, program: 'huskyline.agents'},
+      {id: 2, live: true, program: 'huskyline.pane'},
     ]}]}],
     browser: async op => {
       calls.push(op.op);
@@ -808,7 +822,7 @@ test('openAgentsPane does not open a browser block when the native Agents block 
     focus: async id => calls.push(`focus ${id}`),
   };
   const result = await openAgentsPane({tern});
-  assert.equal(result.opened, 'The agents pane is already open');
+  assert.match(result.opened, /already open/);
   assert.deepEqual(calls, ['blocks']);
 });
 

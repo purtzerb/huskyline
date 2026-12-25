@@ -44,9 +44,9 @@ const ABOUT_APP = new RegExp(String.raw`\b${ILL}(?: \w+)? (?:pages?|screens?|tab
 const PERSONAL = new RegExp(String.raw`\b${ILL}\b`, 'i');
 /** Somebody's own health all the same: a dose, "my", a relative, or a name with it, as in "Dana medication list". */
 const SOMEBODY = [
-  /\b\d+(?:\.\d+)?\s?(?:mg|mcg|ml|iu|pills?|tablets?)\b/i, new RegExp(String.raw`\b(?:my|his|her|(?:mom|dad|mother|father|wife|husband|partner|daughter|son)(?:['’]?s)?)(?: (?!(?:vet|pet|dog|cat|animal|app)\b)\w+)? ${ILL}\b`, 'i'),
+  /\b\d+(?:\.\d+)?\s?(?:mg|mcg|ml|iu|pills?|tablets?)\b/i, new RegExp(String.raw`\b(?:my|their|her|(?:mom|dad|mother|father|wife|husband|partner|daughter|son)(?:['’]?s)?)(?: (?!(?:vet|pet|dog|cat|animal|app)\b)\w+)? ${ILL}\b`, 'i'),
   new RegExp(String.raw`\b(?!(?:The|A|An|Add|Fix|New|Old|Pets?|Vet|Dog|Cat|Animal|Show|Hide|Update|Remove|Move|Make|Rename|Edit|Change|Delete|Create|Build|Test|Check|Open|Save|Sort|Put|Use|Our|Your|Their|This|That|Each|Every|All|No|Android|Web|App|And|On|In|For|When|If)\b)[A-Z][a-z]+ ${ILL}\b`),
-  /\b(?!(?:It|Let|That|What|There|Here|He|She|Who|Where|How)\b)[A-Z][a-z]+['’]s\b/, /\b(?:for|of) (?!(?:Android|Google|Apple)\b)[A-Z][a-z]+\b/,
+  /\b(?!(?:It|Let|That|What|There|Here|They|She|Who|Where|How)\b)[A-Z][a-z]+['’]s\b/, /\b(?:for|of) (?!(?:Android|Google|Apple)\b)[A-Z][a-z]+\b/,
 ];
 const HEALTH = {test: text => PERSONAL.test(SOMEBODY.some(p => p.test(text)) ? text : text.replace(ABOUT_APP, ''))};
 
@@ -146,4 +146,41 @@ export const readable = (messages, isLeftOut = isSecret) => {
   const codes = at(text => ASKS_CODE.test(text));
   const given = givenNext(messages);
   return messages.filter(m => !isLeftOut(m.text) && !given.has(m) && !near(around, m) && !(near(codes, m) && (/\d/.test(m.text) || ASKS_CODE.test(m.text))));
+};
+
+/*
+ * The owner's own talks with their assistant and the history of their code. People's mail is left out in wide circles around anything
+ * secret; here that cost a third of what they said, as nearly every day of work speaks of a login or a medicine for pets.
+ */
+
+/** A key itself, not talk about one. */
+export const isGivenKey = text => [text, joined(text)].some(t => [...SECRETS, ...NUMBERS].some(p => p.test(t))) || passwordIn(text) === 'given';
+/** What nobody has to see of our own work: a key, bank numbers, or somebody's health. */
+export const isPrivateWork = text => isGivenKey(text) || isMoney(text) || isPersonsHealth(text);
+/** A text without the sentences that hold a key. A key alone in its line goes with the line before that names it. */
+export const withoutKeys = text => {
+  if (!isGivenKey(text) && !text.split('\n').some(l => NAMES_NUMBER.test(bare(l)))) return text;
+  const parts = text.split(/((?<=[.!?])[ \t]+|\n)/);
+  let out = '';
+  let named = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const [part, gap = ''] = [parts[i], parts[i + 1]];
+    const alone = part.trim() && !/\s/.test(part.trim());
+    if (!(isGivenKey(part) || (named && (alone || /\d{3}/.test(part))))) out += part + gap;
+    if (part.trim()) named = NAMES_NUMBER.test(bare(part)) || Boolean(passwordIn(part)) || ASKS_CODE.test(part);
+  }
+  return isGivenKey(out) ? '' : out;
+};
+/** The messages of an own chat without keys: neither those in a sentence, nor one sent by itself after it was asked for. */
+export const ownWords = messages => {
+  const given = givenNext(messages);
+  let asked = -Infinity;
+  return messages.toSorted((a, b) => a.at - b.at).flatMap(m => {
+    const alone = !/\s/.test(m.text.trim()) && m.text.trim().length < 80;
+    const isAnswer = m.at - asked < 15 * 60_000 && alone && !/^(?:yes|no|ok(?:ay)?|done|go|sure|thanks?|[\d]{1,2})[.!]*$/i.test(m.text.trim());
+    if (ASKS_LOGIN.test(m.text) || ASKS_CODE.test(m.text) || passwordIn(m.text)) asked = m.at;
+    if (given.has(m) || isAnswer) return [];
+    const text = withoutKeys(m.text);
+    return text.trim() ? [text === m.text ? m : {...m, text}] : [];
+  });
 };

@@ -4,8 +4,9 @@ import {cpus, totalmem} from 'node:os';
 import {join} from 'node:path';
 import {heldByOmp} from './agents.mjs';
 import {ternSessions} from './chats.mjs';
+import {expectedWork} from './expected.mjs';
 import {FSEVENTS_FILE} from './fsevents.mjs';
-import {limitOf, listQueue, RULES} from './heavy.mjs';
+import {limitOf, listQueue, nextIn, RULES} from './heavy.mjs';
 import {listNeeds, parseFree} from './heavy-needs.mjs';
 import {WATCHMAN_STUCK} from './watchman.mjs';
 import {describeGroups, emptyMemory, findProblems, groupProcesses, guardKills, kindOf, listeners, roomFor} from './machine.mjs';
@@ -22,6 +23,8 @@ const MINUTE = 60_000;
 const EVERY = MINUTE;
 const SLOWLY = 5;
 const DAY = 24 * 60 * MINUTE;
+/** So many new programs since `top` was asked, and it is asked again. */
+const MANY = 100;
 /** How often `fseventsd` is noted, and for how long. A little under, so that a look that comes early still counts. */
 const FSEVENTS_EVERY = 15 * MINUTE - EVERY / 2;
 const FSEVENTS_KEPT = 7 * DAY;
@@ -35,6 +38,8 @@ const OMP = program('omp');
 const LIMITS_EVERY = 15;
 /** A heavy job that waits this long for memory with nothing before it is told. */
 const STARVED = 10 * MINUTE;
+/** Nothing runs and the one whose turn it is does not start: a job asks every few seconds. */
+const STILL = 3 * MINUTE;
 
 const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
 const elapsed = text => {
@@ -91,7 +96,7 @@ export const parseSystem = ({sysctl, iostat, ioreg, disk, processes, vmstat = ''
     cpuIdle: id,
     pressure: number(sysctl, /memorystatus_vm_pressure_level:\s*(\d+)/) || 1,
     available: number(sysctl, /memorystatus_level:\s*(\d+)/),
-    ...(vmstat && {free: parseFree(vmstat)}),
+    ...(vmstat && {free: parseFree(vmstat), swapped: number(vmstat, /Swapins:\s+(\d+)/) + number(vmstat, /Swapouts:\s+(\d+)/)}),
     swapUsed: number(sysctl, /used = ([\d.]+)M/) * 1024 ** 2,
     load: number(sysctl, /loadavg: \{ ([\d.]+)/),
     written: [...ioreg.matchAll(/"Bytes \(Write\)"=(\d+)/g)].reduce((sum, m) => sum + Number(m[1]), 0),
@@ -242,6 +247,7 @@ const readSimdeck = async now => {
 export const createProbe = () => {
   let used = new Map();
   let written = null;
+  let swapped = null;
   let at = 0;
   let turn = 0;
   let slow = {ports: {}, simulators: {}, chats: []};
@@ -266,7 +272,8 @@ export const createProbe = () => {
     const processes = parseProcesses(ps, used, at ? now - at : EVERY);
     const system = parseSystem({sysctl, iostat, ioreg, disk, processes, vmstat});
     system.writeRate = written !== null && system.written >= written && at ? ((system.written - written) * 1000) / (now - at) : 0;
-    ({written} = system);
+    system.swapRate = swapped !== null && system.swapped >= swapped && at ? ((system.swapped - swapped) * 1000) / (now - at) : 0;
+    ({written, swapped} = system);
     used = new Map(processes.map(p => [p.pid, p.used]));
     at = now;
 
@@ -280,7 +287,9 @@ export const createProbe = () => {
     }
     const short = system.pressure >= 2 || system.available < 10;
     let fsevents;
-    if (turn % SLOWLY === 0 || (short && !shortBefore)) {
+    // `ps` counts what programs share once for each, so the 250 of a simulator that just started would pass for 30 GB.
+    const unseen = processes.filter(p => !footprint.has(p.pid)).length;
+    if (turn % SLOWLY === 0 || (short && !shortBefore) || unseen > MANY) {
       const listing = await run('/usr/bin/top', ['-l', '1', '-stats', 'pid,mem,ports'], {...C, allowFailure: true});
       const top = parseTop(listing);
       // Root's, so only `top` can say what it holds.
@@ -322,7 +331,7 @@ export const createProbe = () => {
     const byPid = new Map(processes.map(p => [p.pid, p]));
     const asked = new Set();
     for (const g of groupProcesses(processes)) {
-      if (g.chat || !['dev', 'watch', 'test', 'build', 'database', 'emulator', 'simulator'].includes(g.kind)) continue;
+      if ((g.chat && g.kind !== 'chat') || !['chat', 'dev', 'watch', 'test', 'build', 'database', 'emulator', 'simulator'].includes(g.kind)) continue;
       for (let p = g.head, steps = 0; p && p.pid > 1 && steps < 30; p = byPid.get(p.ppid), steps++) if (!sessions.has(p.pid)) asked.add(p.pid);
     }
     if (asked.size) {
@@ -344,12 +353,12 @@ export const createProbe = () => {
   };
 };
 
-/** Marks the groups that run in a slot of the queue; the others nobody waited for. */
+/** Marks the groups that run in a slot of the queue with its name; the others nobody waited for. A server is no job: it stays up. */
 const markQueued = (groups, processes, tickets) => {
-  const slots = new Set(tickets.flatMap(t => [t.pid, t.child]).filter(Boolean));
+  const slots = new Map(tickets.filter(t => t.kind !== 'server').flatMap(t => [[t.pid, t.name], [t.child, t.name]]).filter(([pid]) => pid));
   const parents = new Map(processes.map(p => [p.pid, p.ppid]));
   for (const g of groups) {
-    for (let pid = g.pid, steps = 0; pid > 1 && steps < 40 && !g.queued; pid = parents.get(pid), steps++) g.queued = slots.has(pid);
+    for (let pid = g.pid, steps = 0; pid > 1 && steps < 40 && !g.queued; pid = parents.get(pid), steps++) g.queued = slots.get(pid);
   }
 };
 
@@ -357,13 +366,13 @@ const markQueued = (groups, processes, tickets) => {
  * `areas` gives the projects. `onUrgent` is called once when something urgent first shows. Everything is kept in
  * `machine.json`, so that the page and `room` still have it after a restart.
  */
-export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, onUrgent = () => {}, home = HOME, ncpu = cpus().length, memoryTotal = totalmem()}) => {
+export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, onUrgent = () => {}, shutdown = run, home = HOME, ncpu = cpus().length, memoryTotal = totalmem()}) => {
   const file = join(folder, 'machine.json');
   let state = null;
   let looking = null;
   const load = async () => {
     if (!state) {
-      state = {samples: [], groups: [], findings: [], log: [], limits: [], fsevents: [], at: 0, ...(await readJson(file, {}))};
+      state = {samples: [], groups: [], findings: [], expected: {lines: [], release: false}, log: [], limits: [], fsevents: [], at: 0, ...(await readJson(file, {}))};
       state.memory = {...emptyMemory(), ...state.memory};
     }
     return state;
@@ -374,11 +383,12 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
     const sample = await probe();
     const groups = describeGroups(sample, areas(), home);
     if (sample.limits) state.limits = [...state.limits.filter(l => sample.at - l.at < DAY), {at: sample.at, limits: mergeLimits(sample.limits, state.limits.at(-1)?.limits)}];
-    const problems = findProblems(sample, groups, state.memory);
-    const critical = problems.some(f => /^machine:(memory|disk):critical:/.test(f.key));
     const tickets = await listQueue(folder);
     markQueued(groups, sample.processes, tickets);
-    const held = tickets.filter(t => t.kind !== 'server' && t.startedAt && sample.at - t.startedAt > limitOf(t.kind)).map(t => ({
+    const work = expectedWork(tickets, groups, sample.at);
+    const problems = findProblems(sample, groups, state.memory, {within: work.within, ncpu});
+    const critical = problems.some(f => /^machine:(memory|disk):critical:/.test(f.key));
+    const held = tickets.filter(t => !work.findings.some(f => f.key.endsWith(`:${t.name}`)) && t.kind !== 'server' && t.startedAt && sample.at - t.startedAt > limitOf(t.kind)).map(t => ({
       key: `machine:slot:${t.name}`, urgent: false,
       text: `“${t.what}” has held a heavy-work slot for ${Math.round((sample.at - t.startedAt) / MINUTE)} min (process ${t.pid})${t.now ? `, using ${t.now.memory} GB and ${t.now.cores} cores` : ''}. It stops counting against the others once it does nothing any more`,
       action: 'Ask whoever runs it whether it is hanging',
@@ -388,7 +398,17 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
       key: `machine:starved:${t.name}`, urgent: t.kind === 'release',
       text: `“${t.what}” has waited ${Math.round((sample.at - t.short) / MINUTE)} min for memory although nothing else runs: ${t.waiting}`,
       action: `Have the owners of the biggest stop what they do not use. After ${RULES.starved} min it starts anyway, and the Mac may get slow`,
+      who: 'self', does: `Starts by itself, at the latest ${RULES.starved} min after it began to wait for memory`,
     }));
+    // Somebody always has the turn, so a line that stands still with nothing running is a fault of the queue itself.
+    const next = nextIn(tickets);
+    const idle = next && !next.short && !tickets.some(t => t.startedAt && t.kind !== 'server') && !groups.some(g => (g.kind === 'build' || g.kind === 'test') && g.cpu > 50);
+    state.memory.queueStill = idle ? state.memory.queueStill ?? sample.at : undefined;
+    const still = idle && sample.at - state.memory.queueStill > STILL ? [{
+      key: `machine:queue:${next.name}`, urgent: true,
+      text: `The queue for heavy work stands still: nothing runs, and “${next.what}”, whose turn it is, has not started for ${Math.round((sample.at - state.memory.queueStill) / MINUTE)} min: ${next.waiting ?? 'it gives no reason'}`,
+      action: 'Have whoever started it stop its `huskyline heavy` and queue it again, and find the fault in src/heavy.mjs',
+    }] : [];
     const restart = await readJson(join(folder, FSEVENTS_FILE), null);
     const fsevents = restart?.problem && sample.at - restart.at < DAY ? [{key: `machine:fsevents:${restart.at}`, urgent: true, text: restart.problem, action: 'Put it right before the next test run'}] : [];
     // Written by the hourly cleanup; one it has not renewed is from a cleanup that no longer looks.
@@ -398,16 +418,17 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
       text: `Watchman holds ${stuck.gb} GB and was left running: ${stuck.why}`,
       action: 'Once that is done, run `watchman shutdown-server`; it starts again when needed',
     }] : [];
-    const findings = [...problems, ...held, ...starved, ...fsevents, ...watchman, ...guardKills(sample.guardLog ?? '', state.memory, sample.at, critical)];
+    const findings = [...problems, ...work.findings, ...held, ...starved, ...still, ...fsevents, ...watchman, ...guardKills(sample.guardLog ?? '', state.memory, sample.at, critical)].map(f => ({who: 'lead', ...f}));
     const before = new Set(state.findings.map(f => f.key));
     const fresh = findings.filter(f => !before.has(f.key));
     state.log = [...state.log.filter(f => sample.at - f.at < DAY), ...fresh.map(f => ({at: sample.at, ...f}))].slice(-100);
-    const {cpuIdle, available, free, swapUsed, diskFree, load: average, writeRate, waiting, pressure} = sample.system;
-    state.samples = [...state.samples.filter(s => sample.at - s.at < DAY), {at: sample.at, cpuIdle, available, ...(free && {free}), swapUsed, diskFree, load: average, writeRate: Math.round(writeRate), waiting, pressure}];
+    const {cpuIdle, available, free, swapUsed, diskFree, load: average, writeRate, swapRate = 0, waiting, pressure} = sample.system;
+    state.samples = [...state.samples.filter(s => sample.at - s.at < DAY), {at: sample.at, cpuIdle, available, ...(free && {free}), swapUsed, diskFree, load: average, writeRate: Math.round(writeRate), swapRate: Math.round(swapRate), waiting, pressure}];
     if (sample.fsevents && sample.at - (state.fsevents.at(-1)?.at ?? 0) >= FSEVENTS_EVERY) {
       state.fsevents = [...state.fsevents.filter(f => sample.at - f.at < FSEVENTS_KEPT), {at: sample.at, ...sample.fsevents}];
     }
     state.findings = findings;
+    state.expected = {lines: work.lines, release: work.release};
     state.groups = groups.filter(g => g.memory > 300 * 1024 ** 2 || g.cpu >= 10 || ['chat', 'simulator', 'emulator', 'dev', 'build', 'test'].includes(g.kind));
     state.at = sample.at;
     await mkdir(folder, {recursive: true, mode: 0o700});
@@ -437,16 +458,48 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
       if (stale()) throw new Error(state.at ? 'the Mac has not been measured for over 5 minutes' : 'the Mac has not been measured yet');
       return state.findings;
     },
-    view: async () => {
+    /** Said in the log of the last day, for what Huskyline itself did. */
+    noted: async (key, text) => {
+      await load();
+      state.log.push({at: Date.now(), key: `machine:${key}`, text});
+    },
+    /** Shuts down a device that is nobody's, once the owner tapped its button. */
+    stop: async ({id} = {}) => {
+      await load();
+      if (stale() || !state.findings.some(f => f.who === 'you' && f.stop === id)) throw new Error('That has changed meanwhile');
+      const [kind, name] = [id.slice(0, 3), id.slice(4)];
+      const device = (await readSimdeck(Date.now()))?.devices?.find(d => (kind === 'sim' ? d.id : d.name) === name);
+      if (device?.state === 'in use') throw new Error('It is in use again');
+      if (kind === 'sim') await shutdown('/usr/bin/xcrun', ['simctl', 'shutdown', name]);
+      else {
+        const {pid} = state.groups.find(g => g.id === id) ?? {};
+        const command = pid ? await shutdown('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], {allowFailure: true}) : '';
+        if (kindOf(command) !== 'emulator' || !command.includes(name)) throw new Error('It is not running any more');
+        await shutdown('/bin/kill', ['-TERM', String(pid)]);
+      }
+      state.findings = state.findings.filter(f => f.stop !== id);
+      return {};
+    },
+    /** `told` has the keys of what the lead has really heard of. */
+    view: async ({told = {}} = {}) => {
       await load();
       const last = state.samples.at(-1);
+      const forYou = state.findings.filter(f => f.who === 'you');
+      const handled = [
+        ...state.findings.filter(f => f.who !== 'you').map(f => ({text: f.text, who: f.does ?? (told[f.key] ? 'The lead is on it' : 'The lead hears of it at its next look')})),
+        ...state.expected.lines.map(text => ({text})),
+      ];
+      const problems = handled.length - state.expected.lines.length;
+      const urgent = state.findings.some(f => f.who !== 'you' && f.urgent);
       return {
-        at: state.at, stale: stale(), healthy: !stale() && !state.findings.length,
+        at: state.at, stale: stale(),
+        title: stale() ? 'The Mac is not being measured right now' : forYou.length ? `${forYou.length} ${forYou.length === 1 ? 'thing' : 'things'} for you`
+          : urgent ? 'Something urgent is being handled.' : `All fine${state.expected.release ? ', a release is running' : state.expected.lines.length ? ', heavy work is running' : ''}.${problems ? ` ${problems} ${problems === 1 ? 'thing is' : 'things are'} being handled.` : ''}`,
+        forYou: forYou.map(({key, text, does, stop}) => ({key, text, does, stop})), handled,
         now: last ?? null, ncpu, memoryTotal,
         limits: limitRates(state.limits, state.at),
         rules: {...RULES, fsevents: feature('fsevents')},
         needs: (await listNeeds(folder)).slice(0, 12),
-        findings: state.findings,
         lately: state.log.toReversed().slice(0, 30),
         uses: state.groups.toSorted((a, b) => b.memory - a.memory).slice(0, 25).map(({name, owner, kind, project, batch, cpu, memory, count, age}) => ({name, owner, kind, project, batch, cpu, memory, count, age})),
         // The last day of it; `machine.json` holds a week.

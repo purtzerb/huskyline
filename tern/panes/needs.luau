@@ -8,11 +8,11 @@ local KIND = { question = "Question", approval = "Approval", todo = "For you to 
 local ICON = { question = "help", approval = "shield", todo = "list-checks" }
 --- Comments that need no keyboard. A tap only writes them into the field; it sends nothing.
 local READY = { "old, not needed", "later", "ask me tomorrow" }
-local COVERS = { { "commit", "Commit" }, { "changes", "What changes" }, { "risk", "Risk" }, { "tested", "How it was tested" } }
+local COVERS = { { "changes", "What changes" }, { "risk", "Risk" }, { "tested", "How it was tested" } }
 --- An approval takes two taps, and one trembling finger is not two.
 local AGAIN_MS = 300
 
-local needs = { id = "needs", label = "Needs", title = "Needs you", page = "/needs" }
+local needs = { id = "needs", label = "Needs", title = "Needs you" }
 
 function needs.new(saved)
 	return { pending = (saved and saved.pending) or {}, asked = (saved and saved.asked) or {}, sending = {}, notes = {}, picks = {}, made = 0 }
@@ -23,7 +23,8 @@ function needs.save(vs)
 end
 
 function needs.count(vs): number?
-	return vs.data and vs.data.count
+	-- One they said yes to waits for their word in the lead chat.
+	return vs.data and vs.data.count + #vs.data.ready
 end
 
 local function item_of(vs, id: string)
@@ -44,9 +45,12 @@ local function settle(vs, h)
 		shape[i] = `{item.id}:{item.version}`
 		if item.id == vs.back then
 			-- Undone just now, so it opens again.
-			vs.selected, vs.back = vs.back, nil
+			vs.selected, vs.card, vs.back = vs.back, vs.back, nil
 		end
 		still = still or item.id == vs.selected
+	end
+	for _, item in vs.data.ready do
+		table.insert(shape, `ready {item.id}:{item.version}`)
 	end
 	if not still then
 		vs.selected = vs.data.open[1] and vs.data.open[1].id
@@ -172,7 +176,7 @@ local function send(vs, h, item, answer)
 				h.clear(id)
 			end
 			local said = if answer.reject then "Rejected"
-				elseif item.kind == "approval" and answer.choice == "Yes" and answer.words == "" then "Ready: confirm in the lead chat"
+				elseif item.kind == "approval" and answer.choice == "Yes" and answer.words == "" then "Confirm it on the Mac, or say yes in the lead chat"
 				elseif answer.choice == "Accept" then "Accepted"
 				else "Sent"
 			h.offer_undo(said, function()
@@ -244,6 +248,16 @@ local function choices(item): { { choice: string, label: string, first: boolean 
 	return offered
 end
 
+--- What only an agent would ask for.
+local function technical(item): any
+	return words.muted(words.dots({ item.covers.commit and `commit {item.covers.commit}`, item.id, `version {item.version}` }, 3))
+end
+
+--- What they write in the lead chat to confirm.
+local function yes_to(item): string
+	return `Yes: {item.question}`
+end
+
 local function covers(item)
 	local rows = { { "Project", item.project } }
 	for _, part in COVERS do
@@ -252,6 +266,28 @@ local function covers(item)
 		end
 	end
 	return ui.node("col", { key = "covers", gap = "xs" }, { words.muted("Your yes covers exactly this:"), ui.kv(rows) })
+end
+
+--- They has said yes here, and one thing is left: the same in the lead chat. Everything they can still do stands on the card.
+local function ready_card(vs, h, item)
+	local where = `{item.id}:{item.version}:`
+	local busy = vs.sending[item.id] == true
+	return ui.node("card", { key = `ready-{item.id}`, tone = "warning" }, { ui.node("col", { key = "in", gap = "md" }, words.nodes(
+		ui.node("text", { key = "question", spans = { ui.span(item.question, "title") } }),
+		words.plain(item.background),
+		ui.node("row", { key = "said", gap = "sm", align = "center" }, {
+			words.muted(`You said yes {words.when(item.answer.at)}`),
+			ui.button("Change", { key = "change", size = "sm", variant = "quiet", disabled = busy, actions = { click = h.tap("back", item.id) } }),
+		}),
+		words.plain("One step is left. Write this in the lead chat:"),
+		words.plain(yes_to(item), "strong"),
+		ui.node("row", { key = "do", gap = "sm", wrap = true }, {
+			ui.button("Copy and open the lead chat", { key = "lead", variant = "primary", icon = "sparkle", actions = { click = h.tap("lead", item.id) } }),
+			ui.button("Reject · not required", { key = "reject", variant = "danger", busy = busy, actions = { click = h.tap("reject", where) } }),
+		}),
+		h.fold(`ready-{item.id}`, "What your yes covers", { covers(item), technical(item) }),
+		if vs.notes[item.id] then words.plain(vs.notes[item.id], "warning") else nil
+	)) })
 end
 
 local function detail(vs, h, item)
@@ -263,6 +299,13 @@ local function detail(vs, h, item)
 		ui.text({ ui.span(if item.urgency == "urgent" then "Urgent · " else "", "error strong"), ui.span(facts_of(item), "muted") }),
 		words.plain(item.background),
 	}
+	if item.draft then
+		table.insert(nodes, ui.node("col", { key = "draft", gap = "sm" }, {
+			words.muted("The answer, ready to send:"),
+			words.plain(item.draft, "strong"),
+			ui.button(if vs.copied == item.draft then "Copied" else "Copy the answer", { key = "copy", size = "sm", actions = { click = h.tap("copy", id) } }),
+		}))
+	end
 	local function note(text: string?, style: string)
 		if text then
 			table.insert(nodes, words.plain(text, style))
@@ -270,8 +313,9 @@ local function detail(vs, h, item)
 	end
 	if item.covers then
 		table.insert(nodes, covers(item))
+		table.insert(nodes, h.fold(`technical-{id}`, "For the technically minded", { technical(item) }))
 	end
-	note(if item.kind == "approval" then "Accept only marks it ready. You confirm in the lead chat." else nil, "muted")
+	note(if item.kind == "approval" then "At the Mac, Accept asks for your fingerprint or password, and then it counts. From the phone, one step is left: a yes in the lead chat." else nil, "muted")
 	note(if item.doable then "Accept: the lead starts on it." else nil, "muted")
 	note(if item.onlyYou then `Only you: {item.onlyYou}` else nil, "warning")
 	note(if item.fromMessage and item.accepts and table.find(item.choices, item.project) then `Accept puts it on the {item.accepts} list.` else nil, "muted")
@@ -279,13 +323,14 @@ local function detail(vs, h, item)
 		note(if said.version == item.version then `Noted by the chat “{said.recordedBy}”, in your words: {said.words}` else nil, "muted")
 	end
 	note(if item.blocks then `Waiting on this: {item.blocks}` else nil, "warning")
-	note(if #item.earlier > 0 then "Asked again. An earlier answer no longer counts." else nil, "warning")
+	local last = item.earlier[#item.earlier]
+	note(if last then `You said {if last.choice then `“{last.choice}”` else "something"} {words.when(last.at)}. That no longer counts.` else nil, "muted")
 	note(`Asked by {item.askedBy}, {words.when(item.askedAt)}`, "muted")
 
 	local buttons = {}
 	for i, offer in choices(item) do
 		local armed = vs.armed == where .. offer.choice
-		table.insert(buttons, ui.button(if armed then "Tap again: you are ready" else offer.label, {
+		table.insert(buttons, ui.button(if armed then "Tap again if you are ready" else offer.label, {
 			key = `choice{i}`, variant = if offer.first then "primary" else "default", busy = busy, actions = { click = h.tap("choose", where .. offer.choice) },
 		}))
 	end
@@ -332,8 +377,10 @@ end
 
 local function open_list(vs, h): any
 	local open = vs.data.open
-	if #open == 0 then
-		return ui.node("empty", { key = "open", icon = "check", title = "Nothing needs you", text = "New questions show here by themselves." })
+	if #open == 0 and (#vs.data.ready > 0 or h.offers_start("needs")) then
+		return ui.node("col", { key = "open" }, {})
+	elseif #open == 0 then
+		return ui.node("empty", { key = "open", icon = "check", title = "Nothing needs you", text = "New questions appear here by themselves." })
 	end
 	local current = if vs.ticking then nil else selected_of(vs)
 	local rows = {}
@@ -347,6 +394,56 @@ local function open_list(vs, h): any
 		ui.node("col", { key = "list", gap = "sm", grow = 1, basis = 0 }, rows),
 		ui.node("col", { key = "detail", grow = 1, basis = 0, max = { w = "80ch" } }, { detail(vs, h, current) }),
 	})
+end
+
+--- What a throw to the right says. Nil for a question with answers of its own and none recommended: that one takes a button.
+local function best(item): (string?, string?)
+	for _, offer in choices(item) do
+		if offer.first then
+			return offer.choice, if offer.choice == item.accepts then "accept" else `answer “{offer.choice}”`
+		end
+	end
+	return nil
+end
+
+--- The one they are at while they goe through them: it stays when something else arrives, and goes at once when it is answered.
+local function at_card(vs)
+	local function fits(item)
+		return not vs.deck[item.id] and not vs.sending[item.id]
+	end
+	local first, left = nil, 0
+	for _, item in vs.data.open do
+		if fits(item) then
+			left += 1
+			if item.id == vs.card then
+				first = item
+			end
+		end
+	end
+	for _, item in vs.data.open do
+		if not first and fits(item) then
+			first = item
+		end
+	end
+	vs.card = first and first.id
+	return first, left
+end
+
+--- One card after the other. Thrown to the right it is accepted, to the left rejected. A drag up or down still scrolls.
+local function deck(vs, h): { any }
+	local item, left = at_card(vs)
+	local stop = ui.button("Back to the list", { key = "deck", icon = "list-checks", actions = { click = "deck" } })
+	if not item then
+		return { h.head("That is all of them", nil, nil), words.muted(if #vs.data.open > 0 then "What you left for later is still on the list." else "Nothing is left."), ui.node("row", { key = "end" }, { stop }) }
+	end
+	local where = `{item.id}:{item.version}:`
+	local choice, said = best(item)
+	return {
+		h.head(if left == 1 then "The last one" else `{left} to go`, nil, { stop }),
+		words.muted(if choice then `Drag the card right to {said}, left to reject it. Or use the buttons.` else "This one needs your own answer. Drag the card left to reject it."),
+		ui.node("col", { key = `throw-{item.id}`, max = { w = "80ch" }, actions = { swipe = { left = h.tap("throw", `{where}left`), right = if choice then h.tap("throw", `{where}right`) else nil } } }, { detail(vs, h, item) }),
+		ui.node("row", { key = "pass" }, { ui.button("Not now, show the next", { key = "next", icon = "arrow-right", variant = "quiet", actions = { click = `pass={item.id}` } }) }),
+	}
 end
 
 --- A thing that is not open any more, or not yet again: its words and at most a few buttons.
@@ -387,14 +484,18 @@ end
 
 function needs.view(vs, h): { any }
 	local data = vs.data
+	if vs.deck then
+		return deck(vs, h)
+	end
 	local nodes = {}
 	local function add(node)
 		table.insert(nodes, node)
 	end
-	add(ui.node("row", { key = "head", justify = "between", align = "center", gap = "sm" }, {
-		ui.text({ ui.span(if data.count == 0 then "Needs you" else words.count(data.count, "thing needs you", "things need you"), "title") }),
-		if #data.open > 1 or vs.ticking then ui.button(if vs.ticking then "Done" else "Select", { on = vs.ticking, icon = "list-checks", actions = { click = "ticking" } }) else nil,
-	}))
+	local waits = needs.count(vs) or 0
+	add(h.head(
+		if waits == 0 then "Needs you" else words.count(waits, "thing needs you", "things need you"), nil,
+		if #data.open > 1 or vs.ticking then words.nodes(if vs.ticking then nil else ui.button("Go through them", { key = "deck", icon = "arrow-right", actions = { click = "deck" } }), ui.button(if vs.ticking then "Done" else "Select", { key = "select", on = vs.ticking, icon = "list-checks", actions = { click = "ticking" } })) else nil
+	))
 	if data.problem then
 		add(words.plain(data.problem, "error"))
 	end
@@ -417,12 +518,7 @@ function needs.view(vs, h): { any }
 		add(ui.node("row", { key = "groups", gap = "xs", wrap = true }, chips))
 	end
 	for _, item in data.ready do
-		add(ui.node("card", { key = `ready-{item.id}`, tone = "warning", icon = "shield", head = "Ready: confirm in the lead chat" }, {
-			words.plain(item.question, "strong"),
-			words.muted(words.dots({ item.project, item.id, `version {item.version}`, item.covers.commit and `commit {item.covers.commit}` }, 4)),
-			ui.button("Reject · not required", { size = "sm", variant = "danger", busy = vs.sending[item.id], actions = { click = h.tap("reject", `{item.id}:{item.version}:`) } }),
-			if vs.notes[item.id] then words.plain(vs.notes[item.id], "warning") else nil,
-		}))
+		add(ready_card(vs, h, item))
 	end
 	add(open_list(vs, h))
 	for short, text in h.drafts("need-") do
@@ -473,6 +569,23 @@ local function ticked(vs)
 	return all, acceptable, approvals
 end
 
+--- What waits for them first, to be answered wherever it is shown. Nil when nothing does.
+function needs.first(vs, h): any?
+	if not vs.data then
+		return nil
+	end
+	-- One they are writing an answer to stays, whatever more urgent arrives.
+	for _, item in vs.data.open do
+		if h.typed(item.id) ~= "" then
+			return detail(vs, h, item)
+		end
+	end
+	if vs.data.ready[1] then
+		return ready_card(vs, h, vs.data.ready[1])
+	end
+	return if vs.data.open[1] then detail(vs, h, vs.data.open[1]) else nil
+end
+
 function needs.dock(vs, h): { any }
 	if not vs.ticking then
 		return {}
@@ -493,7 +606,7 @@ function needs.dock(vs, h): { any }
 		h.field("batch", { placeholder = "Comment for all (optional)", lines = 4, readonly = busy, below = "batch" }),
 		ready_words("batch"),
 		ui.node("row", { key = "batch", gap = "sm", wrap = true }, {
-			ui.button(if vs.armed == "batch" then `Tap again: {approvals} ready` else `Accept {#acceptable}`, { variant = "primary", busy = busy, disabled = #acceptable == 0, actions = { click = h.tap("batch", "accept:") } }),
+			ui.button(if vs.armed == "batch" then `Tap again to mark {approvals} ready` else `Accept {#acceptable}`, { variant = "primary", busy = busy, disabled = #acceptable == 0, actions = { click = h.tap("batch", "accept:") } }),
 			ui.button(`Reject {#all}`, { variant = "danger", disabled = busy, actions = { click = h.tap("batch", "reject:") } }),
 			snooze_button(vs, "batch", busy),
 		}),
@@ -523,7 +636,7 @@ local function batch(vs, h, action: string, until_: string?)
 	h.as_owner("/needs/batch", sent, function(result, problem, refused)
 		vs.sending.batch = nil
 		if not result then
-			vs.notes.batch = if refused then problem else "Not sent: no connection. Nothing changed, tap again."
+			vs.notes.batch = if refused then problem else "Not sent: no connection. Nothing changed. Tap again."
 		else
 			local missed = if #result.failed > 0 then `{#result.failed} not done: {result.failed[1].error}` else nil
 			if #result.done > 0 then
@@ -583,10 +696,31 @@ function needs.tap(vs, h, verb: string, arg: string)
 		return
 	end
 	if verb == "back" then
+		vs.back = arg
 		h.as_owner("/needs/undo", { id = arg }, function(_, problem)
 			h.toast(if problem then "error" else "success", problem or "Back on the list")
 			h.reload("needs")
 		end)
+		return
+	end
+	if verb == "copy" then
+		local item = item_of(vs, arg)
+		if item and item.draft then
+			h.copy(item.draft)
+			vs.copied = item.draft
+			h.render()
+		end
+		return
+	end
+	if verb == "lead" then
+		for _, item in vs.data.ready do
+			if item.id == arg then
+				h.copy(yes_to(item))
+				h.ask("leadOpen", {}, function(opened, problem)
+					h.toast(if problem then "error" else "success", problem or `{opened.opened}. The sentence is copied.`)
+				end)
+			end
+		end
 		return
 	end
 	local id, seen, rest = string.match(arg, "^(need%-%x+):(%d+):(.*)$")
@@ -600,8 +734,11 @@ function needs.tap(vs, h, verb: string, arg: string)
 			return
 		end
 		send(vs, h, item, { version = version, choice = rest })
-	elseif verb == "reject" then
+	elseif verb == "reject" or (verb == "throw" and rest == "left") then
 		send(vs, h, item, { version = version, reject = true })
+	elseif verb == "throw" then
+		-- An approval needs no second time here: a throw is not a trembling finger, and it only becomes ready.
+		send(vs, h, item, { version = version, choice = best(item) })
 	elseif verb == "comment" and h.typed(id) ~= "" then
 		send(vs, h, item, { version = version })
 	elseif verb == "snooze" then
@@ -612,8 +749,8 @@ function needs.tap(vs, h, verb: string, arg: string)
 end
 
 --- Another tab leads here for this item.
-function needs.pick(vs, id: string)
-	vs.selected, vs.ticking = id, false
+function needs.pick(vs, _h, id: string)
+	vs.selected, vs.ticking, vs.deck = id, false, nil
 end
 
 --- What only changes the view.
@@ -626,6 +763,13 @@ function needs.act(vs, h, verb: string, arg: string)
 		h.stop_typing()
 		vs.ticking = not vs.ticking
 		vs.picks = {}
+	elseif verb == "deck" then
+		h.stop_typing()
+		-- Holds the ones they pass over.
+		vs.deck, vs.card, vs.ticking = if vs.deck then nil else {}, nil, false
+	elseif verb == "pass" and vs.deck then
+		h.stop_typing()
+		vs.deck[arg] = true
 	elseif verb == "times" then
 		vs.times = if vs.times == arg then nil else arg
 	elseif verb == "tick" then
@@ -656,7 +800,7 @@ end
 
 function needs.key(vs, h, key): boolean
 	local step = if key.name == "down" or key.name == "j" then 1 elseif key.name == "up" or key.name == "k" then -1 else 0
-	if step == 0 or not vs.data or #vs.data.open == 0 then
+	if step == 0 or vs.deck or not vs.data or #vs.data.open == 0 then
 		return false
 	end
 	local open = vs.data.open

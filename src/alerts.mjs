@@ -1,10 +1,11 @@
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
+import {isStopped, refuseStopped} from './connected.mjs';
 import {readAccounts} from './accounts.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {pickRoute} from './routes.mjs';
-import {openPush} from './slack-push.mjs';
-import {DATA_DIR} from './util.mjs';
+import {NO_TOKEN, openPush} from './slack-push.mjs';
+import {DATA_DIR, OWNER} from './util.mjs';
 
 /**
  * What programs post in the Slack channels named in config.json: alerts that fired, and deploys that never finished.
@@ -108,6 +109,12 @@ const problemsOf = (book, now, ignored) => {
  */
 export const createAlerts = ({source, ignored = () => false, onNews = () => {}, folder = DATA_DIR, accounts = readAccounts, now = Date.now, fetching = fetch, push: pushOptions = {}}) => {
   const file = join(folder, FILE);
+  /** The same Slack is one of the owner's sources, and when they stop that, its alerts end with it. */
+  const slackOff = address => isStopped(`slack:${address}`, folder);
+  const active = () => {
+    const found = source();
+    return found && !slackOff(found.address) ? found : null;
+  };
   let turn = Promise.resolve();
   /** One after another, as each of them reads the book and writes it back. */
   const inTurn = work => (turn = turn.catch(() => {}).then(work));
@@ -136,13 +143,19 @@ export const createAlerts = ({source, ignored = () => false, onNews = () => {}, 
   };
   const wanted = m => Boolean(m.bot_id && m.ts && SPOKEN.has(m.subtype));
   let connection = null;
+  let begun = false;
   /** Reading found something that the open connection should have brought. */
   let deaf = false;
 
   /** Reads what was posted since the last reading. What a push brought already is not counted again. */
   const readMissed = () => edit(async book => {
-    const {address, channels} = source();
-    const route = await pickRoute({type: 'slack', address}, {accounts: await signIns(), left: () => 45_000, fetching});
+    const found = active();
+    if (!found) return {news: false, missed: false, failed: ''};
+    const {address, channels} = found;
+    const route = await pickRoute({type: 'slack', address}, {accounts: await signIns(), fetching, left: () => {
+      refuseStopped(`slack:${address}`, folder);
+      return 45_000;
+    }});
     const connected = connection?.since();
     const failed = [];
     let news = false;
@@ -181,64 +194,88 @@ export const createAlerts = ({source, ignored = () => false, onNews = () => {}, 
     if (!wanted(event)) return;
     // Within the chain, as the settings may be unreadable while somebody saves them.
     edit(book => {
-      const channel = source()?.channels.find(c => c.id === event.channel);
+      const channel = active()?.channels.find(c => c.id === event.channel);
       return Boolean(channel && isNews(book, channel, event));
     }).then(news => news && onNews()).catch(error => console.error(`Slack alerts: ${error.message}`));
   };
 
-  const onState = ({up, why}) => {
+  const onState = ({up, why, rarely}) => {
     edit(book => {
       if (up) book.push = {up, since: now(), ...(deaf && {deaf})};
       // The time it went down stays, however often it is tried since.
-      else book.push = {up, why, since: book.push && !book.push.up ? book.push.since : now()};
+      else book.push = {up, why, ...(rarely && {rarely}), since: book.push && !book.push.up ? book.push.since : now()};
     }).then(async () => {
       if (up && (await readMissed()).news) await onNews();
     }).catch(error => console.error(`Slack alerts: ${error.message}`));
   };
 
+  const start = () => {
+    begun = true;
+    if (connection) return;
+    try {
+      if (!active()) return;
+    } catch {
+      // Unreadable settings: connecting is tried again until they can be read.
+    }
+    connection = openPush({token: async () => (await signIns()).push?.[active()?.address]?.token ?? null, onEvent, onState, fetching, now, ...pushOptions});
+    // Nothing is posted when a deploy hangs, so that is looked for.
+    let late = new Set();
+    const look = setInterval(() => edit(book => Object.values(book.deploys).filter(d => unfinished(d, now()) && now() - d.at < DAY).map(d => `${d.id}:${d.first}`)).then(found => {
+      const news = found.some(id => !late.has(id));
+      late = new Set(found);
+      if (news) return onNews();
+    }).catch(error => console.error(`Slack alerts: ${error.message}`)), MINUTE);
+    connection.end = () => clearInterval(look);
+  };
+  const stop = async () => {
+    connection?.stop();
+    connection?.end();
+    connection = null;
+    await turn.catch(() => {});
+  };
+
   return {
     /** What to show now, read from Slack first. When that fails, what was pushed is still told, together with why. */
     ask: async () => {
+      const off = (() => {
+        try {
+          return !active();
+        } catch {
+          return false; // Unreadable settings are told below.
+        }
+      })();
+      if (off) return {items: []};
       const {missed, failed} = await readMissed().catch(error => ({failed: error.message}));
       if (missed) connection?.again();
       return {items: await edit(book => problemsOf(book, now(), ignored)), ...(failed && {failed})};
     },
-    start: () => {
-      if (connection) return;
-      try {
-        if (!source()) return;
-      } catch {
-        // Unreadable settings: connecting is tried again until they can be read.
-      }
-      connection = openPush({token: async () => (await signIns()).push?.[source()?.address]?.token ?? null, onEvent, onState, fetching, now, ...pushOptions});
-      // Nothing is posted when a deploy hangs, so that is looked for.
-      let late = new Set();
-      const look = setInterval(() => edit(book => Object.values(book.deploys).filter(d => unfinished(d, now()) && now() - d.at < DAY).map(d => `${d.id}:${d.first}`)).then(found => {
-        const news = found.some(id => !late.has(id));
-        late = new Set(found);
-        if (news) return onNews();
-      }).catch(error => console.error(`Slack alerts: ${error.message}`)), MINUTE);
-      connection.end = () => clearInterval(look);
+    start,
+    /** After the owner stopped or started this Slack: the connection closes or opens at once. */
+    follow: async () => {
+      if (!begun) return;
+      if (active()) start();
+      else await stop();
     },
+    /** The production deploys of the last two days: {what, id, at, finished}. */
+    deploys: () => inTurn(async () => Object.values({...empty(), ...(await readJsonFile(file, {}))}.deploys)),
     /** For a token that was just given. */
     again: () => connection?.again(),
-    stop: async () => {
-      connection?.stop();
-      connection?.end();
-      connection = null;
-      await turn.catch(() => {});
-    },
+    stop,
   };
 };
 
-/** What is wrong with the push, for `health`. The channels are then still read with every `watch`. */
+/** What is wrong with the push, as findings (see findings.mjs). Nothing is lost meanwhile: the channels are still read. */
 export const pushProblemsIn = async (folder, source, now = Date.now()) => {
   if (!source) return [];
   const {push} = await readJsonFile(join(folder, FILE), {}).catch(() => ({}));
   const names = source.channels.map(c => `#${c.name}`).join(' and ');
-  const still = `${names} are only read with every watch routine`;
-  if (!push) return [`Slack does not push alerts: it was never connected, so ${still}`];
-  if (!push.up && now - push.since >= DOWN_LIMIT) return [`Slack does not push alerts since ${clock(push.since)} (${push.why}), so ${still}`];
-  if (push.up && push.deaf) return [`Slack is connected but does not push the messages of ${names}: check Event Subscriptions of the app Huskyline reader. Until then ${still}`];
+  const still = `${names} are read with every watch routine meanwhile`;
+  const token = `Give it an app token once ${OWNER} is signed in to Slack in the browser`;
+  if (!push) return [{key: 'push', text: `Slack does not push alerts: it was never connected. ${still}`, who: 'lead', does: token}];
+  if (!push.up && now - push.since >= DOWN_LIMIT) {
+    const owner = push.why === NO_TOKEN ? {who: 'lead', does: token} : push.rarely ? {who: 'lead', does: 'Look at the app Huskyline reader at api.slack.com/apps'} : {who: 'self', does: 'It is tried again every few minutes'};
+    return [{key: 'push', text: `Slack does not push alerts since ${clock(push.since)} (${push.why}). ${still}`, ...owner}];
+  }
+  if (push.up && push.deaf) return [{key: 'push-deaf', text: `Slack is connected but does not push the messages of ${names}. ${still}`, who: 'lead', does: 'Check Event Subscriptions of the app Huskyline reader'}];
   return [];
 };

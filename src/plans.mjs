@@ -5,10 +5,10 @@ import {HOME, run} from './util.mjs';
 /** What is left of the owner's paid plans, per maker. An order for a maker whose plan is used up waits instead of failing. */
 
 const OMP = join(HOME, '.local/bin/omp');
-const PROVIDERS = {anthropic: 'claude', 'google-ai-ultra': 'gemini', 'google-antigravity': 'gemini', 'xai-oauth': 'grok'};
+export const PROVIDERS = {anthropic: 'claude', 'google-ai-ultra': 'gemini', 'google-antigravity': 'gemini', 'xai-oauth': 'grok'};
 export const PLANS = {claude: "Claude's plan", gemini: "Gemini's plan", grok: "Grok's plan"};
 /** In percent. The last bit is left, as what already runs goes on using it. */
-const USED_UP = 97;
+export const USED_UP = 97;
 const FRESH = 60_000;
 
 /** The plan a model runs on. omp's own choice, when none is named, is Claude. */
@@ -32,7 +32,10 @@ export const readPlans = text => {
   return plans;
 };
 
-export const createPlans = ({read = () => run(existsSync(OMP) ? OMP : 'omp', ['usage', '--json'], {timeout: 30_000}), now = Date.now} = {}) => {
+/** omp's own account of the plans, as text. */
+export const usageText = (more = []) => run(existsSync(OMP) ? OMP : 'omp', ['usage', '--json', ...more], {timeout: 30_000});
+
+export const createPlans = ({read = usageText, now = Date.now} = {}) => {
   let last = null;
   let reading = null;
   return () => {

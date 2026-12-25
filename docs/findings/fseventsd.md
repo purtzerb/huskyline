@@ -20,7 +20,7 @@ At about 41 GB it had 561 ports. `ps` does not show the size, as it leaves out w
 
 ## Cause: a guess
 
-It seems to keep something for every watch that ever was, and agents make and drop many: each copy of the code, each test run, each dev server. We could not tie the
+It seems to keep something for every watch ever made, and agents make and drop many: each copy of the code, each test run, each dev server. We could not tie the
 growth to one program. Without administrator rights nothing shows which listener an event goes to, and we found none that had stopped reading.
 
 ## The restart is not harmless
@@ -29,22 +29,22 @@ growth to one program. Without administrator rights nothing shows which listener
 
 1. The new `fseventsd` took about three minutes to answer.
 2. The network service `configd` hung on it. After 60 seconds macOS ended `configd`.
-3. macOS then took everybody for logged out and **unmounted every disk image**, among them the RAM disks of a running release's tests.
+3. macOS then treated everybody as logged out and **unmounted every disk image**, among them the RAM disks of a running release's tests.
 
 ## If you do it
 
 - By hand, and only when nothing runs: no release, build, test suite or simulator. Save your work first.
-- Wait two minutes. Then look with `mount` whether your disk images are still there; `diskutil mount <name>` brings one back.
+- Wait two minutes. Then check with `mount` whether your disk images are still there; `diskutil mount <name>` brings one back.
 - Restarting the Mac gives the memory back too, and it ends everything in an orderly way.
 
 Huskyline shows the size. It restarts `fseventsd` only with `features.fsevents`, which is off, and never asks for your password: without the `sudo` rule below the restart
-fails, and the lead hears of it.
+fails, and the lead hears about it.
 
-Whoever wants to run it without a password needs exactly this line, made with `sudo visudo -f /etc/sudoers.d/fseventsd`, with their own user name:
+Whoever wants the restart to run without a password needs exactly this line, made with `sudo visudo -f /etc/sudoers.d/fseventsd`, with their own user name:
 
 ```
 kim ALL=(root) NOPASSWD: /usr/bin/killall fseventsd
 ```
 
-It allows this one command and no other. It also lets **every program under that user**, agents included, run it at any moment, with all of the above. To take it back:
+It allows this one command and no other. It also lets **every program running as that user**, agents included, run it at any moment, with all of the above. To take it back:
 `sudo rm /etc/sudoers.d/fseventsd`.

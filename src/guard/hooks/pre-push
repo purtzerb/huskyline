@@ -1,0 +1,11 @@
+#!/bin/sh
+# Asks whether this push may go out, then the repo's own hook. No answer means no.
+. "$(dirname -- "$0")/own.sh"
+refs=$(cat)
+# With nothing to push there are no lines, not an empty one.
+feed() { [ -z "$refs" ] || printf '%s\n' "$refs"; }
+node=$(command -v node || ls /opt/homebrew/bin/node /usr/local/bin/node 2>/dev/null | head -1)
+[ -n "$node" ] || { echo "Not pushed: node was not found, so nobody could check whether this may go out." >&2; exit 1; }
+feed | "$node" "$here/../guard.mjs" push "$1" "$2" || exit 1
+[ -x "$own/pre-push" ] || exit 0
+feed | "$own/pre-push" "$@"

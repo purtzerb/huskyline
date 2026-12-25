@@ -9,6 +9,7 @@ import {createPace} from '../src/pace.mjs';
 import {pickRoute} from '../src/routes.mjs';
 import {SOURCES} from '../src/sync-sources.mjs';
 import {runSync, syncMethods} from '../src/sync.mjs';
+import {allOpen} from './helpers/looks.mjs';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -209,7 +210,7 @@ test('when the money of a run is gone, sorted mail stays, the rest comes next ti
     return {text: JSON.stringify({talks: talks.map(t => ({t: t.talk, items: [{kind: 'waiting', what: `Answer on ${t.title} for Dana`, who: 'Dana', m: [0], priority: 'normal', sure: true}]}))}), usage: {runs: 1, input: 0, output: 0, dollars: 0.05}};
   };
   const all = {...settings, sources: [{key: 'mail', label: 'Mail', type: 'mail', address: KIM}, {key: 'slack', label: 'Slack', type: 'slack'}]};
-  const run = now => runSync({folder, settings: all, todos: async () => [], addTodo: async () => ({}), now, sources, model});
+  const run = now => runSync({folder, settings: all, todos: async () => [], addTodo: async () => ({}), check: allOpen, now, sources, model});
   const state = () => JSON.parse(readFileSync(join(folder, 'state.json'), 'utf8'));
   const first = await run(NOW);
   const [mail, slack] = first.sources;
@@ -243,7 +244,7 @@ test('checking the sources is a quick look that does not wait for a sync', async
   const dir = mkdtempSync(join(tmpdir(), 'check-'));
   let finish;
   const methods = syncMethods({
-    areas: () => [], readTodos: async () => [], backups: dir, needs: {items: async () => [], add: async () => {}, close: async () => {}}, folder: join(dir, 'sync'),
+    areas: () => [], readTodos: async () => [], backups: dir, needs: {items: async () => [], add: async () => {}, checked: async () => {}, close: async () => {}}, folder: join(dir, 'sync'),
     readSettings: () => ({...settings, sources: []}), runOne: () => new Promise(done => (finish = done)),
   });
   const sync = methods.sync();

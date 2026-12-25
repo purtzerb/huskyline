@@ -1,7 +1,7 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -9,7 +9,8 @@ import test from 'node:test';
 import {connect, readAccounts} from '../src/accounts.mjs';
 import {createAlerts, pushProblemsIn} from '../src/alerts.mjs';
 import {productionCheck} from '../src/routine-checks.mjs';
-import {askAll, failedDeploys, postHogErrors, problemRows} from '../src/watch.mjs';
+import {createPostHogWatch} from '../src/posthog-watch.mjs';
+import {askAll, failedDeploys, problemRows} from '../src/watch.mjs';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -198,7 +199,7 @@ test('it connects anew when Slack asks or hangs up and after sleep, and then rea
 
 test('without a connection the health page says so, and the channels are still read', async t => {
   const w = await world(t);
-  assert.match((await pushProblemsIn(w.folder, SOURCE, w.time))[0], /never connected/);
+  assert.match((await pushProblemsIn(w.folder, SOURCE, w.time))[0].text, /never connected/);
   assert.deepEqual(await pushProblemsIn(w.folder, null, w.time), [], 'not wanted, so nothing is wrong');
   w.token = null;
   w.alerts.start();
@@ -210,7 +211,7 @@ test('without a connection the health page says so, and the channels are still r
     }
   });
   assert.deepEqual(await pushProblemsIn(w.folder, SOURCE, w.time + 9 * MINUTE), [], 'a short gap is normal');
-  assert.match((await pushProblemsIn(w.folder, SOURCE, w.time + 10 * MINUTE))[0], /since Wed.*no app token.*#alerts and #deploys are only read/);
+  assert.match((await pushProblemsIn(w.folder, SOURCE, w.time + 10 * MINUTE))[0].text, /since Wed.*no app token.*#alerts and #deploys are read/);
   w.slack.posted[ALERTS].push(alert(w.time));
   assert.equal((await w.keys()).length, 1);
   w.token = {token: 'xapp-1'};
@@ -227,7 +228,7 @@ test('a connection that brings nothing is found out by reading', async t => {
   w.slack.posted[ALERTS].push(alert(w.time + MINUTE));
   await w.awake(3 * MINUTE);
   assert.equal((await w.keys()).length, 1);
-  assert.match((await pushProblemsIn(w.folder, SOURCE, w.time))[0], /connected but does not push/);
+  assert.match((await pushProblemsIn(w.folder, SOURCE, w.time))[0].text, /connected but does not push/);
   await until('connected anew', () => w.slack.sockets.length > 1);
   await until('settled', () => w.file().push.up);
   assert.equal(w.file().push.deaf, true, 'connecting alone proves nothing');
@@ -258,13 +259,16 @@ test('a source that cannot be asked is named, and hides none of the others', asy
     {area: 'Walnut', check: 'crashes', what: 'errors', ask: async () => ({items: []})},
     {area: 'ORB', check: 'alerts', what: 'alerts', ask: w.alerts.ask},
     {area: 'ORB', check: 'alerts', what: 'deploys', ask: () => failedDeploys({project: 'p'}, {list: async () => [{id: 'd1', url: 'x', state: 'ERROR', createdAt: START}], now: START + MINUTE})},
-    {area: 'ORB', check: 'errors', what: 'errors', ask: () => postHogErrors({project: 1, environment: 'production', ignore: []}, {key: null})},
+    {area: 'ORB', check: 'errors', what: 'errors', ask: () => createPostHogWatch({asking: async () => { throw new Error('MCP failure\nserver: posthog\nmessage: HTTP 401 Unauthorized'); }}).ask({project: 1, environment: 'production', ignore: []})},
   ];
   const {events, failed, sections} = await productionCheck(() => askAll(sources))();
   assert.deepEqual(events.map(e => e.key), ['deploy:d1']);
-  assert.deepEqual(failed, [{check: 'ORB alerts', why: '#alerts: fetch failed; #deploys: fetch failed'}, {check: 'ORB errors', why: 'Huskyline has no PostHog key'}]);
+  assert.deepEqual(failed, [{check: 'ORB alerts', why: '#alerts: fetch failed; #deploys: fetch failed'}, {check: 'ORB errors', why: 'omp is no longer signed in to PostHog', yours: failed[1].yours}]);
+  assert.equal(failed[1].yours.fix.what, 'lead', 'only Kim can sign in');
   assert.ok(!sections.some(s => /ORB (alerts|errors)/.test(s.title)), 'not shown as "none"');
-  const rows = problemRows(await askAll(sources), [{name: 'Walnut'}, {name: 'ORB', watch: {nobody: ['hermes']}}, {name: 'Personal'}]).map(r => r.text);
+  const all = problemRows(await askAll(sources), [{name: 'Walnut'}, {name: 'ORB', watch: {nobody: ['hermes']}}, {name: 'Personal'}]);
+  const rows = all.map(r => r.text);
+  assert.deepEqual([all.filter(r => r.real).length, all.filter(r => r.unchecked).length], [1, 2], 'good news is no problem');
   assert.ok(rows.includes('Walnut: nothing new in errors'));
   assert.ok(rows.includes('ORB: alerts could not be checked'));
   assert.ok(!rows.some(r => /ORB: nothing new/.test(r)));
@@ -352,34 +356,39 @@ test('failed Vercel deploys are one problem until one works', async () => {
 });
 
 test('errors are told when new, back or much more, and known noise is not', async () => {
-  const ids = {};
-  const row = (id, given, description = 'Broken') => {
-    ids[id] = {id, times: 5, people: 3, failures: 0, refused: 0, unreachable: 0, week: 0, month: 0, ...given, description};
-  };
-  row('new', {});
-  row('one-browser', {people: 1});
+  const rows = [];
+  const row = (what, given) => rows.push({what, own: '', issue: 'i-1', state: 'active', described: '(null)', times: 5, people: 3, fresh: 0, failures: 0, refused: 0, unreachable: 0, recent: 0, week: 0, month: 0, first: START / 1000 - 3600, ...given});
+  row('new', {fresh: 2});
+  row('one browser', {people: 1});
   row('server', {people: 1, failures: 3});
   row('back', {month: 9});
   row('usual', {times: 60, people: 20, week: 210, month: 900});
-  row('grew', {times: 60, people: 6, week: 14, month: 60}, 'Order 4821-1234 of jane@example.com is stuck');
+  row('grew', {times: 60, people: 6, week: 14, month: 60});
+  row('sharp', {times: 60, people: 6, week: 168, month: 600, recent: 25});
   row('typo', {refused: 5});
-  row('typo-few', {times: 60, people: 6, refused: 60, week: 14, month: 60});
-  row('typo-many', {times: 60, people: 15, refused: 60, week: 14, month: 60});
-  row('extension', {}, 'no window.ethereum here');
-  const fetching = async (url, {body}) => {
-    const {query} = JSON.parse(body).query;
-    const names = query.includes('system.error_tracking_issues');
-    const columns = names ? ['id', 'name', 'description', 'status'] : ['id', 'times', 'people', 'failures', 'refused', 'unreachable', 'week', 'month'];
-    return new Response(JSON.stringify({columns, results: Object.values(ids).filter(r => !names || query.includes(`'${r.id}'`)).map(r => columns.map(c => ({name: 'Error', status: 'active', ...r})[c]))}));
-  };
-  const {items, left} = await postHogErrors({project: 1, environment: 'production', ignore: [{answer: '4xx'}, {text: 'window.ethereum'}]}, {key: 'k', fetching, now: START});
-  assert.deepEqual(items.map(i => i.key), ['error:new:New', 'error:server:New', 'error:back:Came back', 'error:grew:Grew much', 'error:typo-many:Grew much:many']);
+  row('typo few', {times: 60, people: 6, refused: 60, week: 14, month: 60});
+  row('typo many', {times: 60, people: 15, refused: 60, week: 14, month: 60});
+  row('undefined is not an object •', {own: 'i-2', described: "undefined is not an object (evaluating 'window.ethereum')"});
+  row('Order 4821-1234 of jane@example.com is stuck', {});
+  row('put away', {state: 'suppressed'});
+  const columns = Object.keys(rows[0]);
+  const asked = [];
+  let answer = JSON.stringify({results: [columns, ...rows.map(r => columns.map(c => r[c]))].map(cells => cells.join('|')).join('\n')});
+  const watch = createPostHogWatch({asking: async question => asked.push(question) && answer, now: () => START});
+  const settings = {project: 1, environment: 'production', hosts: ['x.com'], ignore: [{answer: '4xx'}, {text: 'window.ethereum'}]};
+  const [{items, left}] = await Promise.all([watch.ask(settings), watch.ask(settings)]);
+  assert.equal(asked.length, 1, 'one question for all who ask at the same time');
+  assert.deepEqual(items.map(i => [i.text, i.meta.split(' · ')[0], Boolean(i.night)]), [
+    ['new', 'New', false], ['server', 'New', true], ['back', 'Came back', false], ['grew', 'Grew much', false], ['sharp', 'Rising sharply', false], ['typo many', 'Grew much', false], ['Order • of • is stuck', 'New', false],
+  ]);
+  assert.match(items[0].meta, /3 people \(2 on their first visit\), first seen/);
   assert.equal(left, 3);
-  assert.doesNotMatch(JSON.stringify(items), /4821|jane/);
-  await assert.rejects(postHogErrors({project: 1, environment: 'production', ignore: []}, {key: 'k', fetching: async () => new Response('', {status: 401}), now: START}), /refuses the key/);
+  answer = '{"results":"a|b\\n1"}';
+  await assert.rejects(createPostHogWatch({asking: async () => answer}).ask(settings), /cannot be read/);
+  await assert.rejects(watch.ask({...settings, hosts: ["x') OR 1"]}), /names of hosts/);
 });
 
-test('the push token and the PostHog key are kept only when they can do no more than needed', async () => {
+test('the push token is kept only when it can do no more than needed', async () => {
   const vault = {value: null, read: async () => structuredClone(vault.value), write: async (_, v) => void (vault.value = structuredClone(v))};
   const clipboard = {text: '', read: async () => clipboard.text, clear: async () => (clipboard.text = '')};
   const give = async (text, ask, body, headers) => {
@@ -390,13 +399,27 @@ test('the push token and the PostHog key are kept only when they can do no more 
   await assert.rejects(give('xoxp-secret', push, {}), /starts with xapp-/);
   await assert.rejects(give('xapp-secret', push, {ok: true, url: 'wss://x'}, {'x-oauth-scopes': 'connections:write,authorizations:read'}), /authorizations:read/);
   await assert.rejects(give('xapp-secret', push, {ok: false, error: 'invalid_auth'}), e => /refuses/.test(e.message) && !e.message.includes('secret'));
-  const key = {type: 'posthog', project: 1};
-  await assert.rejects(give('phx_secret', key, {scopes: ['*'], scoped_teams: [1]}), /exactly/);
-  await assert.rejects(give('phx_secret', key, {scopes: ['query:read', 'error_tracking:read'], scoped_teams: []}), /Limit the key/);
   assert.equal(vault.value, null);
   await give('xapp-secret', push, {ok: true, url: 'wss://x'});
-  await give('phx_secret', key, {scopes: ['query:read', 'error_tracking:read'], scoped_teams: [1]});
   assert.equal(clipboard.text, '');
   const held = await readAccounts('/nowhere', vault);
-  assert.deepEqual([held.push, held.posthog], [{'kim@example.com': {token: 'xapp-secret'}}, {1: {key: 'phx_secret'}}]);
+  assert.deepEqual(held.push, {'kim@example.com': {token: 'xapp-secret'}});
+});
+
+test('stopping this Slack closes the connection and reads no alert, and starting it reads what was missed', async t => {
+  const w = await world(t);
+  w.alerts.start();
+  await w.up();
+  const off = join(w.folder, 'sources-off.json');
+  writeFileSync(off, JSON.stringify({[`slack:${SOURCE.address}`]: 1}));
+  await w.alerts.follow();
+  const [asked, opened] = [w.slack.asked.length, w.slack.opened];
+  w.slack.posted[SOURCE.channels[0].id].push(alert(w.time - 60_000));
+  assert.deepEqual(await w.alerts.ask(), {items: []});
+  await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual([w.slack.asked.length, w.slack.opened], [asked, opened], 'Slack hears nothing from here');
+  rmSync(off);
+  await w.alerts.follow();
+  assert.equal((await w.keys()).length, 1);
+  assert.equal(w.slack.opened, opened + 1);
 });

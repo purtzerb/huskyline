@@ -554,13 +554,14 @@ export const mapProblemsIn = async (folder = DATA_DIR, now = Date.now(), root = 
   try {
     state = await readState(folder);
   } catch (error) {
-    return [`The map state cannot be read: ${flat(error.message, 120)}`];
+    return [{key: 'map-state', text: `The map state cannot be read: ${flat(error.message, 120)}`, who: 'lead'}];
   }
-  if (!state.checkedAt) return state.failed ? [state.failed] : [];
+  const failed = state.failed ? [{key: 'map-failed', text: state.failed, who: 'lead'}] : [];
+  if (!state.checkedAt) return failed;
   const waiting = await unpushed(root);
   return [
-    ...(state.failed ? [state.failed] : []),
-    ...(waiting.length ? [`${waiting.length} map ${waiting.length === 1 ? 'commit is' : 'commits are'} not on origin`] : []),
-    ...(now - state.checkedAt > 48 * 3_600_000 ? [`The project map was last checked ${Math.round((now - state.checkedAt) / 86_400_000)} days ago`] : []),
+    ...failed,
+    ...(waiting.length ? [{key: 'map-unpushed', text: `${waiting.length} map ${waiting.length === 1 ? 'commit is' : 'commits are'} not on origin`, who: 'lead'}] : []),
+    ...(now - state.checkedAt > 48 * 3_600_000 ? [{key: 'map-old', text: `The project map was last checked ${Math.round((now - state.checkedAt) / 86_400_000)} days ago`, who: 'lead', does: 'Run `mapSync`'}] : []),
   ];
 };

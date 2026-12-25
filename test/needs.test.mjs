@@ -231,7 +231,7 @@ test('an answer given while the lead is closed is kept and delivered once when i
   assert.equal(more.length, 0);
   assert.match(message, /^Kim's own answer, given on the Needs page\.\n/);
   assert.match(message, new RegExp(`Item ${id} \\(Walnut, question, version 1\\)`));
-  assert.match(message, /In their words:\n> off\n> Kim's own answer, given$/);
+  assert.match(message, /In their own words:\n> off\n> Kim's own answer, given$/);
   await restarted.tick();
   const list = await restarted.list();
   assert.equal(list.undelivered, 0);
@@ -300,8 +300,8 @@ const serve = async (t, prepare) => {
   prepare?.(dir);
   const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: {...process.env, HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks')}});
   t.after(() => {
-    server.kill();
-    rmSync(dir, {recursive: true, force: true});
+    server.kill('SIGKILL');
+    rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 50});
   });
   const origin = `http://127.0.0.1:${port}`;
   const call = (path, {method = 'POST', headers = {}, body} = {}) => new Promise((done, fail) => {

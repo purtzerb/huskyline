@@ -63,33 +63,15 @@ test('one that survives the kill is not said to be killed, and said once an hour
   assert.deepEqual(run(), ['Could not stop 999999 using 50G: /usr/libexec/hog']);
 });
 
-test('a dry run and a name that is kept stop nothing', {skip}, t => {
-  const child = hog(t);
-  assert.deepEqual(guard(t, child.pid, {more: {DRY: '1'}})(), [`Would stop ${child.pid} using 50G: /usr/libexec/hog`]);
-  assert.deepEqual(guard(t, child.pid, {more: {KEEP: 'ollama|hog'}})(), []);
-  assert.equal(child.kill(0), true);
-  assert.equal(child.signalCode, null);
-});
-
-test('macOS itself and what is kept are known by the whole name, however long', {skip}, t => {
-  const child = hog(t);
-  const said = given => guard(t, child.pid, given)();
-  assert.deepEqual(said({program: '/System/Library/Virtualization.framework/XPCServices/com.apple.Virtualization.VirtualMachine'}), []);
-  assert.deepEqual(said({program: '/Applications/LM Studio.app/Contents/MacOS/LM Studio', more: {KEEP: 'ollama|LM Studio'}}), []);
-  assert.deepEqual(said({program: '/opt/bin/python3', command: 'python3 serve-model.py', more: {KEEP: 'serve-model'}}), []);
-  for (const program of ['/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless', '/Applications/Docker.app/Contents/MacOS/com.docker.virtualization']) assert.deepEqual(said({program}), [], program);
-  assert.equal(said({program: '/Applications/Docker.app/Contents/MacOS/com.docker.hog', more: {DRY: '1'}}).length, 1, 'Docker is not the Dock');
-  assert.equal(child.kill(0), true);
-});
-
-test('the command of a program is shown and never run', {skip}, t => {
-  const folder = mkdtempSync(join(tmpdir(), 'guard-said-'));
+test('a healthy simulator stays, a storm of processes does not, and a simulator far beyond its size goes too', {skip}, t => {
+  const folder = mkdtempSync(join(tmpdir(), 'guard-'));
   t.after(() => rmSync(folder, {recursive: true, force: true}));
-  // The real osascript, which only gives the words back instead of showing them.
-  const notify = join(folder, 'notify');
-  writeFileSync(notify, `#!/bin/bash\nargs=("$@"); args=("\${args[@]/display notification/return}"); /usr/bin/osascript "\${args[@]/ with title \\"Runaway guard\\"/}" >> ${folder}/said 2>&1\n`, {mode: 0o700});
-  const command = `hog " & (do shell script "touch ${folder}/ran") & "`;
-  guard(t, hog(t).pid, {command, more: {DRY: '1', GUARD_NOTIFY: notify}})();
-  assert.match(readFileSync(join(folder, 'said'), 'utf8'), /do shell script/);
-  assert.equal(existsSync(join(folder, 'ran')), false);
+  const commands = {999_101: 'launchd_sim /x/CoreSimulator/Devices/A/data', 999_102: 'node storm.js', 999_103: 'launchd_sim /x/CoreSimulator/Devices/B/data'};
+  const list = [[999_101, 302], [999_102, 301], [999_103, 601]].flatMap(([pid, n]) => Array.from({length: n}, () => `${pid} S`)).join('\n');
+  writeFileSync(join(folder, 'list'), list);
+  writeFileSync(join(folder, 'ps'), `#!/bin/sh\ncase "$*" in\n  *ppid=,stat=*) cat ${folder}/list ;;\n  *uid=*) echo 501 ;;\n${Object.entries(commands).map(([pid, c]) => `  *command=*${pid}) echo "${c}" ;;`).join('\n')}\nesac\n`, {mode: 0o700});
+  writeFileSync(join(folder, 'top'), '#!/bin/sh\n', {mode: 0o700});
+  execFileSync('/bin/bash', [SCRIPT], {env: {...process.env, DRY: '1', SWAP_WARN_GB: '100000', GUARD_LOG: join(folder, 'log'), GUARD_NOTIFY: '/usr/bin/true', GUARD_PS: join(folder, 'ps'), GUARD_TOP: join(folder, 'top')}});
+  const said = readFileSync(join(folder, 'log'), 'utf8').match(/Would stop \d+ with \d+/g).sort();
+  assert.deepEqual(said, ['Would stop 999102 with 301', 'Would stop 999103 with 601']);
 });

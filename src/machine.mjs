@@ -90,7 +90,7 @@ const avdOf = command => command.match(/(?:-avd\s+|@)([\w.-]+)/)?.[1];
  * it starts go by one name.
  */
 export const toolOf = command => {
-  const known = command.match(/next dev|next-server|next build|expo start|react-native start|vite|metro|nodemon|jest|vitest|xcodebuild|gradle|postgres|mongod|redis-server|mysqld|puma|rails|tsc|webpack/i)?.[0].toLowerCase();
+  const known = command.match(/next dev|next-server|next build|expo start|react-native start|vitest|vite|metro|nodemon|jest|xcodebuild|gradle|postgres|mongod|redis-server|mysqld|puma|rails|tsc|webpack/i)?.[0].toLowerCase();
   if (known) return known === 'next-server' ? 'next dev' : known;
   const name = command.split(/\s+/).find(word => word && !word.includes('='))?.split('/').at(-1);
   return /^[\w.+-]{1,30}:?$/.test(name ?? '') ? name.replace(/:$/, '') : 'a program';
@@ -102,7 +102,7 @@ export const toolOf = command => {
 const deviceOf = (simdeck, group, udid, tool) => simdeck?.devices?.find(d => (group.kind === 'simulator' ? d.id === udid : d.platform === 'android' && d.name === tool));
 
 /** The session a process was started from: its own, or its nearest ancestor's that still shows one. */
-const sessionAbove = (head, byPid, sessions) => {
+export const sessionAbove = (head, byPid, sessions) => {
   for (let p = head, steps = 0; p && steps < 30; p = byPid.get(p.ppid), steps++) {
     if (sessions[p.pid]) return sessions[p.pid];
   }
@@ -126,6 +126,7 @@ export const describeGroups = (sample, areas, home) => {
     const resumed = chat.head.command.match(/--resume[= ](\S+)/)?.[1];
     chat.cwd = sample.cwds[chat.head.pid];
     const only = chats.filter(c => sample.cwds[c.head.pid] === chat.cwd).length === 1 ? sample.chats.filter(c => c.cwd === chat.cwd) : [];
+    chat.id = resumed && sample.known?.[resumed] ? resumed : null;
     const known = sample.known?.[resumed] ?? sample.chats.find(c => resumed && c.command?.includes(resumed)) ?? (only.length === 1 ? only[0] : null);
     chat.title = clean(known?.title) || `unknown, in ${chat.cwd?.split('/').at(-1) ?? 'an unknown folder'}`;
   }
@@ -147,8 +148,13 @@ export const describeGroups = (sample, areas, home) => {
       : 'unknown owner';
     // Proof that names nobody is none: nothing may be ended on the word of an unknown owner.
     const proven = Boolean(g.chat || session || agentDevice) && !owner.includes('unknown');
+    // Only an omp chat is known by its id, and only that can be told something.
+    const chat = g.kind === 'chat' ? null : session ? from && session.chat : g.chat?.id;
     const isDevice = g.kind === 'simulator' || g.kind === 'emulator';
     const ports = g.pids.map(pid => sample.ports?.[pid]).filter(Boolean);
+    // A chat started by a script or an agent carries the session of whoever started it.
+    const starter = g.kind === 'chat' ? sessionAbove(g.head, byPid, sample.sessions ?? {}) : null;
+    const startedBy = starter && `${starter.agent ? `agent ${starter.agent} of ` : ''}chat “${clean(sample.known?.[starter.chat]?.title) || 'unknown'}”`;
     return {
       id: g.kind === 'simulator' ? `sim:${udid}` : g.kind === 'emulator' ? `avd:${tool}` : `${g.kind}:${g.head.pid}`,
       signature: `${g.kind}:${udid ?? folder ?? ''}:${tool}`,
@@ -156,6 +162,8 @@ export const describeGroups = (sample, areas, home) => {
       name: g.kind === 'chat' ? `Chat “${g.title}”` : `${NAMES[g.kind]} ${g.kind === 'simulator' || g.kind === 'emulator' ? tool ?? '' : `(${tool})`}${place.batch || place.project ? ` for ${place.batch ?? place.project}` : ''}`.replace(/\s+/g, ' ').trim(),
       owner,
       proven,
+      ...(chat && {chat}),
+      ...(startedBy && {startedBy}),
       gone: proven && Boolean(session && from?.open === false),
       orphan: !g.chat && g.kind !== 'chat' && g.head.ppid === 1,
       chatOpen: Boolean(g.chat) || chats.some(c => folder && c.cwd && placeOf(c.cwd, areas, home).project && (inside(folder, c.cwd) || inside(c.cwd, folder))),
@@ -176,7 +184,13 @@ const size = bytes => (bytes >= GB ? `${(bytes / GB).toFixed(1)} GB` : `${Math.r
 const minutes = ms => (ms >= 2 * HOUR ? `${Math.round(ms / HOUR)} h` : `${Math.round(ms / MINUTE)} min`);
 
 /** How long something has to hold before it is a problem and not a spike. */
-export const LASTING = {memory: 5 * MINUTE, critical: 2 * MINUTE, disk: 2 * MINUTE, cpu: 8 * MINUTE, wait: 8 * MINUTE, growth: 10 * MINUTE, leftover: 15 * MINUTE, duplicate: 10 * MINUTE, unused: 2 * HOUR, idleSimulator: HOUR, spinning: 30 * MINUTE, copies: 10 * MINUTE, big: 10 * MINUTE};
+export const LASTING = {memory: 5 * MINUTE, critical: 2 * MINUTE, disk: 2 * MINUTE, cpu: 8 * MINUTE, wait: 8 * MINUTE, growth: 10 * MINUTE, leftover: 15 * MINUTE, duplicate: 10 * MINUTE, unused: 2 * HOUR, idleSimulator: HOUR, spinning: 30 * MINUTE, copies: 10 * MINUTE, chats: 10 * MINUTE, big: 10 * MINUTE};
+/** A chat's dev server nobody is connected to ends by itself after this long; the owner is asked about a device of nobody's then. */
+export const IDLE_SERVER = 12 * HOUR;
+/** In percent of a core: more than a chat needs that thinks and edits. */
+const CHAT_CPU = 400;
+/** With expected work running, the processor is a problem only when what else runs takes this share of it. */
+const ELSE_SHARE = 0.3;
 /** A dev server this big is wrong however short it lasts. */
 const BLOATED = 16 * GB;
 /** Past this size, or restarted this often, it is running away: told at the next look, also in the quiet hours. */
@@ -197,9 +211,10 @@ export const emptyMemory = () => ({at: 0, since: {}, episodes: {}, groups: {}, s
 /**
  * The problems that hold now and have held long enough. `memory` is changed in place. Each finding has a key that stays
  * the same while the problem does, so that whoever hears of it is told once; one that ends and comes back, or turns
- * critical, has a new one.
+ * critical, has a new one. `who` deals with it: the lead unless it says "you", which is the owner, or "self", and `does` then
+ * says what they can do or what happens by itself. `within` names the heavy jobs that take what they took before.
  */
-export const findProblems = (sample, groups, memory) => {
+export const findProblems = (sample, groups, memory, {within = new Set(), ncpu = 18} = {}) => {
   const now = sample.at;
   const {system} = sample;
   const found = [];
@@ -220,10 +235,18 @@ export const findProblems = (sample, groups, memory) => {
     return kept.id;
   };
   // Several processes can be the same thing twice over; it is one finding.
-  const add = (key, text, action, {urgent = false, owner, runaway = false} = {}) => {
-    if (!found.some(f => f.key === `machine:${key}`)) found.push({key: `machine:${key}`, text, action, urgent, ...(owner && {owner}), ...(runaway && {runaway})});
+  const add = (key, text, action, {urgent = false, owner, runaway = false, who = 'lead', does, stop} = {}) => {
+    if (!found.some(f => f.key === `machine:${key}`)) found.push({key: `machine:${key}`, text, action, urgent, ...(owner && {owner}), ...(runaway && {runaway}), who, ...(does && {does}), ...(stop && {stop})});
   };
-  const top = (by, n = 3) => groups.toSorted((a, b) => b[by] - a[by]).slice(0, n).map(g => `${g.name} (${by === 'cpu' ? `${g.cpu}% CPU` : size(g.memory)}, ${g.owner})`).join('; ');
+  const share = list => list.reduce((sum, one) => sum + one.cpu, 0);
+  const besides = groups.filter(g => !within.has(g.queued));
+  /** What is expected keeps the Mac busy, and nothing else does, programs without a name here included. */
+  const expected = within.size > 0 && share(sample.processes) - share(groups.filter(g => within.has(g.queued))) < ELSE_SHARE * ncpu * 100;
+  const strangers = () => {
+    const named = new Set(groupProcesses(sample.processes).flatMap(g => g.pids));
+    return sample.processes.filter(p => p.cpu >= 100 && !named.has(p.pid)).map(p => ({name: toolOf(p.command), cpu: Math.round(p.cpu), owner: 'no project'}));
+  };
+  const top = (by, n = 3) => (by === 'cpu' ? [...besides, ...strangers()] : groups).toSorted((a, b) => b[by] - a[by]).slice(0, n).map(g => `${g.name} (${by === 'cpu' ? `${g.cpu}% CPU` : size(g.memory)}, ${g.owner})`).join('; ');
   const lasting = (name, short, critical, say) => {
     const worse = lasted(`${name}-critical`, 'critical', critical);
     const bad = lasted(name, name, short || critical);
@@ -241,7 +264,7 @@ export const findProblems = (sample, groups, memory) => {
       'Start nothing heavy; ask the owners of the biggest to stop what they are not using', {urgent: critical}));
   lasting('disk', system.diskFree < 25 * GB, system.diskFree < 10 * GB, (key, critical) =>
     add(key, `Only ${size(system.diskFree)} of disk is free${critical ? ', which is critical' : ''}`, 'Run the cleanup, and remove old build output and unused simulators after asking', {urgent: critical}));
-  if (lasted('cpu', 'cpu', system.cpuIdle < 10)) add('cpu', `The processor has been busy for ${minutes(now - memory.since.cpu)} (${system.cpuIdle}% idle). Using it: ${top('cpu')}`, 'Start nothing heavy until it eases; ask whether the biggest has to run now');
+  if (lasted('cpu', 'cpu', system.cpuIdle < 10) && !expected) add('cpu', `The processor has been busy for ${minutes(now - memory.since.cpu)} (${system.cpuIdle}% idle). Using it: ${top('cpu')}`, 'Start nothing heavy until it eases; ask whether the biggest has to run now');
   if (lasted('wait', 'wait', system.waiting >= 8 || system.writeRate > 300 * 1024 ** 2)) add('wait', `The disk has been overloaded for ${minutes(now - memory.since.wait)}: ${system.waiting} processes waiting on it, ${size(system.writeRate)}/s written. Using the processor: ${top('cpu')}`, 'Look for a build or cache being rewritten again and again');
 
   // A server is followed by what it is and where, not by process: it and its workers are replaced again and again.
@@ -274,6 +297,9 @@ export const findProblems = (sample, groups, memory) => {
     const runaway = peak >= RUNAWAY || (again >= LOOPING && peak >= LOOPED);
     // Its own key once it runs away, so that having heard of a large one does not keep this from being told.
     const sort = runaway ? 'runaway' : 'big';
+    if (g.queued && !runaway) continue; // Its job is measured as a whole
+    // Small commands with `--watch` in them come and go; only one that serves something is missed when it restarts.
+    if (g.kind === 'watch' && !g.listening && peak <= LOOPED) continue;
     if (runaway || again >= LOOPING || peak > BLOATED || (again && peak > 8 * GB)) {
       const size_ = peak > 8 * GB ? `reached ${size(peak)}${same.length ? ` (now ${size(kept.points.at(-1).memory)})` : ''}${again ? ` and was restarted ${again} ${again === 1 ? 'time' : 'times'} in 30 min` : ''}` : `has restarted ${again} times in 30 min`;
       add(`${sort}:${signature}:${episode(`${sort}:${signature}`)}`, `${g.name} ${size_} (${g.owner})`,
@@ -290,6 +316,8 @@ export const findProblems = (sample, groups, memory) => {
     // Simdeck knows when a device was last really used.
     if (g.lastUsedAt) kept.quietSince = Math.min(kept.quietSince, g.lastUsedAt);
     if (g.cpu < 80) kept.busySince = now;
+    g.quietSince = kept.quietSince;
+    if (g.queued) continue; // Its job is measured as a whole
     const about = {owner: g.owner};
     /** Nothing is suggested to be ended unless it is certain whose it is. */
     const unless = action => (g.proven ? action : 'Find out who started it before ending anything');
@@ -309,10 +337,12 @@ export const findProblems = (sample, groups, memory) => {
       add(`left:${g.signature}`, `${g.name} ${g.gone ? 'was left running' : 'seems to be left running'} (${g.owner}): process ${g.pid}, ${minutes(g.age)} old, ${size(g.memory)}, ${g.cpu}% CPU`,
         g.gone ? `Its chat is closed. It can be stopped if nobody wants it: kill ${g.pid}` : 'Find out who started it before ending anything', about);
     } else if ((g.kind === 'dev' || g.kind === 'watch') && g.listening && !g.connected && now - kept.quietSince >= LASTING.unused) {
-      add(`unused:${g.signature}`, `${g.name} has been idle for ${minutes(now - kept.quietSince)} with nobody connected (${g.owner}, ${size(g.memory)})`, unless(`Ask ${g.owner} to stop it`), about);
+      add(`unused:${g.signature}`, `${g.name} has been idle for ${minutes(now - kept.quietSince)} with nobody connected (${g.owner}, ${size(g.memory)})`, unless(`Ask ${g.owner} to stop it`),
+        {...about, ...(g.kind === 'dev' && g.proven && g.chat && {who: 'self', does: now - kept.quietSince < IDLE_SERVER ? `Ends by itself in ${minutes(IDLE_SERVER - (now - kept.quietSince))} if nobody uses it` : 'Ends by itself in a few minutes'})});
     }
-    if ((g.kind === 'simulator' || g.kind === 'emulator') && !g.inUse && now - kept.quietSince >= LASTING.idleSimulator) {
-      add(`idle:${g.signature}`, `${g.name} has been idle for ${minutes(now - kept.quietSince)} (${size(g.memory)}, ${g.owner})`, g.unproven ? `Look who uses it, and ask ${OWNER} before shutting it down: nothing shows whose it is` : 'Shut it down if no chat is using it', about);
+    if ((g.kind === 'simulator' || g.kind === 'emulator') && !g.inUse && now - kept.quietSince >= (g.unproven ? IDLE_SERVER : LASTING.idleSimulator)) {
+      add(`idle:${g.signature}`, `${g.name} has been idle for ${minutes(now - kept.quietSince)} (${size(g.memory)}, ${g.owner})`, g.unproven ? `Nothing shows whose it is, so only ${OWNER} can say: they have a button for it on the Machine page` : 'Shut it down if no chat is using it',
+        {...about, ...(g.unproven && {who: 'you', does: 'Nobody but you can say whether it is still needed.', stop: g.id})});
     }
     if (OURS.has(g.kind) && g.kind !== 'database' && now - kept.busySince >= LASTING.spinning && (g.orphan || !g.connected)) {
       add(`spin:${g.signature}`, `${g.name} has used ${g.cpu}% CPU for ${minutes(now - kept.busySince)} (${g.owner}, process ${g.pid})`, unless(`Ask ${g.owner} whether it is stuck`), about);
@@ -321,10 +351,20 @@ export const findProblems = (sample, groups, memory) => {
   for (const key of Object.keys(memory.groups)) if (!seen.has(key)) delete memory.groups[key];
 
   // The same project served or built twice.
-  const twice = Object.groupBy(groups.filter(g => (g.kind === 'dev' || g.kind === 'build') && g.folder), g => `${g.kind}:${g.folder}:${g.tool}`);
+  const twice = Object.groupBy(groups.filter(g => (g.kind === 'dev' || g.kind === 'build') && g.folder && !g.queued), g => `${g.kind}:${g.folder}:${g.tool}`);
   for (const [key, same] of Object.entries(twice)) {
     if (lasted(`twice:${key}`, 'duplicate', same.length > 1)) {
       add(`twice:${key}`, `${same[0].name} is running ${same.length} times in the same folder (${same.map(g => `process ${g.pid}, ${g.owner}`).join('; ')})`, 'Ask the owners to keep one; end none whose owner is unknown');
+    }
+  }
+  // Those one script started are looked at together: each is small, and new ones follow all the time.
+  for (const [who, same] of Object.entries(Object.groupBy(groups.filter(g => g.kind === 'chat' && !within.has(g.queued)), g => g.startedBy ?? g.id))) {
+    const used = Math.round(share(same));
+    if (lasted(`chats:${who}`, 'chats', used > CHAT_CPU)) {
+      const [first] = same;
+      const what = same.length > 1 ? `${same.length} chats started by ${who} use` : `${first.name}${first.startedBy ? `, started by ${who},` : ''} uses`;
+      add(`chats:${who}:${episode(`chats:${who}`)}`, `${what} ${Math.round(used / 100)} cores for ${minutes(now - memory.since[`chats:${who}`])}`,
+        `Ask ${first.startedBy ? who : first.name} what it does; several chats at once belong in the queue (\`huskyline heavy\`, kind chats)`, {owner: first.startedBy ?? first.owner});
     }
   }
   // Many agents each with their own helpers is normal. Copies are waste only once nobody's chat holds them.
@@ -360,10 +400,12 @@ export const guardKills = (log, memory, now, critical = false) => {
   const kills = lines.filter(l => l.did === 'Killed' && !alive.has(`${l.pid} ${l.tool}`));
   // It says so every hour for as long as it is so.
   const stuck = Object.values(Object.fromEntries(lines.filter(l => l.did !== 'Killed' && now - l.at < 2 * HOUR).map(l => [l.tool, l])))
-    .map(l => ({key: `machine:guard:stuck:${l.tool}`, text: `The runaway guard cannot stop ${l.tool}, process ${l.pid} ${l.how}`, action: `It may belong to the system: only ${OWNER} can restart such a one`, urgent: critical}));
+    .map(l => ({key: `machine:guard:stuck:${l.tool}`, text: `The runaway guard cannot stop ${l.tool}, process ${l.pid} ${l.how}`, urgent: critical,
+      ...(l.tool === 'fseventsd' ? {action: 'Huskyline restarts it by itself', who: 'self', does: 'Huskyline restarts it when nothing heavy runs'}
+        : {action: `It may belong to the system: only ${OWNER} can restart such a one`, who: 'you', does: 'Only you can end it: restart the Mac when it suits you.'})}));
   return stuck.concat(Object.entries(Object.groupBy(kills, k => k.tool)).map(([tool, same]) => {
     const last = same.at(-1);
-    return {key: `machine:guard:${tool}`, text: `The runaway guard stopped ${tool}${same.length > 1 ? ` ${same.length} times` : ''}, last process ${last.pid} ${last.how}`, action: 'Find out what was running it and why it ran away', urgent: critical};
+    return {key: `machine:guard:${tool}`, text: `The runaway guard stopped ${tool}${same.length > 1 ? ` ${same.length} times` : ''}, last process ${last.pid} ${last.how}`, action: 'Find out what was running it and why it ran away', urgent: critical, who: 'lead'};
   }));
 };
 
@@ -395,7 +437,7 @@ const COSTS = {
   simulator: {cores: 2, memory: 8, keep: 3, what: 'simulator tasks'},
 };
 /** On a Mac with 128 GB, and as much less as another one has. */
-const KEEP_MEMORY = 20;
+const KEEP_MEMORY = 10;
 
 /** How many more of each sort fit now, and why not more. `samples` are the last few minutes, newest last. */
 export const roomFor = ({samples, groups, findings, ncpu, memoryTotal}) => {

@@ -1,3 +1,5 @@
+import {appleCalendarRoute} from './apple-calendar.mjs';
+import {appleMailRoute} from './apple-mail.mjs';
 import {driveSteps, googleSteps, slackSteps} from './accounts.mjs';
 import {NotConnected, READS} from './claude.mjs';
 import {paceOf as sharedPace} from './pace.mjs';
@@ -69,8 +71,8 @@ const googleRoute = ({client, account, address, left, background = false, paceOf
   const messagesOf = thread => thread.messages.map(m => {
     const header = name => m.payload.headers?.find(h => h.name.toLowerCase() === name)?.value;
     return {
-      id: m.id, internalDate: m.internalDate, labelIds: m.labelIds, subject: header('subject'), sender: header('from'), listId: header('list-id'), toRecipients: people(header('to')), ccRecipients: people(header('cc')),
-      plaintextBody: bodyOf(m.payload), snippet: plain(m.snippet ?? ''), attachments: partsOf(m.payload).map(p => p.filename).filter(Boolean), viewUrl: `https://mail.google.com/mail/?authuser=${address}#all/${m.id}`,
+      id: m.id, internalDate: m.internalDate, labelIds: m.labelIds, subject: header('subject'), sender: header('from'), listId: header('list-id'), auto: header('auto-submitted') ?? header('x-autoreply'), toRecipients: people(header('to')), ccRecipients: people(header('cc')),
+      plaintextBody: bodyOf(m.payload), snippet: plain(m.snippet ?? ''), attachments: partsOf(m.payload).map(p => p.filename).filter(Boolean), viewUrl: `https://mail.google.com/mail/?authuser=${address}#all/${m.threadId ?? m.id}`,
     };
   });
   const headers = async id => messagesOf(await get(`${gmail}/threads/${id}`, {format: 'metadata'}, UNITS.headers));
@@ -412,6 +414,8 @@ export const hasSignIn = ({type, address}, accounts) => Boolean(type === 'slack'
  */
 export const pickRoute = async (source, {accounts, connectors, now, left, background, paceOf, fetching}) => {
   const {type, address} = source;
+  // What this Mac has already. Apple keeps no notes of calls, so there is nothing to give for those.
+  if (source.via === 'apple') return {via: 'this Mac', ...(type === 'mail' ? appleMailRoute({address, folder: source.folder}) : type === 'calendar' ? appleCalendarRoute() : {})};
   const own = {address, left, background, paceOf, fetching};
   if (hasSignIn(source, accounts)) return {via: 'own sign-in', ...(type === 'slack' ? slackRoute({token: accounts.slack[address].token, ...own}) : googleRoute({client: accounts.google.client, account: accounts.google.accounts[address], ...own}))};
   const steps = type === 'slack' ? slackSteps(address) : googleSteps(address);

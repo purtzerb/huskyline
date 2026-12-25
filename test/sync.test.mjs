@@ -18,6 +18,7 @@ import {prepare} from '../src/sync-read.mjs';
 import {newWords, readBody, readEvents, SOURCES, ticketOf} from '../src/sync-sources.mjs';
 import {checkSources, runSync, syncMethods, syncSettings, withLock} from '../src/sync.mjs';
 import {add, parse, readList} from '../src/todos.mjs';
+import {allOpen, nothingNew, stillOpen} from './helpers/looks.mjs';
 
 // A Tuesday, so that "three working days ago" is well defined.
 const NOW = new Date(2026, 10, 10, 9, 0).getTime();
@@ -52,7 +53,7 @@ const setup = (sources, {answers = {}, same = () => [], integrations = [{name: '
     return {text: `Here it is:\n${JSON.stringify({talks: found})}`, usage};
   };
   const run = ({now = NOW, dryRun, onSave} = {}) => runSync({
-    onSave,
+    onSave, check: allOpen,
     folder: join(dir, 'sync'), settings, now, dryRun, model,
     todos: () => Promise.all(Object.entries(files).map(async ([area, file]) => ({area, ticketNumbers: area === 'ORB', ...(await readList(file))}))),
     addTodo: ({project, text, ticket}) => add({file: files[project], section: sections[project], text, ...(project === 'ORB' && {number: ticket ?? null})}, join(dir, 'backups')),
@@ -128,7 +129,7 @@ test('a source that fails keeps its marker, is reported, and does not stop the o
 test('an answer that cannot be understood counts as not checked, not as nothing new', async () => {
   const t = setup({slack: [talk('s', 'hello')]});
   const result = await runSync({
-    folder: join(t.dir, 'other'), settings: t.settings, now: NOW, todos: async () => [],
+    check: allOpen, folder: join(t.dir, 'other'), settings: t.settings, now: NOW, todos: async () => [],
     model: async () => ({text: 'Sorry, no.', usage: {runs: 1, input: 0, output: 0, dollars: 0}}), sources: {slack: {fetch: async () => ({conversations: [talk('s', 'hello')], marker: {at: NOW}})}},
   });
   assert.deepEqual([result.sources[0].checked, result.inbox.notChecked.length], [false, 1]);
@@ -137,7 +138,7 @@ test('an answer that cannot be understood counts as not checked, not as nothing 
 test('codes, passwords, keys, bank and health details never reach the model or the disk', async () => {
   const secrets = ['Your verification code is 482913', '482913 is your Acme code', 'the password is hunter2', 'api key: abcd1234efgh5678ijkl', 'routing number 021000021', 'account number 12345678', 'Your lab results are ready', 'SSN 123-45-6789'];
   for (const s of secrets) assert.ok(isPrivate(s), s);
-  for (const s of ['Order 52530 needs a look', 'Ticket #629 is ready', 'What is the API key rotation plan?', 'Send it to https://docs.google.com/document/d/1AAAA1BBBB2CCCC3DDDD4EEEE5FFFF6GGGG7HHHH/edit', 'Card 631 is on hold', 'Call me at 11 tomorrow']) assert.ok(!isPrivate(s), s);
+  for (const s of ['Order 10480 needs a look', 'Ticket #629 is ready', 'What is the API key rotation plan?', 'Send it to https://docs.google.com/document/d/1AAAA1BBBB2CCCC3DDDD4EEEE5FFFF6GGGG7HHHH/edit', 'Card 631 is on hold', 'Call me at 11 tomorrow']) assert.ok(!isPrivate(s), s);
   const t = setup({texts: secrets.map((s, i) => talk(`x${i}`, s)).concat(talk('ok', 'lunch plan'))}, {answers: {lunch: {items: [item('Tell Dana the code 482913 is your login')]}}});
   const result = await t.run();
   assert.equal(result.sources[0].leftOutAsPrivate, secrets.length);
@@ -382,7 +383,7 @@ test('a chat Slack does not open costs only itself, and is named without whose i
   assert.deepEqual([checked.works, checked.messagesLastDay, checked.notOpened.toSorted()], [true, 1, named.toSorted()]);
 
   const model = async () => ({text: '{"talks":[{"t":0,"items":[]}]}', usage: {runs: 1, input: 0, output: 0, dollars: 0}});
-  const sync = () => runSync({folder: join(dir, 'sync'), settings, todos: async () => [], addTodo: async () => ({}), now: NOW, sources: {slack: {fetch}}, model});
+  const sync = () => runSync({check: allOpen, folder: join(dir, 'sync'), settings, todos: async () => [], addTodo: async () => ({}), now: NOW, sources: {slack: {fetch}}, model});
   const {sources: [line], inbox} = await sync();
   assert.deepEqual([line.checked, line.messages, line.notOpened.length], [true, 1, 5]);
   assert.deepEqual([inbox.notChecked, inbox.notOpened[0].chats.toSorted()], [[], named.toSorted()]);
@@ -485,14 +486,14 @@ test('texts are off: they are not opened, not shown as unread, and only listed a
   const seen = [];
   const sources = Object.fromEntries(['texts', 'slack', 'mail', 'calendar', 'notes'].map(type => [type, {fetch: async () => (seen.push(type), {conversations: [], marker: {}})}]));
   const folder = join(mkdtempSync(join(tmpdir(), 'off-')), 'sync');
-  const result = await runSync({folder, settings, todos: async () => [], sources, model: async () => assert.fail('nothing to ask')});
+  const result = await runSync({check: allOpen, folder, settings, todos: async () => [], sources, model: async () => assert.fail('nothing to ask')});
   await checkSources({folder, settings, sources});
   assert.ok(seen.length && !seen.includes('texts'));
   assert.ok(!JSON.stringify(result).includes('Texts'));
   const ref = source => ({source, id: source, at: NOW});
   const kept = {kind: 'ask', what: 'x', at: NOW, lastAt: NOW, place: 'check'};
   await writePrivate(join(folder, 'state.json'), {sources: {texts: {okAt: 1}}, integrations: {}, runs: [], items: [{...kept, id: 'a', refs: [ref('texts')]}, {...kept, id: 'b', refs: [ref('texts'), ref('notes')]}]});
-  await runSync({folder, settings, todos: async () => [], sources, model: async () => assert.fail('nothing to ask')});
+  await runSync({check: allOpen, folder, settings, todos: async () => [], sources, model: async () => assert.fail('nothing to ask')});
   const after = readFileSync(join(folder, 'state.json'), 'utf8');
   assert.ok(!after.includes('texts'), 'what was once stored from them goes too');
   assert.deepEqual(JSON.parse(after).items.map(i => i.id), ['b']);
@@ -524,12 +525,12 @@ const together = (items, {integrations = {}, partners = [], ...more} = {}) => {
   const areas = ['ORB', 'Walnut', 'Personal'].map(name => ({name, addTo: 'TODO', todo: join(dir, `${name}.txt`), ticketNumbers: name === 'ORB'}));
   for (const a of areas) writeFileSync(a.todo, `==== TODO ====\n${items.filter(i => i.todo?.area === a.name).map(i => `-[] ${i.todo.text}\n`).join('')}`);
   const list = createNeeds({folder: dir, lead: {send: async () => 'x', check: async () => 'waiting'}, notify: () => assert.fail('nothing here may ring his phone')});
-  const needs = {add: list.fromInbox, items: list.inInbox, close: (id, reason) => list.close({id, reason}, 'Huskyline')};
+  const needs = {add: list.fromInbox, items: list.inInbox, checked: list.checked, close: (id, reason, proof) => list.close({id, reason}, 'Huskyline', {proof})};
   const settings = {integrations: partners, sources: [], off: [], pokeAfterWorkingDays: 3, maxNeedsPerDay: 5, maxAsidesPerDay: 3, maxDollars: {run: 1, day: 1}, ...more};
-  const methods = syncMethods({areas: () => areas, readTodos: () => Promise.all(areas.map(async a => ({area: a.name, ...(await readList(a.todo))}))), backups: join(dir, 'b'), needs, folder: join(dir, 'sync'), readSettings: () => settings});
+  const methods = syncMethods({areas: () => areas, readTodos: () => Promise.all(areas.map(async a => ({area: a.name, ...(await readList(a.todo))}))), backups: join(dir, 'b'), needs, folder: join(dir, 'sync'), readSettings: () => settings, look: nothingNew, model: stillOpen});
   const file = join(dir, 'sync/state.json');
   mkdirSync(join(dir, 'sync'));
-  const ready = writePrivate(file, {items, integrations, sources: {}, lastRun: Date.now()});
+  const ready = writePrivate(file, {items, integrations, checks: Object.fromEntries(items.map(i => [i.id, {state: 'open', at: Date.now(), looked: {at: Date.now(), saw: 'made up'}}])), sources: {}, lastRun: Date.now()});
   const open = async () => (await list.list()).open;
   const reply = async (question, choice, words) => {
     const need = (await open()).find(i => i.question.includes(question));
@@ -592,6 +593,8 @@ test('one poke at a time; poked starts the clock again, and contact takes it off
   const t = together([], {partners: [{name: 'Acme'}, {name: 'Zed'}], integrations: {Acme: {state: 'S', next: 'Ann', about: 'Send keys', at: long, contactAt: long}, Zed: {state: 'S', next: 'Bob', about: 'Send files', at: long, contactAt: long + 2 * DAY}}});
   await t.ready;
   await t.methods.settle();
+  assert.deepEqual(await t.open(), [], 'nobody wrote for weeks, so the lead looks first');
+  for (const id of ['poke-acme', 'poke-zed']) await t.methods.needLooked({id, is: 'open', saw: 'No word from them in mail or Slack'});
   assert.deepEqual((await t.open()).map(i => i.question), ['Poke Ann (Acme): Send keys']);
   await t.reply('Acme', 'Poked');
   assert.deepEqual((await t.open()).map(i => i.question), ['Poke Bob (Zed): Send files']);

@@ -29,6 +29,10 @@ const LARGE = {
   build: {memory: 16, cores: 8, disk: 10},
   suite: {memory: 14, cores: 8, disk: 3},
   server: {memory: 4, cores: 1, disk: 1},
+  apiGate: {memory: 27, cores: 12, disk: 3},
+  appGate: {memory: 8, cores: 5, disk: 2},
+  phones: {memory: 20, cores: 6, disk: 5},
+  chats: {memory: 2, cores: 3, disk: 1},
   tests: {memory: 5, cores: 4, disk: 1},
   upkeep: {memory: 0, cores: 0, disk: 0},
 };
@@ -59,29 +63,50 @@ export const jobKey = async ({kind, command, cwd}) => {
   return `${kind}-${createHash('sha256').update(JSON.stringify([repo, command.map(word => word.replaceAll(cwd, '.'))])).digest('hex').slice(0, 16)}`;
 };
 
+/** What is called the same is taken to be alike when the command is a new one: another file, another branch. */
+export const nameKey = (kind, what) => `named-${kind}-${createHash('sha256').update(what.toLowerCase().replace(/\b[0-9a-f]{7,}\b|\d+/g, '#').trim()).digest('hex').slice(0, 16)}`;
+
 const folderOf = data => join(data, 'heavy-needs');
 
+/** Enough different jobs of one sort to say what the next one will be like. */
+const ENOUGH = 5;
+const GUESSED = new Set(['suite', 'build', 'tests']);
+/** For a job never seen: what most of its sort took on this Mac, or the careful start value while too few are known. */
+const guessOf = async (data, usual) => {
+  if (!GUESSED.has(usual)) return USUAL[usual];
+  const names = (await readdir(folderOf(data)).catch(() => [])).filter(n => n.endsWith('.json') && !n.startsWith('named-'));
+  const all = (await Promise.all(names.map(n => readJsonFile(join(folderOf(data), n), null).catch(() => null)))).filter(k => k?.runs.length && (k.usual ?? k.kind) === usual);
+  if (all.length < ENOUGH) return USUAL[usual];
+  /** Four of five took no more. */
+  const most = name => all.map(k => Math.max(...k.runs.map(r => r[name] ?? 0))).toSorted((a, b) => a - b)[Math.ceil(all.length * 0.8) - 1];
+  const within = name => Math.min(USUAL[usual][name], Math.max(1, Math.ceil(most(name) * MARGIN)));
+  // Many short jobs hide how many cores a real suite takes, and too many at once cost tests their time limits.
+  return {memory: within('memory'), cores: Math.max(USUAL[usual].cores / 2, within('cores')), disk: USUAL[usual].disk};
+};
+
 /** What a job is taken to need: what it took in its last runs, or what is usual for its kind. */
-export const needOf = async (data, key, usual) => {
-  const kept = await readJsonFile(join(folderOf(data), `${key}.json`), null).catch(() => null);
-  if (!kept?.runs.length) return {...USUAL[usual], measured: false};
+export const needOf = async (data, key, usual, byName) => {
+  const read = name => readJsonFile(join(folderOf(data), `${name}.json`), null).catch(() => null);
+  const kept = await read(key) ?? (byName ? await read(byName) : null);
+  if (!kept?.runs.length) return {...await guessOf(data, usual), measured: false};
   const most = name => Math.max(...kept.runs.map(r => r[name]));
   // Runs from before the disk was followed do not say.
   // What others wrote meanwhile is in it, so it counts only up to a limit: one odd run must not keep a job from ever starting again.
   const disk = Math.min(USUAL[usual].disk * MOST_DISK, Math.max(...kept.runs.map(r => r.disk ?? USUAL[usual].disk)));
-  return {memory: Math.ceil(most('memory') * MARGIN * 10) / 10, cores: Math.ceil(most('cores')), disk: Math.ceil(disk * MARGIN * 10) / 10, seconds: most('seconds'), measured: true};
+  const least = usual === 'phones' ? USUAL.phones : {memory: 0, cores: 0};
+  return {memory: Math.max(least.memory, Math.ceil(most('memory') * MARGIN * 10) / 10), cores: Math.max(least.cores, Math.ceil(most('cores'))), disk: Math.ceil(disk * MARGIN * 10) / 10, seconds: most('seconds'), measured: true};
 };
 
-export const keepRun = async (data, key, {kind, what}, taken) => {
+export const keepRun = async (data, key, {kind, what, usual = kind}, taken) => {
   const file = join(folderOf(data), `${key}.json`);
   await mkdir(folderOf(data), {recursive: true, mode: 0o700});
   const before = await readJsonFile(file, null).catch(() => null);
-  await writePrivate(file, {kind, what, runs: [...(before?.runs ?? []), {at: Date.now(), ...taken}].slice(-KEPT)});
+  await writePrivate(file, {kind, what, usual, runs: [...(before?.runs ?? []), {at: Date.now(), ...taken}].slice(-KEPT)});
 };
 
 /** What was measured in the last days, the largest first. */
 export const listNeeds = async (data, now = Date.now()) => {
-  const names = (await readdir(folderOf(data)).catch(() => [])).filter(n => n.endsWith('.json'));
+  const names = (await readdir(folderOf(data)).catch(() => [])).filter(n => n.endsWith('.json') && !n.startsWith('named-'));
   const all = await Promise.all(names.map(n => readJsonFile(join(folderOf(data), n), null).catch(() => null)));
   return all.filter(k => k?.runs.length && now - k.runs.at(-1).at < 7 * DAY).map(({kind, what, runs}) => ({
     kind, what, runs: runs.length, memory: Math.max(...runs.map(r => r.memory)), cores: Math.max(...runs.map(r => r.cores)), seconds: runs.at(-1).seconds,
@@ -107,6 +132,7 @@ export const followJob = (root, {rows = readRows, footprints = readFootprints, d
   let total = 0;
   let last = {at: started, total: 0};
   let peak = 0;
+  let lately = [];
   /** How much less disk is free than before it began. What others write meanwhile is in it: too much is the safe side. */
   let written = 0;
   const before = disk();
@@ -133,7 +159,9 @@ export const followJob = (root, {rows = readRows, footprints = readFootprints, d
     const cores = (total - last.total) / Math.max(1, (at - last.at) / 1000);
     last = {at, total};
     peak = Math.max(peak, memory);
-    return {at, memory: Math.round(memory * 10) / 10, cores: Math.round(cores * 10) / 10, disk: Math.round(writes * 10) / 10};
+    lately = [...lately.filter(l => at - l.at <= 2 * 60_000), {at, memory}];
+    const grew = memory - Math.min(...lately.map(l => l.memory));
+    return {at, grew: Math.round(grew * 10) / 10, memory: Math.round(memory * 10) / 10, cores: Math.round(cores * 10) / 10, disk: Math.round(writes * 10) / 10};
   };
   return {
     look,

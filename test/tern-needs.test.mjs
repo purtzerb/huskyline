@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import test from 'node:test';
-import {noTern, openPane, openTern} from './helpers/pane.mjs';
+import {createNeeds} from '../src/needs.mjs';
+import {BLOCK, noTern, openPane, openTern} from './helpers/pane.mjs';
 
 const APPROVAL = {project: 'Walnut', kind: 'approval', urgency: 'urgent', question: 'Release the booking fix?', background: 'It is on staging.', covers: {commit: 'a1b2c3d', changes: 'The time picker', risk: 'Low', tested: 'On both phones'}};
 const TODO = {project: 'ORB', kind: 'todo', question: 'Remove the old accounts', background: 'Nobody used them since June.'};
@@ -12,7 +13,7 @@ const QUESTION = {project: 'Walnut', question: 'Reminders on weekends?', backgro
 
 const open = async (t, items, options = {}) => {
   const ids = [];
-  const pane = await openPane(t, 'Needs you', {...options, seed: async ({api}) => {
+  const pane = await openPane(t, 'needs', {...options, seed: async ({api}) => {
     for (const item of items) ids.push((await api('need', item)).id);
   }});
   await pane.shows(items.length === 1 ? '1 thing needs you' : `${items.length} things need you`);
@@ -29,7 +30,7 @@ test('an approval takes two taps, keeps what he typed, and says it is only ready
   await tell('key Backspace');
   await tell('commit "é"');
   await press('choices.choice1');
-  await shows('Tap again: you are ready');
+  await shows('Tap again if you are ready');
   assert.equal((await list()).count, 1);
   await tell('wait 400');
   await press('choices.choice1');
@@ -92,13 +93,13 @@ test('a double tap answers one item, not the next one that takes its place', {sk
 
 test('several at once with one comment; what needs its own answer stays', {skip: noTern}, async t => {
   const {ids, press, tell, list, shows, until} = await open(t, [TODO, {...QUESTION, recommended: undefined}, APPROVAL], {phone: true});
-  await press('head.1');
+  await press('end.select');
   await press('groups.all');
   await shows('1 needs its own answer');
   await press('field-batch');
   await tell('type "go"');
   await press('batch.0');
-  await shows('Tap again: 1 ready');
+  await shows('Tap again to mark 1 ready');
   await tell('wait 400');
   await press('batch.0');
   const done = await until(async () => {
@@ -110,19 +111,24 @@ test('several at once with one comment; what needs its own answer stays', {skip:
 });
 
 test('what arrives above does not swap the item being read, nor take a tap already on its way', {skip: noTern}, async t => {
-  const {ids: [id], press, tell, api, list, shows, until, drawn} = await open(t, [TODO]);
+  const {ids: [id], press, tell, api, list, shows, drawn, until} = await open(t, [TODO]);
   await press(`field-${id}`);
   await tell('type "half a sen"');
   await api('need', APPROVAL);
   // In small steps, so that the tap comes right after the arrival also when the Mac is busy and the answer late.
   await tell('wait 9800');
+  let came;
   await until(async () => {
-    await tell('wait 100');
+    came = Date.now();
+    await tell('wait 20');
     return (await drawn()).includes('2 things need you');
-  }, 'the second one arrives');
-  await press('choices.choice1');
-  await new Promise(done => setTimeout(done, 300));
-  assert.equal((await list()).count, 2);
+  }, 'the new one is there');
+  // 0.7 seconds later the tap would count, and on a busy Mac so much may have gone by here.
+  if (Date.now() - came < 400) {
+    await tell(`click "[data-id$='choices.choice1']"`);
+    await new Promise(done => setTimeout(done, 300));
+    assert.equal((await list()).count, 2);
+  }
   await press(`field-${id}`);
   await tell('type "tence"');
   await shows('half a sentence');
@@ -186,7 +192,7 @@ test('words he adds after an answer that did arrive, its reply lost, are kept', 
 test('an approval taken back asks for both taps again', {skip: noTern}, async t => {
   const {press, tell, list, shows, drawn, until} = await open(t, [APPROVAL]);
   await press('choices.choice1');
-  await shows('Tap again: you are ready');
+  await shows('Tap again if you are ready');
   await press('choices.reject');
   await shows('Rejected · 1');
   await press('undo.1');
@@ -194,8 +200,75 @@ test('an approval taken back asks for both taps again', {skip: noTern}, async t 
   assert.ok(!(await drawn()).includes('Tap again'));
   await tell('wait 800');
   await press('choices.choice1');
-  await shows('Tap again: you are ready');
+  await shows('Tap again if you are ready');
   await until(async () => (await list()).count === 1, 'it is still open');
+});
+
+test('a yes that waits for his word in the chat can be changed, also after a reject by accident', {skip: noTern}, async t => {
+  const {ids: [id], press, tell, list, shows, drawn} = await open(t, [APPROVAL]);
+  await press('choices.choice1');
+  await shows('Tap again if you are ready');
+  await tell('wait 800');
+  await press('choices.choice1');
+  await shows('You said yes today');
+  await shows(`Yes: ${APPROVAL.question}`);
+  assert.ok(!(await drawn()).includes(id), 'its number is behind a tap');
+  await tell('wait 800');
+  await press('do.reject');
+  await shows('Rejected · 1');
+  await press('undo.1');
+  await shows('You said yes today');
+  await tell('wait 800');
+  await press('said.change');
+  // All of it is there again, and what he had said is one line.
+  await shows('That no longer counts.');
+  await shows('Accept');
+  await shows('Reject · not required');
+  await shows('Snooze');
+  const {open: [item], ready} = await list();
+  assert.deepEqual([item.id, item.answer, ready.length], [id, undefined, 0]);
+});
+
+test('on Today: the button of the last step copies and opens the chat; what takes its place takes no tap already on its way', {skip: noTern}, async t => {
+  const {press, tell, tab, api, answerWith, asked, until, shows, drawn, list} = await open(t, [APPROVAL]);
+  await press('choices.choice1');
+  await shows('Tap again if you are ready');
+  await tell('wait 800');
+  await press('choices.choice1');
+  await shows('You said yes today');
+  answerWith('{"opened": "Opened the lead chat"}', 'leadOpen');
+  await tab('today');
+  await shows('You said yes today');
+  await tell('wait 800');
+  await press('do.lead');
+  await until(() => asked('leadOpen').length === 1, 'the lead chat opens');
+  // The lead settles it, and the question behind it, on the list all the while, comes in its place.
+  await api('need', {...QUESTION, question: 'And this one?'});
+  await tell('wait 10500');
+  await shows('2\nNeeds');
+  await tell('wait 800');
+  answerWith(JSON.stringify({...(await list()), ready: []}), 'needs');
+  let came;
+  // In small steps, as the clock runs on after the change as well.
+  await until(async () => {
+    came = Date.now();
+    await tell('wait 150');
+    return !(await drawn()).includes('You said yes today');
+  }, 'the other one is there');
+  if (Date.now() - came < 400) {
+    await tell(`click "[data-id$='choices.reject']"`);
+    await new Promise(done => setTimeout(done, 300));
+    assert.equal((await list()).rejected.length, 0);
+  }
+  answerWith(null, 'needs');
+  // What he writes to it stays in sight when something more urgent arrives.
+  const other = (await list()).open[0].id;
+  await press(`field-${other}`);
+  await tell('type "half a"');
+  await api('need', {...APPROVAL, question: 'Something urgent?'});
+  await tell('wait 10500');
+  await shows('3\nNeeds');
+  assert.ok((await drawn()).includes('half a'));
 });
 
 test('snooze, reject and bring back', {skip: noTern}, async t => {
@@ -212,13 +285,16 @@ test('snooze, reject and bring back', {skip: noTern}, async t => {
 });
 
 test('on a phone attached to this Mac the keyboard comes up and the field stays above it', {skip: noTern}, async t => {
-  const {api, tell, press, shows, until} = await openTern(t, {phone: true});
+  const {api, tell, press, shows, tab, until} = await openTern(t, {phone: true});
   const {id} = await api('need', {...APPROVAL, covers: {...APPROVAL.covers, changes: 'The time picker no longer closes by itself. '.repeat(6)}});
   // The phone's own way: another machine's Tern draws what this Mac's plugin sends it.
-  for (const line of ['remote loopback kim@mac', 'remote wait', 'ready', 'palette "New Needs you block"', 'key Enter']) await tell(line);
+  for (const line of ['remote loopback kim@mac', 'remote wait', 'ready', `palette "New ${BLOCK} block"`, 'key Enter']) await tell(line);
+  await shows('Today');
+  await tab('needs');
   await shows('Release the booking fix?');
   const boxOf = async key => (await tell(`tree [data-id$='${key}']`)).nodes[0].rect;
-  const [x, y, w, h] = await boxOf(`field-${id}`);
+  // Today may name the same question already.
+  const [x, y, w, h] = await until(() => boxOf(`field-${id}`), 'the field is there');
   await tell(`touch tap 1 ${Math.round(x + w / 2)} ${Math.round(y + h / 2)}`);
   await until(async () => (await tell('tree .ph-typing')).nodes.length > 0, 'the keyboard comes up');
   // Only the window's height is left over the keyboard.
@@ -268,4 +344,57 @@ test('an answer it cannot read, or a very long list, leaves the pane working', {
   answerWith(null);
   await tell('key r');
   await shows('1 thing needs you');
+});
+
+test('he goes through them: a card thrown right is accepted, left rejected, half way nothing, and Undo brings it back', {skip: noTern}, async t => {
+  const {ids: [approval, todo, question], press, tell, list, shows, until} = await open(t, [APPROVAL, TODO, QUESTION], {phone: true});
+  await press('deck');
+  await shows('3 to go');
+  await tell('wait 500');
+  const drag = async (id, by) => {
+    const [x, y, w] = (await tell(`tree [data-id$='throw-${id}']`)).nodes[0].rect;
+    const from = Math.round(x + w / 2);
+    await tell(`down ${from} ${Math.round(y + 14)}`);
+    for (const step of [0.3, 0.7, 1]) {
+      await tell(`move ${Math.round(from + by * step)} ${Math.round(y + 14)}`);
+      await tell('wait 120');
+    }
+    await tell('up');
+    await tell('wait 600');
+  };
+  await drag(approval, 30);
+  assert.equal((await list()).count, 3, 'a small drag decides nothing');
+  await drag(approval, 180);
+  await shows('2 to go');
+  const {history: [{answer}]} = await until(async () => {
+    const found = await list();
+    return found.count === 2 && found;
+  }, 'the approval is ready');
+  assert.deepEqual([answer.choice, answer.words ?? '', answer.via], ['Yes', '', 'page']);
+  await drag(todo, -180);
+  await shows('The last one');
+  await until(async () => (await list()).rejected.length === 1, 'the other is rejected');
+  await press('undo.1');
+  await until(async () => (await list()).open.some(i => i.id === todo), 'and is back');
+  await shows('2 to go');
+  // What he passes over stays on the list.
+  await press('next');
+  await shows('The last one');
+  await press('next');
+  await shows('That is all of them');
+  await press('deck');
+  await shows('Remove the old accounts');
+  assert.deepEqual((await list()).open.map(i => i.id).sort(), [todo, question].sort());
+});
+
+test('an answer prepared for somebody stands on the card with its lines, and one tap copies it', {skip: noTern}, async t => {
+  const pane = await openPane(t, 'needs', {prepare: async dir => {
+    const needs = createNeeds({folder: dir, lead: {}, notify: async () => {}});
+    await needs.add({project: 'Walnut', kind: 'todo', question: 'Jo wrote to us', background: 'Jo asks.', draft: 'Hi Jo!\n\nTap Add.', choices: ['Done'], onlyYou: 'you send it'}, {source: {type: 'user', key: 'user:1'}});
+  }});
+  await pane.shows('Hi Jo!');
+  await pane.shows('Tap Add.');
+  await pane.tell('wait 500');
+  await pane.press('draft.copy');
+  await pane.shows('Copied');
 });

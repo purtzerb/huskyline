@@ -1,4 +1,4 @@
-# iPhone: plugin commands do nothing, and sites want a new sign-in
+# iPhone: plugin commands do nothing, and sites want you to sign in again
 
 **Versions:** Tern 1.0.1, source read at `47310ef88`. **State:** explained; both follow from how it is built.
 
@@ -11,5 +11,5 @@ so palette commands and buttons that need it do nothing there. Blocks drawn by t
 
 ## Signed in on the Mac, signed out on the phone
 
-A browser block on the phone is a web view **of the phone**. Only addresses on the Mac's localhost are carried over to the Mac, so cookies and sign-ins of other sites are
+A browser block on the phone is a web view **of the phone**. Only addresses on the Mac's localhost are carried over to the Mac, so cookies and sign-ins for other sites are
 the phone's own. Sign in there once. This is our reading and our experience; we did not look for a setting that shares them.

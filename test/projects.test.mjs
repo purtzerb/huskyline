@@ -1,12 +1,12 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {addProject} from '../src/projects.mjs';
-import {add, readList} from '../src/todos.mjs';
+import {add, isOpen, parse, readList} from '../src/todos.mjs';
 import {loadConfig} from '../src/util.mjs';
 
 for (const who of ['AUTHOR', 'COMMITTER']) Object.assign(process.env, {[`GIT_${who}_NAME`]: 't', [`GIT_${who}_EMAIL`]: 't@t'});
@@ -25,11 +25,11 @@ const setup = () => {
 
 test('a new name makes a folder with git and a list that takes todos at once', async () => {
   const {home, config, places} = setup();
-  const made = await addProject({name: 'Recipe Box!', folder: ''}, places);
+  const made = await addProject({name: 'Recipe Box!', folder: '', about: ' Our family recipes. '}, places);
   assert.deepEqual([made.folder, made.created], [join(home, 'code/recipe-box'), true]);
   assert.match(execFileSync('git', ['-C', made.folder, 'log', '--oneline'], {encoding: 'utf8'}), /Start Recipe Box!/);
   const area = loadConfig(config).find(a => a.name === 'Recipe Box!');
-  assert.deepEqual(area.repos, [made.folder]);
+  assert.deepEqual([area.repos, area.about], [[made.folder], 'Our family recipes.']);
   assert.match(area.tasks, /recipe-box/);
   await add({file: area.todo, section: area.addTo, text: 'First'}, join(home, 'backups'));
   assert.equal((await readList(area.todo)).items[0].text, 'First');
@@ -63,4 +63,31 @@ test('refuses a taken name or folder, a place outside home, and files without gi
   ]) await assert.rejects(addProject(project, places), why);
   assert.equal(readFileSync(config, 'utf8'), before);
   assert.ok(!existsSync(join(loose, '.git')));
+});
+
+test('a list nobody made yet is empty, and the first todo makes it; what cannot be read is said in plain words', async t => {
+  t.mock.method(console, 'error', () => {});
+  const dir = mkdtempSync(join(tmpdir(), 'lists-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const file = join(dir, 'todos/home.txt');
+  assert.deepEqual(await readList(file), {file, items: [], numbers: []});
+  await add({file, section: 'TODO', text: 'Water the plants'}, join(dir, 'backups'));
+  await add({file, section: 'TODO', text: 'Call Dana'}, join(dir, 'backups'));
+  assert.equal(readFileSync(file, 'utf8'), '================ TODO ================\n1. -[] Water the plants\n2. -[] Call Dana\n');
+  // Moved away, it is no empty list, and none is made in its place.
+  renameSync(file, `${file}.away`);
+  await assert.rejects(readList(file, join(dir, 'backups')), /This list is not there any more/);
+  await assert.rejects(add({file, section: 'TODO', text: 'One more'}, join(dir, 'backups')), /not there any more/);
+  assert.equal(existsSync(file), false);
+  renameSync(`${file}.away`, file);
+  const said = async path => (await readList(path).catch(error => error)).message;
+  chmodSync(file, 0o000);
+  assert.equal(await said(file), 'Huskyline is not allowed to read this list.');
+  assert.equal(await said(dir), 'This list could not be read just now.');
+});
+
+test('an empty box under a WATCH heading is a note and no open todo', () => {
+  const items = parse('==== NOW ====\n1. -[] One\n==== WATCH: errors after the release ====\n2. -[] Nobody complains\n3. -[x] It went out\n==== WATCH (standing) ====\n5. -[] As before\n==== WATCH APP ====\n4. -[] Two\n');
+  assert.deepEqual(items.filter(isOpen).map(i => i.number), [1, 4]);
+  assert.deepEqual(items.map(i => i.watch ?? false), [false, true, true, true, false]);
 });

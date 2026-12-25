@@ -59,3 +59,76 @@ export const periodIn = (text, now = Date.now()) => {
   const rest = `${text.slice(0, found.index).replace(/\b(?:in|on|during|since|from|about)\s*$/i, '')} ${text.slice(found.index + found[0].length)}`.replace(/\s+/g, ' ').trim();
   return {since, until, said: found[0].trim(), rest};
 };
+
+/** There is no February 30. */
+const isDay = day => {
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  return date.getMonth() === m - 1 && date.getDate() === d;
+};
+
+/**
+ * One moment, in milliseconds: "2026-12-25T00:30" where the owner is, the same with a zone exactly, or a day or period in words,
+ * which means its beginning, and with `end` its last moment.
+ */
+export const momentOf = (value, {end = false, now = Date.now()} = {}) => {
+  const text = String(value ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) {
+    const at = Date.parse(text.replace(' ', 'T'));
+    if (Number.isFinite(at) && isDay(text.slice(0, 10))) return at;
+  } else {
+    const period = periodIn(text, now);
+    // The whole of it has to be a time.
+    if (period && !period.rest && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || isDay(text))) return end ? period.until - 1 : period.since;
+  }
+  throw new Error('Say when, like "2026-12-25T00:30", "2026-12-25", "yesterday" or "last month"');
+};
+
+const SHORT = MONTHS.map(m => m.slice(0, 3)).join('|');
+const DATES = new RegExp(String.raw`\b(\d{4})-(\d{2})-(\d{2})\b|\b(${SHORT})(?:[a-z]*)\.? ?(\d{1,2})(?:st|nd|rd|th)?\b(?:,? (20\d\d))?`, 'gi');
+/** The latest day a text names that is not after `now`, or null: how old the text says it is, whatever its file says. */
+export const latestDay = (text, now = Date.now()) => {
+  let last = null;
+  for (const [, y, m, d, month, day, year] of text.matchAll(DATES)) {
+    const at = y ? from(Number(y), Number(m) - 1, Number(d)) : (() => {
+      const index = MONTHS.findIndex(x => x.startsWith(month.toLowerCase()));
+      const own = Number(year) || new Date(now).getFullYear();
+      const that = from(own, index, Number(day));
+      return !year && that > now ? from(own - 1, index, Number(day)) : that;
+    })();
+    if (Number.isFinite(at) && at <= now && at > (last ?? 0)) last = at;
+  }
+  return last;
+};
+
+const ANY_FORM = MONTHS.map(m => (m === 'september' ? 'sept?(?:ember)?' : m === 'may' ? 'may' : `${m.slice(0, 3)}(?:${m.slice(3)})?`));
+const MONTH = `(?<month>${ANY_FORM.join('|')})\\b\\.?`;
+const ABOUT_DAY = new RegExp(`\\b(?:${MONTH}\\s+(?<day>\\d{1,2})(?:st|nd|rd|th)?\\b(?!:))`, 'i');
+const ABOUT_PART = new RegExp(`\\b(?<part>early|mid|middle of|late|end of|beginning of|start of|in|since|during|around)[\\s-]+${MONTH}`, 'i');
+const PARTS = {early: [1, 12], 'beginning of': [1, 12], 'start of': [1, 12], mid: [9, 23], 'middle of': [9, 23], late: [19, 32], 'end of': [19, 32]};
+/** The days somebody remembers only about, as in "dec 11", "mid dec" or "around thanksgiving": {since, until}, a few days wider on both sides. */
+export const aboutWhen = (text, now = Date.now()) => {
+  const wide = (y, m, first, last) => ({since: from(y, m, first - 4), until: from(y, m, last + 5)});
+  const monthOf = name => MONTHS.findIndex(m => m.startsWith(name.toLowerCase().slice(0, 3)));
+  const year = new Date(now).getFullYear();
+  const latest = (m, d) => (from(year, m, d) > now ? year - 1 : year);
+  const day = text.match(ABOUT_DAY)?.groups;
+  if (day && day.day >= 1 && day.day <= 31) {
+    const m = monthOf(day.month);
+    return wide(latest(m, Number(day.day)), m, Number(day.day), Number(day.day));
+  }
+  const part = text.match(ABOUT_PART)?.groups;
+  if (part) {
+    const m = monthOf(part.month);
+    const [first, last] = PARTS[part.part.toLowerCase()] ?? [1, 31];
+    return wide(latest(m, first), m, first, last);
+  }
+  // The fourth Thursday of November.
+  if (/\bthanksgiving\b/i.test(text)) for (const y of [year, year - 1]) {
+    const d = 22 + ((4 - new Date(y, 10, 22).getDay() + 7) % 7);
+    if (from(y, 10, d) <= now) return wide(y, 10, d, d);
+  }
+  if (/\b(?:christmas|xmas)\b/i.test(text)) return wide(latest(11, 25), 11, 25, 25);
+  const named = periodIn(text, now);
+  return named && {since: named.since - 4 * 86_400_000, until: named.until + 4 * 86_400_000};
+};

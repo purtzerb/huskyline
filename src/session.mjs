@@ -95,6 +95,8 @@ export const readSession = () => {
     awaiting: new Set(),
     /** Its last message ran something else beside its `wait`, so it waits for that and not for an answer. */
     waitsForWork: false,
+    /** What its last `wait` was for, in its own words. */
+    waitsFor: '',
     doing: '',
     report: '',
     /** A question this agent sent the lead and has not heard back on. */
@@ -208,6 +210,7 @@ export const readSession = () => {
     if (JOB_TOOLS.has(block.name)) {
       s.jobs.set(block.id, {tool: block.name, intent, cwd: typeof args.cwd === 'string' ? args.cwd : '', jobId: null, state: 'running', why: '', startedAt: at, endedAt: 0});
     }
+    if (block.name === 'wait') s.waitsFor = intent;
     if (block.name === 'ask') {
       s.asks.set(block.id, (Array.isArray(args.questions) && args.questions.map(q => q.question).join(' ')) || args.question || 'It has a question');
       stopWork(at);

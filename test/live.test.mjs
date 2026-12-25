@@ -4,6 +4,7 @@ import {existsSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {MAIN} from '../src/lead.mjs';
 import {clearPictures, liveMethods} from '../src/live.mjs';
 
 const HOUR = 3_600_000;
@@ -50,7 +51,7 @@ const world = ({slack = {}, google = {}, accounts, sources} = {}) => {
   };
   const images = join(mkdtempSync(join(tmpdir(), 'live-')), 'pictures');
   const all = [{type: 'slack', address: KIM}, ...[KIM, OTHER].flatMap(address => [{type: 'mail', address}, {type: 'calendar', address}])];
-  const methods = liveMethods({readSettings: () => ({me: {addresses: [KIM, OTHER]}, sources: sources ?? all}), folder: '/x', senderOf: async id => ({isLead: id === 'lead'}), accounts: async () => signIns, fetching, images});
+  const methods = liveMethods({readSettings: () => ({me: {addresses: [KIM, OTHER]}, sources: sources ?? all}), folder: '/x', leadBy: async id => (id === 'lead' ? MAIN : undefined), accounts: async () => signIns, fetching, images});
   const lead = Object.fromEntries(Object.entries(methods).map(([name, work]) => [name, given => work({from: 'lead', ...given})]));
   return {asked, images, methods, lead};
 };

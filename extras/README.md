@@ -1,8 +1,8 @@
 # Extras
 
-Small tools that go well with Huskyline. Each stands alone, has its own install steps and licence (MIT), and nothing here is installed by Huskyline's setup.
+Small tools that go well with Huskyline. Each stands alone, has its own install steps and license (MIT), and nothing here is installed by Huskyline's setup.
 
-| Folder | For you when |
+| Folder | For you if |
 |---|---|
 | [simdeck/](simdeck/README.md) | You build a React Native app: the live iPhone and Android device in a Tern pane, shared with your agent |
 | [demo-video/](demo-video/SKILL.md) | You want to show what changed in a web app: a skill that records a video with captions, rings and a transcript |
@@ -16,7 +16,7 @@ A skill is a folder with a `SKILL.md`. Link it where your program looks: `ln -s 
 
 ## Made by others, and worth having
 
-| What | Licence |
+| What | License |
 |---|---|
 | [find-skills](https://github.com/vercel-labs/skills): finds a skill for what you want to do | MIT |
 | [orca-cli](https://github.com/stablyai/orca): works with Orca's worktrees and terminals | MIT |

@@ -9,9 +9,6 @@
   "test/alone/printer.test.mjs": [
     "8.8.8.8"
   ],
-  "test/agents.test.mjs": [
-    "sk-ant-api03-abcdefghijklmnop"
-  ],
   "test/private-words.test.mjs": [
     "/Users/somebody",
     "bob@company.io",
@@ -19,5 +16,10 @@
   ],
   "extras/simdeck/src/android.mjs": [
     "10.0.2.2"
+  ],
+  "test/first-run.test.mjs": [
+    "token-123@github.com",
+    "secret@gitlab.com",
+    "10.0.0.1"
   ]
 }

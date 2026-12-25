@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {ADMIN_ACCOUNT, googleSteps, readAccounts} from './accounts.mjs';
 import {NotConnected} from './claude.mjs';
 import {googleAccess} from './routes.mjs';
-import {CONFIG, DATA_DIR} from './util.mjs';
+import {CONFIG, DATA_DIR, OWNER} from './util.mjs';
 import {keychain} from './vault.mjs';
 
 /**

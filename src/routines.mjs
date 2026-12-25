@@ -2,6 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {appendFile, link, mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {dayOf} from './backup.mjs';
+import {byCause, uncheckedKey} from './findings.mjs';
 import {timeOf} from './needs.mjs';
 import {DATA_DIR, OWNER} from './util.mjs';
 
@@ -34,11 +35,19 @@ const MOST_MESSAGE = 5900;
 /** These come with Huskyline and are wanted whatever else happened, so the daily limit and quiet hours do not hold them. */
 const ALWAYS_COME = ['morning', 'evening'];
 const LOG_LIMIT = 2 << 20;
+/** Why a message for the lead is held when its chat is open and takes none, or cannot be opened. */
+const UNREACHABLE = 'lead unreachable';
+const HELD_ON_PURPOSE = ['quiet hours', 'syncing'];
 const WILL_WAKE = 'the lead will be woken';
 /** What wakes the lead even in the quiet hours. `night` does so without being urgent, so the owner is not notified. */
 const cannotWait = item => Boolean(item.urgent || item.night);
+/** The trouble of real users, which alone does not wait for the one wake an hour that the quiet hours have. */
+const PRODUCTION = ['crashes', 'errors', 'alerts', 'releases', 'machine'];
+const ofProduction = item => cannotWait(item) && PRODUCTION.includes(item.check);
+/** How long after a release ended its tag may still come. */
+const TAG_WITHIN = 3 * MINUTE;
 /** How pressing something is, carried along while it waits. */
-const weight = item => ({urgent: Boolean(item.urgent), ...(item.night && {night: true}), ...(item.exempt && {exempt: true})});
+const weight = item => ({urgent: Boolean(item.urgent), ...(item.night && {night: true}), ...(item.exempt && {exempt: true}), ...(item.project && {project: item.project}), ...(item.lead && {lead: item.lead})});
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const GROUPS = {daily: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekends: [0, 6]};
 export const WAKE = ['always', 'changes', 'never'];
@@ -163,8 +172,9 @@ const configFile = folder => join(folder, 'routines.json');
 const stateFile = folder => join(folder, 'routines-state.json');
 const logFile = folder => join(folder, 'routines.jsonl');
 
-/** `seen` holds only what the lead was really told; `changes` what waits to be told. */
-const emptyState = () => ({routines: {}, seen: {}, changes: {}, urgentTold: {}, badReminders: {}, jobs: {}, running: {}, ended: [], wakes: {day: '', n: 0}, missed: []});
+/** `seen` holds only what the lead was really told; `changes` what waits to be told; `theirs` and `told` the same for other leads (see tellOwners);
+ * `unchecked` what the last look could not tell. */
+const emptyState = () => ({routines: {}, seen: {}, changes: {}, theirs: {}, told: [], listed: {}, leaving: {}, wokenAt: {}, urgentTold: {}, badReminders: {}, jobs: {}, running: {}, ended: [], wakes: {day: '', n: 0}, unchecked: {}});
 
 /** The defaults with what was changed laid over them. One broken routine is reported and left out, not the others. */
 export const merged = stored => {
@@ -179,7 +189,7 @@ export const merged = stored => {
       // `since` is when it was last set: a time that came round after that is owed, even before the first look.
       routines[name] = {...checkedRoutine(name, given), ...(given.since && {since: given.since})};
     } catch (error) {
-      broken.push(`Routine ${name} cannot run: ${error.message}`);
+      broken.push({name, why: error.message});
     }
   }
   return {settings, routines, reminders: stored.reminders ?? [], broken};
@@ -192,31 +202,57 @@ const described = fields => {
   return flat(`Set ${parts.join('; ')}`, 220);
 };
 
-const failedText = failed => `Could not check ${list(failed.map(f => `${f.check} (${f.why})`))}.`;
+const failedText = failed => `Could not check ${byCause(failed).map(c => `${c.checks} (${c.why})`).join('; ')}.`;
+/** What could not be checked is a finding of its own, so a run is only a failure when it went wrong itself. */
+const COULD_NOT = /(?: ?Could not check|(?<=^Synced), but could not read) .*$/;
+const failedItself = run => !run.ok && !COULD_NOT.test(run.result);
 
 /** Whether a wake for a set time is now too late to be of use. A morning is still a morning until noon. */
 const tooLate = (name, due, at) => at > Math.max(due + TOO_LATE, name === 'morning' ? new Date(due).setHours(12, 0, 0, 0) : 0);
 const skippedText = (due, why) => `Skipped: it was due ${when(due)}, and ${why} until too late.`;
 
-/** What is wrong with the routines themselves, in sentences: for `now`, `health` and the page. */
+/** What cannot be checked now, one finding for each reason, whichever and however many routines ran into it. */
+const uncheckedIn = ({routines}, state) => {
+  const wanted = Object.values(state.unchecked ?? {}).filter(u => Object.values(routines).some(r => r.on && r.check.includes(u.by)));
+  return byCause(wanted.toSorted((a, b) => (a.check < b.check ? -1 : 1))).map(({why, checks, same}) => {
+    const since = Math.min(...same.map(u => u.since));
+    const ofSync = same.every(u => u.by === 'sync');
+    const owner = why === 'offline' ? {who: 'self', does: 'It is looked at again once the Mac is online'}
+      : same[0].yours ? {who: 'you', ...same[0].yours}
+      : ofSync ? {who: 'self', does: 'The next sync tries again'}
+      : {who: 'lead', does: 'Find out why, and report none of it as fine until then'};
+    return {key: uncheckedKey(why), text: `Could not check ${checks} since ${when(since)} (${why})`, why, since, unchecked: true, ...(ofSync && {ofSync}), ...owner};
+  });
+};
+
+/** What is wrong with the routines themselves, as findings (see findings.mjs): for `now`, `health` and the page. */
 export const routineProblems = (config, state, now) => {
-  const found = [...config.broken];
-  if (!state.lastTick) found.push('Routines have never run: the scheduler has not looked yet');
-  else if (now - state.lastTick > STALE) found.push(`Routines have not run since ${when(state.lastTick)}`);
-  for (const [id, why] of Object.entries(state.badReminders ?? {})) found.push(`Routine reminder ${id} could not be delivered: ${why}`);
-  if (state.error) found.push(`Routines have been failing since ${when(state.error.at)}: ${state.error.text}`);
+  const found = config.broken.map(({name, why}) => ({key: `routine-broken:${name}`, text: `Routine ${name} cannot run: ${why}`, who: 'lead', does: 'Set it right with `routineSet`'}));
+  const lead = (key, text, does) => found.push({key, text, who: 'lead', does});
+  const self = (key, text, does) => found.push({key, text, who: 'self', does});
+  // Without the scheduler nothing reaches the lead, so only the owner is there to see it.
+  const stopped = (key, text) => found.push({key, text, who: 'you', does: 'Say “restart Huskyline” in the lead chat', fix: {what: 'lead', label: 'Open the lead chat'}});
+  if (!state.lastTick) stopped('routines-stopped', 'Routines have never run: the scheduler has not looked yet');
+  else if (now - state.lastTick > STALE) stopped('routines-stopped', `Routines have not run since ${when(state.lastTick)}`);
+  for (const [id, why] of Object.entries(state.badReminders ?? {})) lead(`reminder:${id}`, `Routine reminder ${id} could not be delivered: ${why}`, `Tell ${OWNER} what it says, then cancel it with \`remindCancel\``);
+  if (state.error) stopped('routines-failing', `Routines have been failing since ${when(state.error.at)}: ${state.error.text}`);
   for (const [name, routine] of Object.entries(config.routines)) {
     const last = routine.on && state.routines[name]?.lastRun;
-    if (last && !last.ok) found.push(`Routine ${name} at ${when(last.at)}: ${last.result}`);
+    if (!last || !failedItself(last)) continue;
+    const text = `Routine ${name} at ${when(last.at)}: ${last.result}`;
+    // A sync that has not worked for a day is told by `health`.
+    if (routine.check.includes('sync')) self(`routine:${name}`, text, 'The next sync makes up for it');
+    else lead(`routine:${name}`, text, 'Run it again with `routineRun`');
   }
-  for (const m of state.missed.filter(m => now - m.caughtUp < DAY)) {
-    found.push(`Routine ${m.routine} was missed at ${when(m.due)} and ${m.skipped ? 'was skipped: too late to be of use' : `ran late, at ${clock(m.caughtUp)}`}`);
+  found.push(...uncheckedIn(config, state));
+  const {pending, sent} = state;
+  if (pending && now - pending.at > LONGEST_HOLD && !HELD_ON_PURPOSE.includes(pending.heldFor)) {
+    const text = `Routine message for the lead has waited since ${when(pending.at)}: ${pending.held ?? 'not sent yet'}`;
+    if (pending.heldFor === UNREACHABLE) found.push({key: 'lead-unreachable', text, who: 'you', does: 'Close the lead chat and open it again', fix: {what: 'lead', label: 'Open the lead chat'}});
+    else self('message-waits', text, 'It goes out by itself');
   }
-  if (state.pending && now - state.pending.at > LONGEST_HOLD) {
-    found.push(`Routine message for the lead has waited since ${when(state.pending.at)}: ${state.pending.held ?? 'not sent yet'}`);
-  }
-  if (state.sent && now - state.sent.at > LONGEST_HOLD) found.push(`Routine message sent ${when(state.sent.at)} has not been read by the lead`);
-  if (state.limitHit === dayOf(now)) found.push(`Routine wake limit of ${config.settings.limit} a day was reached; changes are held until tomorrow`);
+  if (sent && now - sent.at > LONGEST_HOLD) self('message-unread', `Routine message sent ${when(sent.at)} has not been read by the lead`, 'The lead reads it when it is done with what it is at');
+  if (state.limitHit === dayOf(now)) self('wake-limit', `Routine wake limit of ${config.settings.limit} a day was reached`, 'Changes go out tomorrow; what is urgent still comes as a notification');
   return found;
 };
 
@@ -264,7 +300,9 @@ export const wakeMessage = ({id, names, triggers, news, tasks, sections, failed,
   const forNews = Math.max(room - full.reduce((a, b) => a + b, 0), Math.floor(room * 0.6));
   const fresh = [];
   const told = [];
-  for (const item of news.toSorted((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)))) {
+  // What cannot be checked never gets cut: nothing else in the message says so then.
+  const rank = n => (n.key?.startsWith(`health:${uncheckedKey('')}`) ? 2 : Number(Boolean(n.urgent)));
+  for (const item of news.toSorted((a, b) => rank(b) - rank(a))) {
     const line = `- ${flat(item.text, 260)}`;
     if (sizeOf(fresh) + line.length + 1 > forNews) break;
     fresh.push(line);
@@ -379,6 +417,13 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     await tell(`Wake limit reached, and something is urgent: ${urgent[0].text}${urgent.length > 1 ? ` (and ${urgent.length - 1} more)` : ''}`);
   };
 
+  /** Keeps what one check could not tell just now, and since when. What it can tell again is forgotten. */
+  const noteUnchecked = (state, by, failed) => {
+    const before = state.unchecked;
+    state.unchecked = Object.fromEntries(Object.entries(before).filter(([, u]) => u.by !== by));
+    for (const {check, why, yours} of failed) state.unchecked[`${by}:${check}`] = {by, check, why, since: before[`${by}:${check}`]?.since ?? now(), ...(yours && {yours})};
+  };
+
   /** Runs each wanted check once. What cannot be checked is named, never taken for fine. */
   const look = async (names, state, settings, cache) => {
     const found = {sections: [], events: [], failed: [], checked: []};
@@ -387,20 +432,23 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       const check = checks[name];
       // What runs on its own gives no facts here.
       if (!check || check.start) continue;
-      if (check.online && !up) {
-        found.failed.push({check: name, why: 'offline'});
-        continue;
-      }
-      try {
+      const own = [];
+      let threw = false;
+      if (check.online && !up) own.push({check: name, why: 'offline'});
+      else try {
         cache[name] ??= check.run({now: now(), settings, ended: state.ended, lastSync: state.lastSync});
         const {sections = [], events = [], failed = []} = await cache[name];
         found.sections.push(...sections);
         found.events.push(...events.map(e => ({...e, check: name})));
-        found.failed.push(...failed);
+        own.push(...failed);
         if (!failed.length) found.checked.push(name);
       } catch (error) {
-        found.failed.push({check: name, why: flat(error.message, 120)});
+        threw = true;
+        own.push({check: name, why: flat(error.message, 120)});
       }
+      found.failed.push(...own);
+      // What the inbox itself lists is what the sync could not read, which is kept there.
+      noteUnchecked(state, name, name === 'inbox' && !threw ? [] : own);
     }
     return found;
   };
@@ -416,13 +464,23 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     const at = now();
     const before = state.ended.length;
     const current = new Map(running.map(r => [`${r.kind}:${r.pid}`, r]));
+    for (const [key, r] of current) state.running[key] ??= {kind: r.kind, what: r.what, since: at - r.minutes * MINUTE};
     for (const [key, release] of Object.entries(state.running)) {
       if (current.has(key)) continue;
-      const result = await outcome(release).catch(() => ({shipped: null}));
-      state.ended.push({key: `${key}:${release.since}`, ...release, at, ...result});
+      state.leaving[key] = {...release, goneAt: at};
       delete state.running[key];
     }
-    for (const [key, r] of current) state.running[key] ??= {kind: r.kind, what: r.what, since: at - r.minutes * MINUTE};
+    for (const [key, {goneAt, ...release}] of Object.entries(state.leaving)) {
+      // A script forks copies of itself, and one that failed is started again: the release goes on in the other process.
+      const goesOn = Object.entries(state.running).find(([, r]) => r.kind === release.kind && r.what === release.what)?.[1];
+      if (goesOn) goesOn.since = Math.min(goesOn.since, release.since);
+      else {
+        const result = await outcome(release).catch(() => ({shipped: null}));
+        if (result.shipped === false && at - goneAt < TAG_WITHIN) continue;
+        state.ended.push({key: `${key}:${release.since}`, ...release, at: goneAt, ...result});
+      }
+      delete state.leaving[key];
+    }
     const ended = state.ended.length > before;
     state.ended = state.ended.filter(e => at - e.at < DAY);
     return ended;
@@ -484,7 +542,6 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       const result = skippedText(due, 'it could not reach the lead');
       state.pending.reasons = state.pending.reasons.filter(r => r.key || r.routine !== routine);
       if (!state.pending.reasons.some(r => r.routine === routine)) state.pending.routines = state.pending.routines.filter(n => n !== routine);
-      state.missed = [...state.missed.filter(m => m.routine !== routine), {routine, due, caughtUp: now(), skipped: true}];
       (state.routines[routine] ??= {}).lastRun = {at: now(), ok: true, result};
       await note({type: 'skipped', routine, why: 'too late', text: result});
     }
@@ -492,6 +549,9 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
   };
 
   const wakesToday = state => (state.wakes.day === dayOf(now()) ? state.wakes.n : 0);
+
+  /** Whether these wait for the next of the hourly wakes of the quiet hours. */
+  const collects = (state, chat, items) => now() - (state.wokenAt[chat] ?? 0) < HOUR && !items.some(ofProduction);
 
   /** Moves changes that wait to the message for the lead, unless the hour or the day's limit says to hold them. */
   const offer = async (name, state, settings, manual) => {
@@ -526,8 +586,6 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     const missed = !manual && at - due > GAP;
     const daily = !routine.every && routine.wake === 'always';
     const skipped = missed && daily && tooLate(name, due, at);
-    // One line for each routine, however many times the Mac slept.
-    if (missed) state.missed = [...state.missed.filter(m => m.routine !== name), {routine: name, due, caughtUp: at, ...(skipped && {skipped})}];
     if (skipped) {
       const result = skippedText(due, 'the Mac was asleep or Huskyline off');
       kept.lastRun = {at, ok: true, result};
@@ -554,6 +612,9 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     for (const [key, change] of Object.entries(state.changes)) {
       if (found.checked.includes(change.check) && !present.has(key)) delete state.changes[key];
     }
+    for (const [key, item] of Object.entries(state.theirs)) {
+      if (found.checked.includes(item.check) && !present.has(key)) delete state.theirs[key];
+    }
     let result;
     let fresh = [];
     if (routine.wake === 'never') {
@@ -563,7 +624,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         : own.length ? 'Sync started' : 'Nothing to report';
     } else {
       const onItsWay = new Set([state.pending, state.sent?.pending].flatMap(p => p?.reasons ?? []).map(r => r.key));
-      fresh = found.events.filter(e => !state.seen[e.key] && !state.changes[e.key] && !onItsWay.has(e.key));
+      fresh = found.events.filter(e => !state.seen[e.key] && !state.changes[e.key] && !state.theirs[e.key] && !onItsWay.has(e.key));
       // Still there, so still not to be said again.
       for (const e of found.events) if (state.seen[e.key]) state.seen[e.key] = at;
       for (const e of fresh) state.changes[e.key] = {text: flat(e.text, 260), ...weight(e), check: e.check, since: at};
@@ -582,7 +643,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
 
   const hold = async (state, why, text) => {
     if (state.pending.held === text) return;
-    state.pending.held = text;
+    Object.assign(state.pending, {held: text, heldFor: why});
     await note({type: 'skipped', routine: state.pending.routines.join(', '), why, text, wake: state.pending.id});
   };
 
@@ -603,6 +664,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       else if (!mine?.done && now() - job.at >= SYNC_LIMIT) await end(false, `The ${name} from ${clock(job.at)} was not done after an hour, so it was given up.`);
       else if (mine?.done) {
         const unread = (mine.result?.sources ?? []).filter(s => !s.checked);
+        if (!mine.error) noteUnchecked(state, name, unread.map(s => ({check: s.source, why: s.why})));
         if (mine.error) await end(false, `The ${name} failed: ${flat(mine.error.message, 200)}`);
         else if (unread.length) await end(false, flat(`Synced, but could not read ${list(unread.map(s => `${s.source} (${s.why})`))}.`, 300));
         else await end(true, 'Synced.');
@@ -635,7 +697,66 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     }
   };
 
-  /** Gets the one waiting message to the lead: opens a chat when there is none, and waits while it is busy. */
+  /**
+   * What belongs to a lead for some projects goes to its chat, and to nobody else, while that is open. `state.theirs` holds
+   * it until then, `state.told` until it was read.
+   */
+  const tellOwners = async (state, {settings, routines}) => {
+    if (!lead.owner) return;
+    const told = [];
+    for (const one of state.told) {
+      const is = await lead.check(one);
+      if (is === 'waiting') told.push(one);
+      else if (is === 'lost') for (const item of one.items) state.theirs[item.key] = item;
+    }
+    state.told = told;
+    const {pending} = state;
+    const quiet = inQuiet(settings.quiet, now());
+    for (const item of pending?.reasons.filter(r => r.key) ?? []) {
+      if ((quiet && !pending.manual && !cannotWait(item)) || !(await lead.owner(item))) continue;
+      state.theirs[item.key] = {...item, ...(pending.manual && {manual: true})};
+      pending.reasons = pending.reasons.filter(r => r !== item);
+    }
+    if (pending && !pending.reasons.length) delete state.pending;
+
+    const groups = new Map();
+    for (const item of Object.values(state.theirs)) {
+      if (quiet && !item.manual && !cannotWait(item)) continue;
+      const chat = await lead.owner(item);
+      if (chat) groups.set(chat.id, {chat, items: [...(groups.get(chat.id)?.items ?? []), item]});
+      else {
+        // Closed in the meantime, so it is the main lead's again.
+        delete state.theirs[item.key];
+        addToPending(state, item.routine, item, false);
+      }
+    }
+    if (!groups.size || !(await online())) return;
+    for (const {chat, items} of groups.values()) {
+      if (wakesToday(state) >= settings.limit && !items.some(i => i.exempt)) {
+        await warnUrgent(state, items);
+        continue;
+      }
+      if (quiet && !items.some(i => i.manual) && collects(state, chat.id, items)) continue;
+      for (const item of items) item.waitsSince ??= now();
+      if ((await lead.busy(chat)) && now() - Math.min(...items.map(i => i.waitsSince)) < LONGEST_HOLD) continue;
+      const names = [...new Set(items.map(i => i.routine))];
+      const id = newId('r');
+      const message = wakeMessage({id, now: now(), names, triggers: [], news: items, failed: [], sections: [], tasks: names.flatMap(n => routines[n]?.task || [])});
+      const sent = await lead.send(chat, message.text, id);
+      if (!sent) continue;
+      state.told.push({...sent, at: now(), items: message.told});
+      state.wokenAt[chat.id] = now();
+      state.wakes = {day: dayOf(now()), n: wakesToday(state) + 1};
+      for (const item of message.told) {
+        state.seen[item.key] = now();
+        delete state.theirs[item.key];
+      }
+      await save(state);
+      await note({type: 'sent', routine: names.join(', '), wake: id, reasons: message.told.map(r => flat(r.text)), size: message.text.length, text: `Woke the lead chat “${flat(chat.title ?? '', 60)}”`});
+    }
+  };
+
+  /** Gets the one waiting message to the main lead: opens a chat when there is none, and waits while it is busy. */
   const deliver = async (state, {settings, routines}, cache) => {
     if (state.sent) {
       const is = await lead.check(state.sent);
@@ -645,6 +766,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         state.following = {id: state.sent.pending.id, chat: state.sent.chat, at: state.sent.at};
       } else {
         // Its chat closed before reading it, so it is sent again.
+        for (const key of state.sent.listed ?? []) delete state.listed[key];
         const back = state.sent.pending;
         state.pending = {...back, reasons: [...back.reasons, ...(state.pending?.reasons ?? [])], routines: [...new Set([...back.routines, ...(state.pending?.routines ?? [])])]};
         if (state.wakes.day === dayOf(state.sent.at)) state.wakes.n--;
@@ -662,7 +784,10 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         await warnUrgent(state, pending.reasons);
         return hold(state, 'daily limit', `Held: the daily limit of ${settings.limit} wakes was reached`);
       }
-      if (!pending.manual && !pending.reasons.some(cannotWait) && inQuiet(settings.quiet, now())) return hold(state, 'quiet hours', 'Held until the quiet hours end');
+      if (!pending.manual && inQuiet(settings.quiet, now())) {
+        if (!pending.reasons.some(cannotWait)) return hold(state, 'quiet hours', 'Held until the quiet hours end');
+        if (collects(state, 'main', pending.reasons)) return hold(state, 'quiet hours', `Collected until ${clock(state.wokenAt.main + HOUR)}: in the quiet hours the lead is woken once an hour`);
+      }
     }
     // So that the morning's meetings are this morning's, but never for longer than a sync may take.
     if (Object.values(state.jobs).some(j => now() - j.at < SYNC_WAIT) && pending.routines.some(n => routines[n]?.check.includes('inbox'))) {
@@ -680,14 +805,14 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         if (now() - state.deafSince < DEAF_AFTER) return;
         if (!state.deafTold) await tell('A routine is waiting, but the lead chat cannot take messages. Close it and open it again.');
         state.deafTold = true;
-        return hold(state, 'lead unreachable', 'The open lead chat does not take messages: close and reopen it');
+        return hold(state, UNREACHABLE, 'The open lead chat does not take messages: close and reopen it');
       }
       if (opened.tries >= MOST_OPENS) {
         if (opened.tries === MOST_OPENS) {
           state.opened.tries++;
           await tell('A routine is waiting, but no lead chat could be opened.');
         }
-        return hold(state, 'lead unreachable', `No lead chat could be opened after ${MOST_OPENS} tries`);
+        return hold(state, UNREACHABLE, `No lead chat could be opened after ${MOST_OPENS} tries`);
       }
       // Written down before opening, so that neither a restart nor another server opens a second one.
       state.opened = {at: now(), tries: opened.tries + 1};
@@ -696,7 +821,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         await lead.open();
         await note({type: 'open', routine: pending.routines.join(', '), wake: pending.id, text: 'Opened a lead chat; the message follows once it listens'});
       } catch (error) {
-        await hold(state, 'lead unreachable', `A lead chat could not be opened: ${flat(error.message, 120)}`);
+        await hold(state, UNREACHABLE, `A lead chat could not be opened: ${flat(error.message, 120)}`);
       }
       return;
     }
@@ -715,6 +840,16 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     const news = new Map(pending.reasons.filter(r => r.key).map(r => [r.key, r]));
     for (const [key, change] of Object.entries(state.changes)) news.set(key, {...change, key});
     for (const e of found.events) if (news.has(e.key) || !state.seen[e.key]) news.set(e.key, {key: e.key, text: flat(e.text, 260), ...weight(e), check: e.check});
+    // Another lead hears of its own, and this one only that it did.
+    const theirs = [];
+    for (const [key, item] of news) {
+      if (!lead.owner || !(await lead.owner(item))) continue;
+      state.theirs[key] = {...item, routine: item.routine ?? pending.routines[0]};
+      delete state.changes[key];
+      news.delete(key);
+    }
+    if (lead.owner) for (const e of found.events) if (await lead.owner(e)) theirs.push(flat(e.text, 160));
+    if (theirs.length) found.sections.push({title: 'With the lead chat of that project, which was told: leave these to it', lines: theirs});
     // What waited and no longer holds, by a check that could look, is not news any more.
     const present = new Set(found.events.map(e => e.key));
     for (const [key, item] of news) {
@@ -728,15 +863,32 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       delete state.pending;
       return;
     }
+    // What is over and was in an earlier message is not told again.
+    const once = [];
+    const sections = found.sections.map(({title, lines}) => {
+      const left = lines.flatMap(l => {
+        if (typeof l === 'string') return [l];
+        if (state.listed[l.once]) return [];
+        once.push(l);
+        return [l.text];
+      });
+      return {title, lines: left.length || !lines.length ? left : ['nothing you were not told already']};
+    });
     const {text, told} = wakeMessage({
-      id, now: now(), names: pending.routines, triggers: triggers.map(r => r.text), news: [...news.values()], failed: found.failed, sections: found.sections,
+      id, now: now(), names: pending.routines, triggers: triggers.map(r => r.text), news: [...news.values()], sections,
+      // One cause is said once, but each check it keeps from being done is named: here, unless the news above does.
+      failed: found.failed.filter(f => !news.get(`health:${uncheckedKey(f.why)}`)?.text.includes(f.check)),
       tasks: pending.routines.flatMap(n => routines[n]?.task || []),
     });
     const sent = await lead.send(chat, text, id);
     if (!sent) return;
     delete pending.held;
+    delete pending.heldFor;
     delete pending.busySince;
-    state.sent = {...sent, at: now(), pending: {...pending, reasons: [...triggers, ...told]}};
+    const listed = once.filter(l => text.includes(flat(l.text).slice(0, 80))).map(l => l.once);
+    for (const key of listed) state.listed[key] = now();
+    state.wokenAt.main = now();
+    state.sent = {...sent, at: now(), listed, pending: {...pending, reasons: [...triggers, ...told]}};
     delete state.pending;
     state.wakes = {day: dayOf(now()), n: wakesToday(state) + 1};
     // Told only what is really in the message; the rest waits for the next one.
@@ -769,7 +921,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     if (!turn?.done && now() - following.at < FOLLOW_FOR) return;
     await note({
       type: 'did', wake: following.id,
-      text: turn?.said ? flat(turn.said, 300) : turn ? 'It had not finished after half an hour' : 'What it did could not be read',
+      text: turn?.said ? flat(turn.said, 300) : turn?.joined ? `Done in one turn with a message of ${OWNER}, which came before the lead had said what it did` : turn?.done ? 'It ended without a word' : turn ? 'It had not finished after half an hour' : 'What it did could not be read',
       ...(turn?.calls && {calls: turn.calls, dollars: Math.round(turn.cost * 1000) / 1000}),
     });
     delete state.following;
@@ -808,11 +960,11 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       await note({type: 'skipped', why: 'asleep', text: `Nothing ran from ${when(state.lastTick)} to ${when(at)}: the Mac was asleep or Huskyline was not running`});
     }
     state.lastTick = at;
-    state.missed = state.missed.filter(m => at - m.caughtUp < DAY);
     for (const told of [state.seen, state.urgentTold]) for (const [key, last] of Object.entries(told)) if (at - last > DAY) delete told[key];
+    // What it stands for is listed for a day after it happened, so it has to be known a little longer.
+    for (const [key, last] of Object.entries(state.listed)) if (at - last > 2 * DAY) delete state.listed[key];
     // Nothing is kept of a removed routine, so that one added again under its name starts afresh.
     for (const name of Object.keys(state.routines)) if (!Object.hasOwn(routines, name)) delete state.routines[name];
-    state.missed = state.missed.filter(m => Object.hasOwn(routines, m.routine));
     if (!Object.values(routines).some(r => r.on && r.check.includes('sync'))) delete state.lastSync;
     const released = await followReleases(state);
     await remind(settled, state);
@@ -839,6 +991,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     await followJobs(state);
     await save(state);
     await followUp(state);
+    await tellOwners(state, settled);
     await deliver(state, settled, cache);
     await save(state);
     return result;
@@ -872,6 +1025,8 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
 
   return {
     tick,
+    /** What the lead was really told, by key. */
+    told: async () => (await loadState()).seen,
 
     /** Runs the watching routines that have this check now, for something that cannot wait for their next time. */
     soon: check => inTurn(async () => {
@@ -962,6 +1117,9 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       return {cancelled: id};
     }),
 
+    /** The releases that ended in the last day. */
+    ended: async () => (await loadState()).ended,
+
     /** Everything the page and `routines` show. `day` picks whose timeline, today when left out. */
     view: async ({day} = {}) => {
       const [{settings, routines, reminders, broken}, state, log] = await Promise.all([config(), loadState(), readLog()]);
@@ -978,6 +1136,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         day: wanted,
         days: [...new Set(log.map(e => dayOf(e.at)).concat(dayOf(at)))].sort().reverse().slice(0, 14),
         problems: routineProblems({settings, routines, broken}, state, at),
+        running: Boolean(state.lastTick) && at - state.lastTick <= STALE,
         settings,
         wakesToday: wakesToday(state),
         quietNow: inQuiet(settings.quiet, at),
@@ -989,7 +1148,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
           const next = !routine.on ? null : routine.every
             ? Math.max(at, (kept.ran ?? at) + routine.every * MINUTE)
             : Math.min(...routine.at.map(t => nextSlot(t, routine.days, at)));
-          return {name, ...routine, builtIn: Object.hasOwn(DEFAULTS.routines, name), next, lastRun: kept.lastRun ?? null};
+          return {name, ...routine, builtIn: Object.hasOwn(DEFAULTS.routines, name), next, lastRun: kept.lastRun ? {...kept.lastRun, short: kept.lastRun.result.replace(COULD_NOT, '')} : null};
         }),
         reminders: reminders.toSorted((a, b) => a.at - b.at),
         timeline,

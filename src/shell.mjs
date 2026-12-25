@@ -4,7 +4,7 @@
  * It never runs anything. What only the shell can know, such as a variable set elsewhere, is ANY.
  *
  * A list is an array of pipelines, a pipeline an array of stages. A stage is `{words, reads, writes, body}` for a program,
- * or also has `group` (a list, for `( )`, `{ }`, loops and conditions). A word is an array of parts: `{text, quoted}`,
+ * or also has `here` (the word behind `<<<`) or `group` (a list, for `( )`, `{ }`, loops and conditions). A word is an array of parts: `{text, quoted}`,
  * `{name}` for a variable or `{list}` for `$( )`.
  */
 export const ANY = '\0';
@@ -131,6 +131,7 @@ export const parse = source => {
         const target = readWord();
         if (sign.startsWith('<<') && sign !== '<<<') bodies.push({stage, end: target.map(p => p.text ?? '').join(''), tabs: sign === '<<-'});
         else if (sign === '<') stage.reads.push(target);
+        else if (sign === '<<<') stage.here = target;
         else if (sign.startsWith('>') && from !== '2') stage.writes.push(copy ? null : target);
         continue;
       }

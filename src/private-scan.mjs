@@ -8,7 +8,7 @@ import {homedir} from 'node:os';
 const USER = homedir().split('/').at(-1);
 const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Addresses and hosts that are nobody's, by the rules for examples and tests. */
-const NOBODY = /@(?:[\w-]+\.)*(?:example\.(?:com|org|net)|test|local|localhost|invalid|x\.com|shop\.app)\b|^(?:git|user|t)@/i;
+const NOBODY = /@(?:[\w-]+\.)*(?:example(?:\.(?:com|org|net))?|test|local|localhost|invalid|x\.com|shop\.app)\b|^(?:git|user|t)@/i;
 
 const SHAPES = [
   {kind: 'a home folder', find: /\/Users\/(?!name\b|you\b|kim\b|alexandrasample\b|Shared\b|x\b|me\b)[A-Za-z][\w.-]+/g},
@@ -17,7 +17,8 @@ const SHAPES = [
   // The blocks set aside for documents and tests, and this Mac itself.
   {kind: 'an address of a machine', find: /(?<![\d.])(?!127\.|0\.0\.0\.0|255\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/g},
   {kind: 'a Slack id', find: /\b[CUTDG]0[A-Z0-9]{8,}\b/g},
-  {kind: 'a key', find: /\b(?:sk-(?:ant|proj)-[\w-]{20,}|sk_live_\w{16,}|gh[pousr]_[A-Za-z0-9]{36}|xox[abps]-\d{8,}-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|phx_\w{30,})/g},
+  // GitHub refuses a push for one of these, made up or not, so none is ever fine: a test puts its own together as it runs.
+  {kind: 'a key', always: true, find: /\b(?:sk-(?:ant|proj)-[\w-]{16,}|(?:[sr]k|pk)_(?:live|test)_\w{10,}|whsec_\w{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}|xox[abeprs]-\d{8,}-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|ph[cx]_\w{30,}|GOCSPX-[\w-]{20,}|SG\.[\w-]{16,}\.[\w-]{16,})/g},
 ];
 
 /** A list as a person keeps it: one word or name to a line, `#` starts a remark. */
@@ -25,7 +26,8 @@ export const wordsIn = text => text.split('\n').map(l => l.replace(/(?:^|\s)#.*$
 
 /**
  * Every hit in `text`: {line, kind, found}. A word counts alone or as a part of a name like `acmeBilling`, `acme-web` or
- * `ACME_KEY`, but not inside another word. `fine` holds texts that were looked at and may stay.
+ * `ACME_KEY`, but not inside another word. `fine` holds texts that were looked at and may stay;
+ * a key never may.
  */
 export const scan = (text, words, {fine = []} = {}) => {
   const patterns = [
@@ -38,6 +40,6 @@ export const scan = (text, words, {fine = []} = {}) => {
     }),
     ...SHAPES,
   ];
-  return text.split('\n').flatMap((line, i) => patterns.flatMap(({kind, find, fine: nobody}) =>
-    [...line.matchAll(find)].filter(m => !nobody?.test(m[0]) && !fine.includes(m[0])).map(m => ({line: i + 1, kind, found: m[0]}))));
+  return text.split('\n').flatMap((line, i) => patterns.flatMap(({kind, find, fine: nobody, always}) =>
+    [...line.matchAll(find)].filter(m => !nobody?.test(m[0]) && (always || !fine.includes(m[0]))).map(m => ({line: i + 1, kind, found: m[0]}))));
 };

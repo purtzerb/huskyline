@@ -79,7 +79,11 @@ const until = async (wanted, what) => {
 
 /** For a person who asks: starts it now, whatever happened before. */
 export const startServer = async () => {
-  if ((await serverState()) === 'up') return;
+  if ((await serverState()) === 'up') {
+    const {data} = await fetch(`${BASE_URL}/api/version`, {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}', signal: AbortSignal.timeout(3000)}).then(r => r.json()).catch(() => ({}));
+    if (data && data !== DATA_DIR) throw new Error(`Port ${PORT} belongs to another Huskyline, perhaps one of another user of this Mac. Stop that one first, or set HUSKYLINE_PORT to another number`);
+    return;
+  }
   spawnServer();
   await until('up', `Huskyline did not start. See ${join(DATA_DIR, 'server.log')}`);
 };

@@ -154,7 +154,7 @@ test('a release, Jest or Metro of heavy work keeps it running, and over 10 GB th
   const probe = async () => ({at: 10_000, processes: [], ports: {}, simulators: {}, chats: [], cwds: {}, system: {cpuIdle: 90, pressure: 1, available: 80, swapUsed: 0, load: 1, writeRate: 0, diskFree: 500e9, waiting: 0}});
   const machine = createMachine({areas: () => [], probe, folder: w.home});
   await machine.look();
-  assert.match((await machine.view()).findings.map(f => f.text).join(), /Watchman holds 14 GB/);
+  assert.match((await machine.view()).handled.map(f => f.text).join(), /Watchman holds 14 GB/);
   await w.free();
   assert.equal(await w.shutDowns(), 1);
   assert.equal(await w.stuck(), null);

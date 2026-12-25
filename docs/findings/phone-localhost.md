@@ -4,7 +4,7 @@
 
 ## What you see
 
-On the phone, a browser block opens `http://localhost:4727` of the Mac. Simple servers answer. One that checks `Host` or `Origin` against its own port refuses.
+On the phone, a browser block opens the Mac's `http://localhost:4737`. Simple servers answer. One that checks `Host` or `Origin` against its own port refuses.
 
 ## Cause
 
@@ -17,7 +17,7 @@ own cookie.
 1. On the Mac, start a server on port 4000 that prints the `Host` header.
 2. On the phone, open a browser block on that Mac at `http://localhost:4000`.
 
-You would expect `localhost:4000`; it is another port.
+You would expect `localhost:4000`; you see another port.
 
 ## Fix on our side
 

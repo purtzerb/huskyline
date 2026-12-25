@@ -1,4 +1,4 @@
--- "Routines": what Huskyline does by the clock, what came of it, and your reminders.
+-- "Routines": what Huskyline does by the clock, what came of it, and your reminders. Only what they alone can end has a color.
 
 local ui = tern.ui
 local words = require("./words")
@@ -7,7 +7,7 @@ local WAKES = { always = "Always", changes = "Only when something changed", neve
 --- So many lines of a day before the rest is folded.
 local FIRST = 6
 
-local routines = { id = "routines", label = "Routines", title = "Routines", page = "/routines" }
+local routines = { id = "routines", label = "Routines", title = "Routines" }
 
 function routines.new()
 	return { busy = {} }
@@ -45,7 +45,7 @@ local function routine(vs, h, r)
 	local last = r.lastRun
 	return ui.node("card", { key = `r-{r.name}`, head = r.name, meta = schedule(r), min = { w = 1 } }, { ui.node("col", { key = "in", gap = "sm" }, {
 		words.muted(if r.on then `Next {words.when(r.next)}` else "Turned off"),
-		words.plain(if last then `Last {words.when(last.at)}: {last.result}` else "Has not run yet.", if last and not last.ok then "error" else ""),
+		words.plain(if last then `Last {words.when(last.at)}: {last.short}` else "Has not run yet."),
 		ui.node("row", { key = "do", gap = "sm" }, {
 			ui.button(if r.on then "On" else "Off", { key = "on", size = "sm", on = r.on, icon = "power", busy = vs.busy[r.name], title = if r.on then `Turn {r.name} off` else `Turn {r.name} on`, actions = { click = h.tap("set", `{if r.on then "off" else "on"}:{r.name}`) } }),
 			ui.button("Run now", { key = "run", size = "sm", icon = "play", busy = vs.busy[r.name], actions = { click = h.tap("run", r.name) } }),
@@ -71,7 +71,7 @@ local function happened(h, e, key: string)
 		for i, reason in e.reasons do
 			reasons[i] = words.muted(reason)
 		end
-		local lines = { words.plain(`{e.routine}: {e.text}`, if e.ok == false then "error" else ""), h.fold(`why-{e.wake}`, "Why", reasons) }
+		local lines = { words.plain(`{e.routine}: {e.text}`), h.fold(`why-{e.wake}`, "Why", reasons) }
 		if e.did then
 			table.insert(lines, words.plain(`Lead: {e.did.text}`))
 			if e.did.calls then
@@ -84,8 +84,8 @@ local function happened(h, e, key: string)
 	end
 	local skipped = e.type == "skipped"
 	return entry(key, e.at, {
-		words.plain(`{e.routine or ""}{if skipped then `: skipped ({e.why})` else ""}`, if skipped then "warning" else "muted"),
-		words.plain(e.text or "", if e.ok == false then "error" elseif e.late then "warning" else ""),
+		words.muted(`{e.routine or ""}{if skipped then `: skipped ({e.why})` else ""}`),
+		words.plain(e.text or ""),
 	})
 end
 
@@ -106,7 +106,7 @@ local function timeline(h, entries): { any }
 		local key = `e{math.floor(e.at)}-{#rows}`
 		table.insert(rows, if last > i then entry(key, e.at, {
 			words.muted(`{e.routine}: {last - i + 1} times since {words.clock(entries[last].at)}`),
-			words.plain(e.text or "", if e.ok == false then "error" else ""),
+			words.plain(e.text or ""),
 		}) else happened(h, e, key))
 		i = last + 1
 	end
@@ -130,19 +130,23 @@ end
 local function map_card(h, map)
 	local nodes = {
 		words.muted(`{if map.checkedAt then `Checked {words.when(map.checkedAt)}` else "Not checked yet"} · next {words.when(map.next)}{if map.running then " · running now" else ""}`),
-		words.plain(map.result or "", if map.failed then "error" else ""),
+		words.plain(map.result or ""),
 	}
-	for _, f in map.forLead do
-		table.insert(nodes, words.plain(f.text, "warning"))
+	local lead = {}
+	for i, f in map.forLead do
+		lead[i] = f.text
 	end
 	if #map.unpushed > 0 then
-		table.insert(nodes, words.plain(`Not on origin: {table.concat(map.unpushed, ", ")}`, "error"))
+		table.insert(lead, `Not on origin: {table.concat(map.unpushed, ", ")}`)
+	end
+	if #lead > 0 then
+		table.insert(nodes, h.fold("map-lead", `{words.count(#lead, "thing")} for the lead to settle`, list(lead, "muted")))
 	end
 	if #map.overdue > 0 then
-		table.insert(nodes, h.fold("map-overdue", `{words.count(#map.overdue, "fact")} not confirmed for two months`, list(map.overdue, "muted")))
+		table.insert(nodes, h.fold("map-overdue", `{words.count(#map.overdue, "fact")} not confirmed in two months`, list(map.overdue, "muted")))
 	end
 	if #map.withheld > 0 then
-		table.insert(nodes, h.fold("map-withheld", `{#map.withheld} held back as looking like they hold a secret`, list(map.withheld, "muted")))
+		table.insert(nodes, h.fold("map-withheld", `{#map.withheld} held back as possibly containing a secret`, list(map.withheld, "muted")))
 	end
 	if #map.waiting > 0 then
 		local notes = {}
@@ -166,35 +170,69 @@ local function map_card(h, map)
 	return ui.node("card", { key = "map", icon = "compass", head = "Project map", min = { w = 1 } }, { ui.node("col", { key = "in", gap = "sm" }, nodes) })
 end
 
-function routines.view(vs, h): { any }
-	local data = vs.data
-	local bad = #data.problems > 0
-	local nodes = { h.head(
-		if bad then words.count(#data.problems, "problem") .. " with routines" else "Routines are running",
-		words.dots({ `{data.wakesToday} of {data.settings.limit} lead wakes used today`, data.settings.quiet and `quiet {data.settings.quiet.from}–{data.settings.quiet.to}{if data.quietNow then " (now)" else ""}` }, 2),
-		{ h.refresh() },
-		if bad then "error" else nil
-	) }
-	local now = list(data.problems, "error")
+--- How many things only they can end, for the number on the tab.
+function routines.count(vs): number
+	return if vs.data then #vs.data.forYou else 0
+end
+
+--- What only the owner can end, each with the button that does it.
+local function for_you(vs, h, f)
+	return ui.node("card", { key = f.key, icon = "warn", tone = "warning", head = "For you", min = { w = 1 } }, words.nodes(
+		words.plain(`{f.text}.`),
+		words.muted(`{f.does}.`),
+		if f.fix then ui.button(f.fix.label, { key = "fix", busy = vs.busy[f.fix.what], actions = { click = h.tap("fix", f.fix.what) } }) else nil
+	))
+end
+
+--- One calm line for what is taken care of. Opened, it says what each thing is and who is on it.
+local function calm(h, data)
+	local rows = {}
+	local function add(text: string, who: string)
+		table.insert(rows, ui.node("col", { key = `c{#rows}`, gap = "xs" }, { words.plain(text), words.muted(who) }))
+	end
+	for _, f in data.handled do
+		add(f.text, f.who)
+	end
 	if data.waiting then
-		table.insert(now, words.plain(`Waiting to reach the lead ({table.concat(data.waiting.routines, ", ")}): {data.waiting.why}.`, "warning"))
+		add(`Waiting to reach the lead ({table.concat(data.waiting.routines, ", ")})`, data.waiting.why)
 	end
 	if data.onItsWay then
-		table.insert(now, words.plain(`Sent to the lead, not read yet ({table.concat(data.onItsWay.routines, ", ")}).`, "warning"))
+		add(`Sent to the lead ({table.concat(data.onItsWay.routines, ", ")})`, "Not read yet")
 	end
-	if #data.heldChanges > 0 then
-		table.insert(now, h.fold("held", `{#data.heldChanges} held for later`, list(data.heldChanges, "muted")))
+	for _, text in data.heldChanges do
+		add(text, "Goes to the lead with its next message")
 	end
-	if #now > 0 then
-		table.insert(nodes, ui.node("col", { key = "now", gap = "sm" }, now))
+	local fine = if #data.forYou == 0 then "All fine. " else ""
+	if #rows == 0 then
+		return if fine ~= "" then ui.node("row", { key = "calm", gap = "sm", align = "center" }, { ui.node("icon", { name = "check", tone = "muted" }), words.muted("All fine") }) else nil
+	end
+	return h.fold("calm", `{fine}{words.count(#rows, "thing is", "things are")} being handled.`, { ui.node("col", { key = "handled", gap = "md" }, rows) })
+end
+
+function routines.view(vs, h): { any }
+	local data = vs.data
+	local nodes = words.nodes(
+		h.head(
+			if data.running then "Routines are running" else "Routines are not running",
+			words.dots({ `{data.wakesToday} of {data.settings.limit} lead wakes used today`, data.settings.quiet and `quiet {data.settings.quiet.from}–{data.settings.quiet.to}{if data.quietNow then " (now)" else ""}` }, 2),
+			{ h.refresh() }
+		),
+		calm(h, data)
+	)
+	for i, f in data.forYou do
+		table.insert(nodes, i + 1, for_you(vs, h, f))
 	end
 	if #data.reminders > 0 then
-		local rows = { ui.rule("Reminders") }
+		-- Most are notes the lead wrote to itself.
+		local rows, notes = { ui.rule("Reminders") }, {}
 		for _, r in data.reminders do
-			table.insert(rows, ui.node("row", { key = r.id, gap = "sm", align = "start" }, {
+			table.insert(if string.match(r.text, "^Lead%f[%W]") then notes else rows, ui.node("row", { key = r.id, gap = "sm", align = "start" }, {
 				ui.node("col", { gap = "xs", grow = 1, basis = 0 }, { words.plain(r.text), words.muted(words.dots({ words.when(r.at), r.by and `set by the chat “{r.by}”` }, 2)) }),
 				ui.button("Cancel", { size = "sm", busy = vs.busy[r.id], actions = { click = h.tap("cancel", r.id) } }),
 			}))
+		end
+		if #notes > 0 then
+			table.insert(rows, h.fold("notes", `{#notes} for the lead itself`, notes))
 		end
 		table.insert(nodes, ui.node("col", { key = "reminders", gap = "md" }, rows))
 	end
@@ -252,6 +290,10 @@ function routines.tap(vs, h, verb: string, arg: string)
 	elseif verb == "run" then
 		change(vs, h, arg, "/routines/run", { name = arg }, function(result)
 			return if type(result) == "table" and result.result then result.result else `{arg} ran`
+		end)
+	elseif verb == "fix" then
+		change(vs, h, arg, "/routines/fix", { what = arg }, function(result)
+			return if type(result) == "table" and result.done then result.done else "Done"
 		end)
 	elseif verb == "cancel" then
 		change(vs, h, arg, "/routines/cancel", { id = arg }, function()

@@ -1,7 +1,6 @@
-import {createReadStream} from 'node:fs';
 import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {createInterface} from 'node:readline';
+import {linesOf} from './files.mjs';
 import {expand, HOME, inBatches, loadConfig, SETTINGS} from './util.mjs';
 
 /** The folder names omp and Claude Code give the chats of a path. */
@@ -11,7 +10,7 @@ const LINES = 40;
 /** Where a chat was held, as it says itself near its beginning. */
 const heldIn = async file => {
   let n = 0;
-  for await (const line of createInterface({input: createReadStream(file), crlfDelay: Infinity})) {
+  for await (const line of linesOf(file)) {
     const cwd = line.match(/"cwd":("(?:[^"\\]|\\.)*")/)?.[1];
     if (cwd) return JSON.parse(cwd);
     if (++n === LINES) return null;

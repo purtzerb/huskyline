@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {listCopies, removeCopy} from '../src/copies.mjs';
-import {add, parse, setDone} from '../src/todos.mjs';
+import {add, change, parse} from '../src/todos.mjs';
 
 const LIST = `================ USER (priority) ================
 
@@ -39,7 +39,7 @@ test('reads sections, numbers, ticks, notes and nested steps', () => {
 test('ticking changes one box, nothing else, and keeps a backup', async () => {
   const {file, backups} = listFile();
   const [first] = parse(LIST);
-  await setDone({file, line: first.line, raw: first.raw, done: true}, backups);
+  await change({file, line: first.line, raw: first.raw, done: true}, backups);
   assert.equal(readFileSync(file, 'utf8'), LIST.replace('1. -[] First', '1. -[x] First'));
   assert.equal(readFileSync(join(backups, readdirSync(backups)[0]), 'utf8'), LIST);
 });
@@ -48,10 +48,34 @@ test('follows an item that moved, and refuses one that an agent rewrote', async 
   const {file, backups} = listFile();
   const [first] = parse(LIST);
   writeFileSync(file, `new line on top\n${LIST}`);
-  await setDone({file, line: first.line, raw: first.raw, done: true}, backups);
+  await change({file, line: first.line, raw: first.raw, done: true}, backups);
   assert.match(readFileSync(file, 'utf8'), /^1\. -\[x\] First thing$/m);
   writeFileSync(file, LIST.replace('First thing', 'Something else'));
-  await assert.rejects(setDone({file, line: first.line, raw: first.raw, done: true}, backups), /changed/);
+  await assert.rejects(change({file, line: first.line, raw: first.raw, done: true}, backups), /changed/);
+});
+
+test('details are written below their todo, read back as they are, and make no todo of their own', async () => {
+  const {file, backups} = listFile();
+  const write = (raw, before, after, done) => change({file, line: 0, raw, done, details: {before, after}}, backups);
+  const text = () => readFileSync(file, 'utf8');
+  assert.deepEqual(await write('1. -[] First thing', '', 'see the mail\n\n  - from Dana  \n[] ask Sam\n'), {raw: '1. -[] First thing', details: 'see the mail\n  - from Dana\n• [] ask Sam'});
+  assert.equal(text(), LIST.replace('First thing\n', 'First thing\n    see the mail\n      - from Dana\n    • [] ask Sam\n'));
+  // Read and written back it is the same; gone again, the list is as before.
+  await write('1. -[] First thing', 'see the mail\n  - from Dana\n• [] ask Sam', '');
+  assert.equal(text(), LIST);
+  await assert.rejects(write('2. -[x] Second thing', 'what it said once', 'mine'), /changed in the file/);
+  assert.equal(text(), LIST);
+  assert.equal((await write('  -[] a nested step', '', 'why', true)).raw, '  -[x] a nested step');
+  assert.match(text(), /  -\[x\] a nested step\n      why\n/);
+});
+
+test('what is written for the lead is marked in the file, and its words come without the mark', async () => {
+  const {file, backups} = listFile();
+  await add({file, section: 'USER', text: 'Change the staging password', forLead: true}, backups);
+  await add({file, section: 'USER', text: 'Lead: already marked', forLead: true}, backups);
+  await add({file, section: 'USER', text: 'Lead the walk on Sunday'}, backups);
+  const found = parse(readFileSync(file, 'utf8')).filter(i => i.number >= 40 && i.number < 100).map(i => [i.raw, i.text, i.forLead === true]);
+  assert.deepEqual(found, [['40. -[] lead: Change the staging password', 'Change the staging password', true], ['41. -[] Lead: already marked', 'already marked', true], ['42. -[] Lead the walk on Sunday', 'Lead the walk on Sunday', false]]);
 });
 
 test('a new item goes at the end of its section and never reuses a number', async () => {

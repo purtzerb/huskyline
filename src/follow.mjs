@@ -2,6 +2,15 @@ import {open, stat} from 'node:fs/promises';
 
 const CHUNK = 1 << 20;
 
+/** Taking in a day of chats is seconds of work. After this many milliseconds of it, over all files, all else gets its turn. */
+const AT_ONCE = 40;
+let since = 0;
+let pieces = Promise.resolve();
+const myTurn = () => (pieces = pieces.then(() => (performance.now() - since < AT_ONCE ? null : new Promise(done => setImmediate(() => {
+  since = performance.now();
+  done();
+})))));
+
 /** Reads a growing file of lines, each time only what was added. A file that was replaced or cut is read afresh. */
 export const follow = (file, make) => {
   let state = make();
@@ -28,6 +37,7 @@ export const follow = (file, make) => {
         const {bytesRead} = await handle.read(buffer, 0, Math.min(buffer.length, info.size - offset), offset);
         if (!bytesRead) break;
         offset += bytesRead;
+        await myTurn();
         let data = buffer.subarray(0, bytesRead);
         if (rest.length) data = Buffer.concat([rest, data]);
         let from = 0;

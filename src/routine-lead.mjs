@@ -1,4 +1,5 @@
-import {leadIsOpen, openLead} from './lead.mjs';
+import {isMain, leadIsOpen, openLead} from './lead.mjs';
+import {ownerOf} from './leads.mjs';
 import {maskOnce} from './mask.mjs';
 import {fileOf, handedOver, listeningLead, sendToLead, tail} from './talk.mjs';
 
@@ -36,7 +37,8 @@ export const turnAfter = (lines, wake) => {
   for (const {type, message} of all.slice(at + 1)) {
     // What the owner types afterwards is not part of the wake.
     if (type !== 'message') continue;
-    if (message.role === 'user') return {...turn, done: true};
+    // In the middle of the turn, the lead goes on with both, and what it says then is no longer only about the wake.
+    if (message.role === 'user') return {...turn, done: true, joined: true};
     if (message.role !== 'assistant') continue;
     turn.calls++;
     turn.cost += message.usage?.cost?.total ?? 0;
@@ -51,8 +53,13 @@ const linesOf = async id => tail(await fileOf({agent: 'omp', id}));
 
 export const leadOfChats = {
   listening: () => listeningLead(),
-  openButDeaf: leadIsOpen,
-  open: openLead,
+  /** The open chat of the lead for some projects that this is for, or null when it is the main one's. */
+  owner: async item => {
+    const lead = ownerOf(item);
+    return isMain(lead) ? null : listeningLead({lead, only: true});
+  },
+  openButDeaf: () => leadIsOpen(),
+  open: () => openLead(),
   send: (chat, text, wake) => sendToLead(text, {chat, name: wake}),
   check: handedOver,
   busy: async chat => busyIn(await linesOf(chat.id), Date.now()),

@@ -72,9 +72,9 @@ const give = (needs, type, item, {projects, labels}) =>
 
 /**
  * Hands over what needs the owner, few at a time: what is due or important, one poke, and one thing it is not sure about.
- * What needs them no longer is taken off again.
+ * What needs them no longer is taken off again. `may` looks once more, right now, whether a thing is still open.
  */
-export const handOver = async ({state, needs, todos, settings, projects, labels, now}) => {
+export const handOver = async ({state, needs, todos, settings, projects, labels, now, may}) => {
   let items = await needs.items();
   const sorted = sortInbox({state, todos, settings, now});
   const {pokes} = sorted;
@@ -83,8 +83,9 @@ export const handOver = async ({state, needs, todos, settings, projects, labels,
     // Just brought back, and `takeBack` has not reopened its inbox item yet.
     if (need.source.restored && state.outcomes?.[need.id]) continue;
     const item = state.items.find(i => i.id === about);
-    const over = as === 'poke' ? !pokes.some(p => p.id === about) && 'There was contact, so no poke is due' : (!item || !isOpen(item, todos)) ? 'It was ticked, finished or taken off the list' : as === 'unsure' && item.todo ? 'It is on a list now' : null;
-    if (over) await needs.close(need.id, over);
+    const proof = item?.proof ?? (as === 'poke' && !pokes.some(p => p.id === about) ? state.poked?.[about]?.proof : null);
+    const over = proof ? proof.text : as === 'poke' ? !pokes.some(p => p.id === about) && 'There was contact, so no poke is due' : (!item || !isOpen(item, todos)) ? 'It was ticked, finished or taken off the list' : as === 'unsure' && item.todo ? 'It is on a list now' : null;
+    if (over) await needs.close(need.id, over, proof);
   }
   items = await needs.items();
   const isOn = id => items.some(i => i.status === 'open' && i.source.about === id);
@@ -93,17 +94,26 @@ export const handOver = async ({state, needs, todos, settings, projects, labels,
 
   const today = (...kinds) => items.filter(i => kinds.includes(i.source.as) && dayOf(i.askedAt) === dayOf(now)).length;
   const wanted = sorted.onList.filter(i => i.priority === 'high' || isDue(i, now));
-  for (const item of wanted.filter(i => !isOn(i.id)).slice(0, Math.max(0, settings.maxNeedsPerDay - today('ask')))) await give(needs, 'ask', item, context);
+  /** The first `most` of these that are still open. */
+  const stillOpen = async (list, most) => {
+    const found = [];
+    for (const item of list) {
+      if (found.length >= most) break;
+      if (await may(item)) found.push(item);
+    }
+    return found;
+  };
+  for (const item of await stillOpen(wanted.filter(i => !isOn(i.id)), settings.maxNeedsPerDay - today('ask'))) await give(needs, 'ask', item, context);
   // One at a time. One they put off until later does not hold up the next.
   const waits = as => open(as).some(i => !(i.snoozedUntil > now));
   let room = settings.maxAsidesPerDay - today('poke', 'unsure');
-  const poke = pokes.find(p => !isOn(p.id));
-  if (poke && room > 0 && !waits('poke')) {
+  const [poke] = room > 0 && !waits('poke') ? await stillOpen(pokes.filter(p => !isOn(p.id)), 1) : [];
+  if (poke) {
     await give(needs, 'poke', poke, context);
     room--;
   }
-  const unsure = sorted.unsure.find(i => !isOn(i.id) && !(i.askAfter > now));
-  if (unsure && room > 0 && !waits('unsure')) await give(needs, 'unsure', unsure, context);
+  const [unsure] = room > 0 && !waits('unsure') ? await stillOpen(sorted.unsure.filter(i => !isOn(i.id) && !(i.askAfter > now)), 1) : [];
+  if (unsure) await give(needs, 'unsure', unsure, context);
 };
 
 /** Puts one item of the inbox on the needs list because the owner or the lead asks for it. */

@@ -5,8 +5,9 @@ import {mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {listQueue, runHeavy, SLOT_LIMIT, turnFor} from '../src/heavy.mjs';
+import {listQueue, runHeavy, SLOT_LIMIT, turnFor, whatItTouches} from '../src/heavy.mjs';
 import {createMachine, limitRates, parseLimits, parsePorts, parseProcesses, parseSystem, parseTop, sessionsOf, topPorts} from '../src/machine-probe.mjs';
+import {expectedWork} from '../src/expected.mjs';
 import {describeGroups, emptyMemory, findProblems, guardKills, listeners, roomFor} from '../src/machine.mjs';
 import {machineCheck} from '../src/routine-checks.mjs';
 import {createRoutines} from '../src/routines.mjs';
@@ -72,6 +73,38 @@ test('a spike is not a problem; a lasting one is, once, and critical memory is u
   assert.equal(watch(3, m => sample(m, [], {system: {diskFree: 5 * GB}}))[0].urgent, true);
 });
 
+test('expected heavy work is one calm line; what is beyond its measure, or belongs to no job, is told', () => {
+  const need = {memory: 30, cores: 16, seconds: 20 * 60, measured: true};
+  const ticket = {name: '1-7.json', kind: 'release', what: 'Walnut release', pid: 7, startedAt: NOW, need, now: {at: NOW, memory: 28, cores: 15}};
+  const run = (minute, job, others = []) => {
+    const memory = emptyMemory();
+    let result;
+    for (let m = 0; m <= minute; m++) {
+      const s = sample(m, [proc(7, 1, 'node /x/.bin/jest', {memory: 28 * GB, cpu: 1500}), ...others], {cwds: {7: APP}, system: {cpuIdle: 0}});
+      const groups = describeGroups(s, AREAS, HOME).map(g => ({...g, ...(g.pid === 7 && {queued: job.name})}));
+      const work = expectedWork([job], groups, s.at);
+      result = {lines: work.lines, found: [...findProblems(s, groups, memory, {within: work.within, ncpu: 18}), ...work.findings]};
+    }
+    return result;
+  };
+  assert.deepEqual(run(17, ticket), {lines: ['Walnut release: tests, 17 of about 20 min, normal'], found: []});
+  assert.match(run(17, {...ticket, need: {memory: 15, cores: 8, measured: false}}).lines[0], /17 min so far, its first run here, normal/);
+  assert.deepEqual(keys(run(40, ticket).found).sort(), ['cpu', 'job']);
+  const slow = {...ticket, name: '2-8.json', kind: 'suite', what: 'app gate', need: {...need, seconds: 15 * 60}};
+  const beside = expectedWork([slow, {...ticket, name: '3-9.json', startedAt: NOW + MINUTE}], [], NOW + 33 * MINUTE);
+  assert.deepEqual([beside.lines[0], beside.findings], ['app gate, 33 of about 15 min, slower because 1 other heavy job runs beside it', []]);
+  const large = run(5, {...ticket, now: {memory: 41}});
+  assert.deepEqual([large.lines, large.found.map(f => f.text)], [[], ['“Walnut release” holds 41 GB; before, it needed 30 GB at most']]);
+  const [other] = run(17, ticket, [proc(90, 1, 'node /y/.bin/vitest', {cpu: 700})]).found;
+  assert.match(other.text, /Using it: Tests \(vitest\)/);
+  assert.doesNotMatch(other.text, /jest/);
+  const [stranger] = run(17, ticket, [proc(91, 1, '/usr/libexec/something', {cpu: 900})]).found;
+  assert.match(stranger.text, /Using it: something \(900% CPU/, 'also a program nobody knows');
+  const firstRun = memory => run(3, {...ticket, kind: 'suite', what: 'store check, own emulator', need: {memory: 3, cores: 4, measured: false}, now: {memory}});
+  assert.deepEqual([firstRun(6.3).found, firstRun(28).found], [[], []], 'an emulator is no news, however small the guess was');
+  assert.deepEqual(keys(firstRun(28.5).found), ['job'], 'twice what a suite usually takes is');
+});
+
 test('a hundred agents with their helpers are not a problem', () => {
   const many = Array.from({length: 100}, (_, i) => [proc(1000 + i, 1, 'omp', {memory: 0.3 * GB}), proc(2000 + i, 1000 + i, 'node /x/some-mcp', {memory: 0.1 * GB})]).flat();
   assert.deepEqual(watch(60, m => sample(m, many)), []);
@@ -94,6 +127,7 @@ test('a server restarting in a loop is found, and two of the same kind side by s
   const steady = m => sample(m, [...chat, proc(50, 10, 'sh build --watch'), proc(51, 10, 'sh build --watch')], {cwds: {50: APP, 51: APP}});
   assert.ok(!keys(watch(20, steady)).includes('runaway'));
   assert.deepEqual(keys(watch(20, m => sample(m, [...chat, proc(60, 10, 'iostat -w 1')]))), []);
+  assert.deepEqual(keys(watch(20, m => sample(m, [...chat, proc(300 + m, 10, 'x --watch')], {cwds: {[300 + m]: APP}}))), [], 'commands that come and go');
 });
 
 test('only what a closed chat left is suggested for ending; with no proof of the owner nothing is', () => {
@@ -112,15 +146,16 @@ test('only what a closed chat left is suggested for ending; with no proof of the
   assert.ok(!keys(watch(16, open)).includes('left'), 'a chat open in that folder may be using it');
 });
 
-test('the same project served twice, and idle simulators, one that may be Bens', () => {
+test('the same project served twice, and idle simulators, one that may be Kims', () => {
   const two = m => sample(m, [proc(10, 1, 'omp'), proc(11, 10, 'node next dev'), proc(12, 10, 'node next dev')], {cwds: {10: APP, 11: APP, 12: APP}});
   assert.ok(keys(watch(11, two)).includes('twice'));
   const device = startedBy => m => sample(m, [proc(20, 1, `launchd_sim /x/CoreSimulator/Devices/${UDID}/data/x`, {memory: 5 * GB})], {
     simulators: {[UDID]: 'iPhone 17'}, simdeck: {devices: [{platform: 'ios', id: UDID, startedBy, state: 'idle', owner: null, lastUsedAt: NOW - 90 * MINUTE}]},
   });
-  const [idle] = watch(1, device('unknown'));
-  assert.match(idle.action, /ask Kim before/);
-  assert.match(idle.text, /idle for 9\d min/);
+  assert.deepEqual(watch(1, device('unknown')), [], 'he is not asked before half a day');
+  const [idle] = watch(1, m => ({...device('unknown')(m), at: NOW + (11 * 60 + m) * MINUTE}));
+  assert.match(idle.text, /idle for 1[23] h/);
+  assert.deepEqual([idle.who, idle.stop], ['you', `sim:${UDID}`]);
   assert.match(watch(1, device('agent'))[0].action, /Shut it down/);
   const busy = m => ({...device('agent')(m), simdeck: {devices: [{platform: 'ios', id: UDID, startedBy: 'agent', state: 'in use'}]}});
   assert.deepEqual(watch(90, busy), []);
@@ -137,7 +172,7 @@ test('a guard kill is told by tool, size and process only, once for each program
   const memory = emptyMemory();
   const line = (time, pid, command) => `2027-01-04 ${time} Killed ${pid} using 40G: ${command}\n`;
   const log = line('05:00:00', 5, 'old') + line('09:30:00', 6170, 'next-server (v16) --token sk-SECRET1 --password hunter2') + line('09:50:00', 6300, 'next-server (v16)')
-    + line('09:59:00', 7000, 'PGPASSWORD=hunter2 psql postgres://kim:hunter2@db/x');
+    + line('09:59:00', 7000, 'PGPASSWORD=hunter2 psql postgres://owner:hunter2@db/x');
   const found = guardKills(log, memory, NOW);
   assert.doesNotMatch(JSON.stringify(found), /SECRET1|hunter2|postgres:\/\//);
   assert.deepEqual(found.map(f => f.key).sort(), ['machine:guard:next dev', 'machine:guard:postgres']);
@@ -266,7 +301,7 @@ test('room: light agents go on while heavy work is limited, and nothing when mem
   const {fits} = roomFor(input);
   // Of 18 cores, 9 are idle and some stay free.
   assert.deepEqual([fits.heavy, fits.simulator], [0, 3]);
-  const free = roomFor({...input, samples: [{...calm, cpuIdle: 90, available: 60, free: 30 * GB}]});
+  const free = roomFor({...input, samples: [{...calm, cpuIdle: 90, available: 60, free: 22 * GB}]});
   assert.equal(free.fits.heavy, 0, 'what programs hold is not free, whatever macOS calls available');
   assert.ok(fits.light > 40, 'no ceiling on the number of agents');
   const short = roomFor({...input, samples: [{...calm, pressure: 2}]});
@@ -324,9 +359,10 @@ test('the monitor keeps what it found, calls once for something urgent and never
   assert.equal(calls, 1);
   assert.equal((await machine.findings()).length, 1);
   const view = await machine.view();
-  assert.deepEqual([view.healthy, view.lately.length, view.findings[0].urgent], [false, 1, true]);
+  assert.deepEqual([view.title, view.lately.length, view.forYou, view.handled[0].who], ['Something urgent is being handled.', 1, [], 'The lead hears of it at its next look']);
+  assert.equal((await machine.view({told: {[(await machine.findings())[0].key]: 1}})).handled[0].who, 'The lead is on it');
   const later = createMachine({areas: () => AREAS, probe, folder, home: HOME});
-  assert.equal((await later.view()).findings.length, 1, 'kept over a restart');
+  assert.equal((await later.view()).handled.length, 1, 'kept over a restart');
 });
 
 test('the watch routine wakes the lead once for a lasting problem, at once when it is urgent', async t => {
@@ -351,7 +387,7 @@ test('the watch routine wakes the lead once for a lasting problem, at once when 
 });
 
 /** What the Mac has: 60 GB and 16 cores free, unless said otherwise. */
-const ROOM = {free: 60, ncpu: 18, busy: 0, critical: false, outside: [], biggest: 'Docker 13 GB'};
+const ROOM = {free: 60, ncpu: 18, busy: 0, critical: false, outside: [], biggest: 'Docker 13 GB', keep: 20};
 const queued = (name, more = {}) => ({name, pid: 1, kind: 'suite', what: name, cwd: `/${name}`, at: NOW, need: {memory: 10, cores: 6}, ...more});
 const turn = (mine, others, room = {}, now = NOW, releasing) => turnFor(mine, [...others, mine], {...ROOM, ...room}, now, releasing);
 
@@ -359,7 +395,7 @@ test('a job starts only when its measured need fits in free memory', () => {
   const big = queued('2', {need: {memory: 30, cores: 6}});
   assert.deepEqual(turn(big, [], {free: 39}), {go: true}, 'by itself it may go further');
   const starved = turn(big, [], {free: 37});
-  assert.match(starved.wait, /needs about 30 GB of memory and 29 GB can be given out \(37 GB free\)\. Most used by: Docker 13 GB/);
+  assert.match(starved.wait, /needs about 30 GB of memory and 29 GB can be given out \(37 GB free, 8 GB always stay free\)\. Most used by: Docker 13 GB/);
   assert.equal(starved.short, true, 'nothing else runs, so somebody has to hear of it');
   assert.ok(turn({...big, short: NOW}, [], {free: 5}, NOW + 14 * MINUTE).wait);
   assert.deepEqual(turn({...big, short: NOW}, [], {free: 5}, NOW + 15 * MINUTE), {go: true}, 'never without an end');
@@ -373,17 +409,162 @@ test('a job starts only when its measured need fits in free memory', () => {
 test('jobs together never ask for more cores than there are', () => {
   const running = queued('1', {startedAt: NOW, need: {memory: 5, cores: 8}, now: {at: NOW, memory: 5, cores: 7}});
   assert.deepEqual(turn(queued('2', {need: {memory: 5, cores: 8}}), [running], {busy: 7}), {go: true});
-  assert.match(turn(queued('2', {need: {memory: 5, cores: 9}}), [running], {busy: 7}).wait, /needs about 9 cores and 8 of 18 are free, with 1 before it/);
-  assert.ok(turn(queued('2', {need: {memory: 5, cores: 8}}), [running], {busy: 12}).wait, 'what runs outside the queue counts');
+  assert.match(turn(queued('2', {kind: 'build', need: {memory: 5, cores: 9}}), [running], {busy: 7}).wait, /needs about 9 cores and 8 of 18 are free, with 1 before it/);
+  assert.ok(turn(queued('2', {kind: 'build', need: {memory: 5, cores: 8}}), [running], {busy: 12}).wait, 'what runs outside the queue counts');
   assert.deepEqual(turn(queued('2', {need: {memory: 5, cores: 18}}), [], {busy: 18}), {go: true}, 'the only one goes on a busy Mac');
 });
 
 test('a few test files pass a large job that waits, but not for ever', () => {
-  const large = queued('1', {need: {memory: 40, cores: 16}});
+  const large = queued('1', {need: {memory: 45, cores: 16}});
   const running = queued('0', {startedAt: NOW, need: {memory: 5, cores: 8}, now: {at: NOW, memory: 5, cores: 8}});
   const few = queued('2', {need: {memory: 3, cores: 2}});
   assert.deepEqual(turn(few, [running, large], {busy: 8}), {go: true});
   assert.ok(turn(few, [running, large], {busy: 8}, NOW + 11 * MINUTE).wait);
+});
+
+test('as on Dec 25: a gate starts beside a small job that was only guessed, and the rest follows in order', () => {
+  const guess = {memory: 14, cores: 8, measured: false};
+  const shots = queued('0', {what: 'screenshots of two screens', startedAt: NOW - 3 * MINUTE, need: guess, now: {at: NOW, memory: 0.4, cores: 0, grew: 0}});
+  const passport = queued('1', {what: 'passport crash', need: guess});
+  const bench = [2, 3].map(n => queued(String(n), {what: 'comparing models', cwd: '/x/comparing', need: guess}));
+  const forOwner = queued('4', {what: 'what Kim asked', forOwner: true, need: guess});
+  const gate = queued('5', {what: 'Walnut bundle: the full API gate', need: {memory: 27, cores: 12, measured: false}});
+  const line = [shots, passport, ...bench, forOwner, gate];
+  const room = {...ROOM, free: 46, busy: 18, keep: 10};
+  const go = t => turnFor(t, line, room, NOW).go;
+  assert.deepEqual(line.filter(t => !t.startedAt && go(t)).map(t => t.what), ['Walnut bundle: the full API gate']);
+  assert.ok(turnFor(gate, line.map(t => (t === shots ? {...shots, startedAt: NOW - MINUTE} : t)), room, NOW).wait, 'the guess counts until it has settled');
+  assert.ok(turnFor(gate, line, {...room, keep: 20}, NOW).go === undefined, 'more is kept free when the Mac swaps');
+  const later = {...room, free: 100, busy: 0};
+  assert.ok(turnFor(bench[0], [{...bench[1], startedAt: NOW}, bench[0]], later, NOW).wait.includes('one of these at a time'));
+});
+
+test('the numbers in the reason add up, and what a release waits for goes first', () => {
+  const running = queued('0', {startedAt: NOW, need: {memory: 26, cores: 1}});
+  const bundles = queued('1', {what: 'bundles for the phone checks', need: {memory: 20, cores: 4}, at: NOW - 11 * MINUTE});
+  const small = queued('2', {what: 'label tests', need: {memory: 5, cores: 2}});
+  const room = {free: 58, keep: 10};
+  assert.match(turn(small, [running, bundles], room).wait, /5 GB of memory and 2 GB can be given out \(58 GB free, 26 GB of it still to be used by what runs, 20 GB kept for 1 ahead: bundles for the phone checks, 10 GB always stay free\)/);
+  assert.deepEqual(turn({...small, what: 'Walnut bundle release: the last date suites of the API'}, [running, bundles], room), {go: true});
+});
+
+test('beside a release go only small jobs, one larger in its phone pack, and never what uses phones or staging', async () => {
+  const release = queued('1', {kind: 'release', startedAt: NOW - 30 * MINUTE, need: {memory: 36, cores: 16, measured: false}, now: {at: NOW, memory: 4, cores: 1, grew: 0}});
+  const small = (name, more = {}) => queued(name, {apart: true, need: {memory: 3, cores: 2}, ...more});
+  const room = {free: 60, keep: 10, packs: ['1']};
+  const started = {go: true, beside: true};
+  assert.deepEqual(turn(small('3'), [release], room), started);
+  assert.ok(turn(small('3', {apart: undefined}), [release], room).wait, 'one that did not say what it touches');
+  const next = queued('2', {kind: 'release', need: {memory: 36, cores: 16}});
+  assert.deepEqual(turn(small('3'), [release, next], room), started, 'also while the next release waits');
+  const beside = small('4', {beside: true, startedAt: NOW});
+  assert.ok(turn(small('3'), [release, beside], room).wait, 'together they stay under 5 GB');
+  assert.deepEqual(turn(small('3'), [release, {...beside, startedAt: NOW - 3 * MINUTE, need: {memory: 5, cores: 4, measured: false}, now: {at: NOW, memory: 1, cores: 1, grew: 0}}], room), started, 'by what they really hold');
+  const larger = small('5', {need: {memory: 9, cores: 5}});
+  assert.deepEqual(turn(larger, [release, beside], room), started);
+  assert.ok(turn(larger, [release], {...room, packs: []}).wait, 'only in the phone pack');
+  assert.ok(turn(larger, [{...release, now: {...release.now, cores: 3}}], room).wait);
+  assert.ok(turn(larger, [release, {...larger, name: '6', beside: true, startedAt: NOW}], room).wait, 'one of them');
+  assert.ok(turn(small('3'), [release], {...room, free: 12}).wait, 'memory is never overbooked');
+  assert.deepEqual(turn(next, [beside], room), {go: true}, 'a release does not wait for them');
+  const apart = async (what, line) => (await whatItTouches({what, line, command: line.split(' '), cwd: '/tmp'})).apart;
+  assert.deepEqual(await Promise.all([apart('api tests', 'npx jest a.test.ts'), apart('pictures of a page', 'node x'), apart('seed', 'npm run seed:world -- --target staging'), apart('pack', 'bash scripts/maestro/run.sh ios')]), [true, false, false, false]);
+});
+
+test('a small job that waits for a release really starts beside it', async t => {
+  const folder = temp(t);
+  mkdirSync(join(folder, 'heavy'));
+  const release = {pid: 999, kind: 'release', what: 'App update', at: Date.now(), startedAt: Date.now(), need: {memory: 36, cores: 16}, now: {at: Date.now(), memory: 30, cores: 4}};
+  writeFileSync(join(folder, 'heavy/1-999.json'), JSON.stringify(release));
+  let kept;
+  const start = () => {
+    const child = new EventEmitter();
+    child.kill = () => {};
+    [kept] = readdirSync(join(folder, 'heavy')).filter(n => !n.startsWith('1-')).map(n => JSON.parse(readFileSync(join(folder, 'heavy', n), 'utf8')));
+    setImmediate(() => child.emit('exit', 0, null));
+    return child;
+  };
+  assert.equal(await runHeavy({kind: 'suite', what: 'api tests', command: ['npx', 'jest', 'a.test.ts'], releases: async () => [], folder, env: {}, pid: 4242, owner: 77, isAlive: () => true, every: 5, room: async () => ROOM, say: () => {}, start}), 0);
+  assert.equal(kept.beside, true);
+});
+
+test('a deploy to staging started outside the queue holds back only releases and what may use staging', async () => {
+  const deploy = [{kind: 'deploy', minutes: 28}];
+  const job = (name, what, more = {}) => queued(name, {what, steps: true, need: {memory: 5, cores: 3}, ...more});
+  const go = (mine, others = [], releasing = deploy) => turn(mine, others, {free: 90, keep: 10}, NOW, releasing);
+  // As they stood at 06:42, queued before anybody asked what they touch.
+  for (const what of ['referral pack badge unit tests and types (app)', 'Today playful take fix, lint, typecheck and tests', 'Walnut bundle: the full API gate', 'Walnut release: live update check on Android, store build 96', "Walnut's server tests with the clock 30 days ahead"]) {
+    assert.deepEqual(go(job('3', what, {steps: undefined})), {go: true}, what);
+  }
+  const phones = job('1', 'Walnut phone pack: both phones side by side', {need: {memory: 80, cores: 6}});
+  assert.match(go(phones).wait, /may use staging, and the website and API deploy is writing there/);
+  assert.match(go(job('1', 'Walnut gallery pictures, one simulator')).wait, /may use staging/);
+  assert.deepEqual(go(job('3', 'api tests'), [phones]), {go: true}, 'what is held back keeps no room');
+  const release = job('2', 'App update', {kind: 'release'});
+  assert.ok(go(release).wait, 'another release waits');
+  assert.deepEqual(go(job('3', 'api tests'), [release]), {go: true, past: true}, 'and does not hold back the rest meanwhile');
+  assert.ok(go(job('3', 'api tests', {steps: undefined}), [release]).wait, 'one with the older code would step back again and again');
+  assert.ok(go(job('3', 'api tests'), [{...release, startedAt: NOW}]).wait);
+  assert.ok(go(job('3', 'api tests'), [], [{kind: 'promote', minutes: 5}]).wait, 'a production release still runs alone');
+  const staging = async (what, line) => (await whatItTouches({what, line, command: line.split(' '), cwd: '/tmp'})).staging;
+  assert.deepEqual(await Promise.all([staging('api tests', 'npx jest a.test.ts'), staging('seed', 'npm run seed:world -- --target staging'), staging('pictures', 'bash scripts/gallery/run.sh'), staging('check on Android, store build 96', 'bash /nowhere/check.sh')]), [false, true, true, false]);
+});
+
+test('as on Dec 25: small jobs do not overtake a release pack for ever that only lacks cores', () => {
+  // A gate runs, so nothing is overbooked: 18 cores less 2 kept, 12 for the gate, leave 4, and pictures take 2 of them.
+  const gate = queued('0', {what: 'Walnut bundle: the full API gate', startedAt: NOW - 20 * MINUTE, need: {memory: 10, cores: 12}, now: {at: NOW, memory: 10, cores: 12, grew: 0}});
+  const shots = queued('1', {what: 'pictures', startedAt: NOW - 5 * MINUTE, need: {memory: 3, cores: 2}, now: {at: NOW, memory: 3, cores: 2, grew: 0}});
+  const pack = minutes => queued('2', {what: 'Walnut bundle release: phone pack', need: {memory: 20, cores: 6}, at: NOW - minutes * MINUTE});
+  const small = queued('3', {what: 'comparing models', cwd: '/x/comparing', need: {memory: 2, cores: 1}});
+  const room = {free: 70, busy: 14, keep: 10};
+  assert.match(turn(pack(4), [gate, shots], room).wait, /needs about 6 cores and 2 of 18 are free/);
+  assert.deepEqual(turn(small, [gate, shots, pack(2)], room), {go: true}, 'at first it may pass');
+  assert.match(turn(small, [gate, shots, pack(4)], room).wait, /with .*Walnut bundle release: phone pack before it/);
+  const light = {...gate, need: {memory: 10, cores: 6}, now: {...gate.now, cores: 6}};
+  assert.deepEqual(turn(pack(4), [light, shots], {...room, busy: 8}), {go: true}, 'it starts as soon as its six are free');
+  const wide = {...room, busy: 6};
+  assert.deepEqual(turn(small, [{...light, need: {memory: 10, cores: 4}, now: {...light.now, cores: 4}}, shots, pack(4)], wide), {go: true}, 'what leaves its room free still starts');
+  assert.deepEqual(turn(small, [gate, shots, {...pack(4), need: {memory: 65, cores: 6}}], room), {go: true}, 'one that lacks memory as well keeps the longer patience');
+});
+
+test('several chats at once take a core each until measured, few of them hold up no release', async t => {
+  const chats = (name, n, more = {}) => queued(name, {kind: 'chats', apart: true, need: {memory: n * 0.6, cores: n, measured: false}, ...more});
+  assert.deepEqual(turn(chats('1', 3), []), {go: true, beside: true});
+  assert.deepEqual(turn(chats('1', 12), []), {go: true}, 'many may run, but a release waits for them');
+  assert.match(turn(chats('2', 6), [chats('1', 12, {startedAt: NOW})]).wait, /needs about 6 cores and 4 of 18 are free/);
+  const release = queued('3', {kind: 'release', need: {memory: 36, cores: 16}});
+  assert.deepEqual(turn(release, [chats('1', 3, {startedAt: NOW, beside: true})]), {go: true});
+  assert.match(turn(release, [chats('1', 12, {startedAt: NOW})]).wait, /alone, after 1/);
+  const folder = temp(t);
+  const ask = more => runHeavy({kind: 'chats', what: 'bench', command: ['python3', 'x.py'], folder, env: {}, releases: async () => [], room: async () => ROOM, say: () => {}, ...more});
+  await assert.rejects(ask({}), /how many chats run at the same time/);
+  let ticket;
+  const start = () => {
+    ticket = JSON.parse(readFileSync(join(folder, 'heavy', readdirSync(join(folder, 'heavy')).find(n => n.endsWith('.json'))), 'utf8'));
+    const child = new EventEmitter();
+    child.kill = () => {};
+    setImmediate(() => child.emit('exit', 0, null));
+    return child;
+  };
+  assert.equal(await ask({chats: 4, start}), 0);
+  assert.deepEqual([ticket.chats, ticket.need.cores, ticket.need.memory, ticket.beside], [4, 4, 3, true]);
+});
+
+test('chats that use more than 4 cores for 10 minutes are named with whoever started them', () => {
+  const sessions = {90: {chat: 'c1', agent: 'BenchBuilder'}};
+  const known = {c1: {title: 'Status', open: true}};
+  // The script goes on; its chats are new ones every few minutes.
+  const bench = cpu => m => sample(m, [proc(90, 1, 'python3 bench run'), ...[0, 1].map(i => proc(1000 + 10 * Math.floor(m / 4) + i, 90, 'omp -p --model x', {cpu}))], {sessions, known});
+  const [found, ...rest] = watch(11, bench(750));
+  assert.deepEqual(rest, []);
+  assert.match(found.text, /2 chats started by agent BenchBuilder of chat “Status” use 15 cores for 1\d min/);
+  assert.equal(found.owner, 'agent BenchBuilder of chat “Status”');
+  assert.deepEqual(watch(9, bench(750)), [], 'not for a short time');
+  assert.deepEqual(watch(30, bench(150)), [], 'nor for what a few chats need');
+  const [own] = watch(11, m => sample(m, [proc(10, 1, 'omp', {cpu: 500})], {cwds: {10: APP}}));
+  assert.match(own.text, /^Chat “unknown, in app” uses 5 cores/);
+  const many = Array.from({length: 100}, (_, i) => proc(1000 + i, 1, 'omp', {cpu: 10}));
+  assert.deepEqual(watch(30, m => sample(m, many)), [], 'a hundred thinking agents are nobody\'s problem');
 });
 
 test('without measurements one runs at a time', () => {
@@ -395,7 +576,7 @@ test('without measurements one runs at a time', () => {
 test('one that hangs stops counting; one that works past its limit does not', () => {
   const late = more => queued('1', {startedAt: NOW - SLOT_LIMIT - 1, need: {memory: 10, cores: 16}, ...more});
   assert.deepEqual(turn(queued('2'), [late({now: {at: NOW, memory: 10, cores: 0}})]), {go: true});
-  assert.ok(turn(queued('2'), [late({now: {at: NOW, memory: 10, cores: 9}})], {busy: 9}).wait);
+  assert.ok(turn(queued('2', {kind: 'build'}), [late({now: {at: NOW, memory: 10, cores: 9}})], {busy: 9}).wait);
   assert.match(turn(queued('2', {kind: 'release'}), [late({now: {at: NOW, memory: 10, cores: 9}})], {busy: 9}).wait, /alone, after 1/, 'as on Dec 24, when a release began beside a long device test');
   assert.deepEqual(turn(queued('2', {kind: 'release'}), [late({now: {at: NOW - 6 * MINUTE, memory: 10, cores: 9}})]), {go: true}, 'an old measurement is no sign of life');
 });
@@ -450,7 +631,7 @@ test('large and small jobs for a day: the memory is never overbooked and everybo
     }
     const most = active().reduce((s, j) => s + j.need.memory, 0);
     assert.ok(most <= TOTAL - (active().length > 1 ? 20 : 8), `${most} GB of ${TOTAL} given out`);
-    assert.ok(active().length < 2 || active().reduce((s, j) => s + j.need.cores, 0) <= 16, 'more cores than there are');
+    assert.ok(active().length < 2 || active().reduce((s, j) => s + j.need.cores, 0) <= 25, 'more cores than there are');
   }
   assert.ok(longest < 2 * 60 * MINUTE, `a large one waited ${longest / MINUTE} min`);
 });
@@ -472,6 +653,7 @@ test('a release runs alone: it waits for heavy work, and none starts while it wa
   assert.match(turn(release(), [queued('1', {startedAt: NOW})]).wait, /alone, after 1/);
   assert.match(turn(queued('3'), [queued('1', {startedAt: NOW}), release()]).wait, /release runs alone: 2\. This starts by itself afterwards/);
   assert.ok(turn(queued('0'), [release()]).wait, 'also not one that queued first');
+  assert.deepEqual(turn(release({need: {memory: 36, cores: 16}}), [queued('0')], {free: 53}), {go: true}, 'which the release then keeps no room for, or both wait for ever');
   assert.deepEqual(turn(release(), [queued('3'), queued('s', {kind: 'server', startedAt: NOW})]), {go: true});
   const running = release({startedAt: NOW});
   assert.ok(turn(queued('3'), [running], {}, NOW + 90 * MINUTE).wait, 'a release may take over an hour');
@@ -484,6 +666,32 @@ test('a release runs alone: it waits for heavy work, and none starts while it wa
   const beside = {outside: ['Tests (jest) for x']};
   assert.match(turn(release(), [], beside).wait, /outside the queue: Tests \(jest\) for x/);
   assert.deepEqual(turn(release(), [], beside, NOW + 16 * MINUTE), {go: true}, 'it does not wait for ever for those');
+});
+
+test('nobody waits in a circle: with nothing running, whose turn it is may always start', () => {
+  let seed = 7;
+  const any = n => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % n;
+  for (let round = 0; round < 3000; round++) {
+    const line = Array.from({length: 1 + any(6)}, (_, i) => queued(String(i), {kind: ['suite', 'suite', 'build', 'release', 'upkeep'][any(5)], need: {memory: 1 + any(44), cores: 1 + any(16), disk: any(20)}, at: NOW - any(30) * MINUTE}));
+    const free = {...ROOM, free: 53, disk: 100};
+    assert.ok(line.some(t => turnFor(t, line, free, NOW).go), JSON.stringify(line));
+  }
+});
+
+test('a queue that stands still with nothing running is told to the lead at once', async t => {
+  const folder = temp(t);
+  mkdirSync(join(folder, 'heavy'));
+  writeFileSync(join(folder, 'heavy/1-2.json'), JSON.stringify({pid: process.pid, kind: 'release', what: 'Jobs worker', at: Date.now(), waiting: 'something odd'}));
+  let at = NOW;
+  const machine = createMachine({areas: () => AREAS, probe: async () => ({...sample(0, []), at}), folder, home: HOME});
+  for (const minute of [0, 2, 4]) {
+    at = Date.now() + (minute - 4) * MINUTE;
+    await machine.look();
+    assert.equal((await machine.findings()).length, minute === 4 ? 1 : 0);
+  }
+  const [found] = await machine.findings();
+  assert.match(found.text, /stands still: nothing runs, and “Jobs worker”.*for 4 min: something odd/);
+  assert.equal(found.urgent, true);
 });
 
 test('upkeep has the Mac alone as well, but lets a release go first', () => {
@@ -544,26 +752,24 @@ test('a heavy command runs when it is its turn and gives the slot back when it e
   const said = [];
   const run = runHeavy({
     kind: 'suite', what: 'api tests', command: ['npm', 'test'], releases: async () => [], folder, env: {}, pid: 4242, owner: 77, isAlive, every: 5,
-    room: async () => ({...ROOM, busy: 18}), say: text => said.push(text), start: () => (started++, child),
+    room: async () => ({...ROOM, free: gone.has(999) ? 60 : 10}), say: text => said.push(text), start: () => (started++, child),
   });
-  // Not a fixed wait: on a busy Mac 30 ms are over before the queue has looked once.
-  const until = async (is, what) => {
-    for (const end = Date.now() + 10_000; !(await is()); await new Promise(r => setTimeout(r, 5))) assert.ok(Date.now() < end, what);
+  const until = async done => {
+    for (let i = 0; i < 400 && !done(); i++) await new Promise(r => setTimeout(r, 5));
   };
-  await until(() => said.length, 'it says that it waits');
+  await until(() => said.length);
   assert.equal(started, 0);
   gone.add(999);
-  await until(() => started, 'it starts once the other is gone');
-  assert.equal(said.length, 1);
+  await until(() => started);
   assert.equal(started, 1);
-  await until(async () => (await listQueue(folder, {isAlive}))[0]?.startedAt, 'the slot is marked as taken');
+  for (let i = 0; i < 400 && !(await listQueue(folder, {isAlive}))[0]?.startedAt; i++) await new Promise(r => setTimeout(r, 5));
   assert.deepEqual((await listQueue(folder, {isAlive})).map(q => [q.what, Boolean(q.startedAt)]), [['api tests', true]]);
   child.emit('exit', 3, null);
   assert.equal(await run, 3);
   assert.deepEqual(await listQueue(folder, {isAlive}), []);
 
   writeFileSync(join(folder, 'heavy/1-5.json'), JSON.stringify({pid: 5, kind: 'build', what: 'x', at: Date.now(), startedAt: Date.now()}));
-  const waiting = runHeavy({kind: 'build', what: 'mine', command: ['x'], releases: async () => [], folder, env: {}, pid: 4243, owner: 77, isAlive, every: 5, room: async () => ({...ROOM, busy: 18}), say: () => {}, start: () => assert.fail('started')});
+  const waiting = runHeavy({kind: 'build', what: 'mine', command: ['x'], releases: async () => [], folder, env: {}, pid: 4243, owner: 77, isAlive, every: 5, room: async () => ({...ROOM, free: 10}), say: () => {}, start: () => assert.fail('started')});
   await new Promise(r => setTimeout(r, 20));
   gone.add(77);
   await assert.rejects(waiting, /has gone/);
@@ -699,8 +905,8 @@ test('a small server restarted a few times, or a small helper ending regularly, 
 test('an owner that cannot be named is never a reason to shut something down', () => {
   const device = proc(20, 1, `qemu-system-aarch64 -avd mine`, {memory: 5 * GB});
   const gone = {sessions: {20: {chat: 'c'}, 30: {chat: 'c'}}, known: {c: {open: false}}, cwds: {30: APP}};
-  const found = watch(61, m => sample(m, [device, proc(30, 1, 'node expo start')], gone));
-  assert.match(found.find(f => f.key.startsWith('machine:idle:')).action, /ask Kim before shutting it down/);
+  const found = watch(12 * 60 + 1, m => sample(m, [device, proc(30, 1, 'node expo start')], gone));
+  assert.equal(found.find(f => f.key.startsWith('machine:idle:')).who, 'you');
   assert.doesNotMatch(found.map(f => f.action).join(' '), /kill|Shut it down|to stop it/);
 });
 

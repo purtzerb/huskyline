@@ -20,7 +20,7 @@ test('a message is from the Claude that runs the command, and no spelling of tel
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    if (req.method === 'POST') sent.push([req.url, JSON.parse(body)]);
+    if (req.method === 'POST' && req.url !== '/api/version') sent.push([req.url, JSON.parse(body)]);
     res.end('{}');
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));

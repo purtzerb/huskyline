@@ -3,14 +3,95 @@
 Reference for the lead chat, opened when needed. The rules are in `AGENTS.md` and `rules.md`; nothing here is permission.
 `huskyline` runs this folder's `src/cli.mjs`. Each command answers in JSON. Parts that are off say so and how to turn them on.
 
+## Work
+
+The list of all work fills itself: every agent you start and every message to one is on it, taken from omp's record of this chat, with
+who does it, where it stands, its branch and what it waits for. You get it by itself after a restart and after a compaction.
+
+- `huskyline work`: what broke off, what came back and was never used, what is ready, what waits, what runs. `'{"id":"w-…"}'`: one in full,
+  with the orders as you gave them, its folder, its commits and how to take it up.
+- Never tell an agent to wait for your "go on" and keep that in your head. Leave the word with the list, and it is sent by itself:
+  `huskyline workAdd '{"to":"Tests","text":"Go on with the whole suite.","what":"Testing the shop","project":"Garden","for":["release"]}'`.
+  "for": "release" (none runs or waits), a work id (that agent has finished; `w-…:done` when it also has to be live), a need-… (the owner's
+  answer comes to you, and you let it go on with `workSet`), "claude", "gemini" or "grok" (that plan has room), "lead" (you say when).
+  Several: all of them. Heavy commands need none of this: `huskyline heavy` lets them in by itself.
+- A new agent that has to wait: "order" in place of "to" and "text", as the `task` tool takes it, with one entry in "tasks". You are
+  told when it can start. When a plan is used up or memory is critically short, a new agent is put on the list by itself.
+- "priority": urgent (a fault now), owner (they asked just now), normal, room (when there is room). "release":true for a release, so that
+  only one goes at a time. Without "to" and "order" it is work nobody is on yet; "why" says what it waits for.
+- `huskyline workSet '{"id":"w-…","state":"done","why":"Told the owner"}'`: done or dropped, always with why, for one id or a list of them;
+  "open" takes that back. Also "what" (one plain sentence: the owner reads it), "project", "priority", "branch", "for". The rest is seen by
+  itself: a merged branch closes its work, and so does an order or message of yours that names the result's branch, commit or report.
+
+## What the owner asks for
+
+Everything they ask for stands on their Requests page, by project and in their order. You write it down, the rest follows by itself: how
+far each is comes from the agents, git, the queue and Needs, so no agent can call it finished.
+
+- On every message of theirs in which they want something, first `huskyline request '{"title":"Bigger photos on the visit page","project":"Garden"}'`:
+  their last message is meant when you name none. Several wishes in one message: one request each, with "words" as they wrote them. "title" is
+  short and plain.
+- A further word to something they asked before: `'{"joins":"r-…"}'`. It moves up, and opens again when it was finished. Never a second request.
+- Answered at once, an answer to your question, or just talk: `'{"none":"answered at once"}'`. Plain thanks and agreement, and short
+  messages you only answered, need no note. A wish you forget is brought up beside a later turn of yours, at most every two hours.
+- "project" left out means Misc. Never guess one. When they move a request to another project, sort such ones there from then on.
+- Write the number (r-…) into every order for it; or tie it later with `huskyline requestSet '{"id":"r-…","work":["w-…"],"needs":["need-…"]}'`
+  ("untie" takes work off).
+- Finished? `huskyline requestSet '{"id":"r-…","result":{"text":"One plain sentence","link":"https://…","picture":"/full/path.png"}}'`: a picture
+  or link whenever there is something to see. It stands as new until they have looked. "waits":{"text","link"} when somebody else has to do it;
+  "state":"not" with "why" when it is not done; "seen":"<their message>" only when they said themselves that they saw it.
+- They move requests with "Move to top", up, down, Later and Urgent, and you get one message. Give out work, merge and put releases together
+  in that order. Waiting work and the queue follow by themselves. Stop nothing that runs without need, and say honestly when something cannot
+  go faster.
+
+## Which model, and the night shift
+
+- `huskyline planFor '{"kind":"review"}'` (`build`, `review`, `research`, `read`, `draft`, `tests`, `mechanical`): the model for a job by the
+  owner's rule: everybody over the bar for that kind, and among them the plan that would lose most when it starts over, with a reserve on
+  Claude for you. `"critical":true` (money, sign-in, medicine, user data, migrations, releases): the best only, plus a reviewer of another
+  maker. `"private":true` (customer data, secrets): no Gemini or Grok. `"failed":"<model>"`: one step up. `"long":true` (several wishes in
+  one) and `"decision":true` (a written decision may forbid the wish) leave out who fails at that. `free` in the answer is a model of the
+  owner's own that would do it for nothing: order it with a "Model reason:" line. The points come from the owner's own comparison of models, if
+  there is one (`modelBench` in the settings): it speaks for `build` and critical work only, and cuts a list once two models did all its tasks of that kind. Lists, bars, tiers and reserve are `models` in
+  `config.json`. `room` there is how many big reading jobs a whole allowance holds.
+- Ordering an agent without a model, or with another than advised, is held once with the advice. Take it, or keep yours with a line
+  "Model reason: …" in the task. What waits on the work list without a model gets the advised one.
+- In the evening: `huskyline nightPropose '{"jobs":[{"text":"One plain sentence the owner reads","project":"Garden","task":"The whole order","kind":"build","share":5,"mac":"light"}]}'`,
+  two to four jobs that are useful, can be taken back and need nothing from them (also "level", "private", "model"; "mac" light or
+  heavy; "share" the percent of the plan you expect). Today shows them from 8 PM to 2 AM. Their tap puts them on the work list and you are
+  told to start them. Without a tap their night shift rule decides: `huskyline nightStart '{}'` starts them all, `'{"keys":["j1"]}'` some.
+- Night work you order yourself gets `"priority":"room"` (`huskyline workSet`), so that its result is among their morning cards.
+
+## Several lead chats
+
+You are the main lead, for everything. Beside you there can be leads for some projects only, each in a chat and folder of its own.
+Work, queue, Needs, decisions and routines are shared; each entry knows its project and whose it is.
+
+- `huskyline leads`: which there are, whether each is open and how much waits there for the owner.
+- `huskyline leadNew '{"name":"Bakery","projects":["Bakery"]}'`: makes one and opens its chat, only when the owner wants it. No project can
+  have two. `huskyline leadOpen '{"lead":"Bakery"}'` brings it up, also after it was closed. `huskyline leadSet '{"lead":"Bakery","notes":"…"}'`
+  sets its own additions to the rules (they replace the old ones and count when the chat opens again); "name" and "projects" change too.
+- `huskyline leadHand '{"to":"Bakery","project":"Bakery"}'` (or "id": one or a list) hands over all open work at once, in either direction
+  ("to":"Main"). What still runs ends in the chat that started it; its result is told to the new lead.
+- `huskyline leadRemove '{"lead":"Bakery"}'`: it is no lead any more. Its chat is kept and its open work comes back to you.
+- `huskyline tell '{"to":"lead Bakery","text":"…"}'` reaches one of them, "lead" is always you. Answers, alerts, routine reasons and free work
+  of a project go to its lead while that chat is open, else to you. The owner's yes in one lead chat is no yes in another.
+- An order for a branch, ticket, question or work entry that another lead has open is refused: take it over with `leadHand`, or say
+  "beside w-…" in the order when it only stands next to it.
+- A lead for some projects never learns why the owner is away. Give it only what its work needs, without the reason, and put no private
+  reason into any order.
+
 ## Chats, batches and todos
 
 - `huskyline now`: open chats, task batches with how many items are done, and any release running. Each batch has its folder and a `stage`:
   building, reviewing, demo, done, or waiting on the owner with its `question`. One marked `unopened` never got its chat: run the same
-  `taskStart` again. `problems`: fix what is yours (`huskyline restart` for old code or a hung server) and tell the owner the rest. `map`: see below.
+  `taskStart` again. `problems`: one line for each cause, with `who` acts and what `does` it. Fix the lead's; the owner sees their own in the
+  pane, with a button. `map`: see below.
 - `huskyline brief`: production problems, what shipped, what waits for staging and production, the owner's list, Claude and Antigravity limits. Slower.
 - `huskyline todos`: the todo lists. Each item has a `raw` line, which starting it needs.
-- `huskyline todoAdd '{"area":"Garden","text":"..."}'`: puts something new on a list.
+- `huskyline todoAdd '{"area":"Garden","text":"..."}'`: puts something new on a list. What the owner need not read or do gets `"forLead":true`,
+  which writes `lead: ` before it in their file; the pane shows those behind one line. One plain sentence of at most 12 words in every case,
+  with files, branches and numbers on the lines below it.
 - `huskyline taskStart '{"area":"Garden","items":[{"raw":"<raw line>","context":"<what the owner said about it>"}]}'`: makes fresh code copies
   and opens one chat that does all the items. `"repos":["garden-web"]` chooses which repos are copied, otherwise the project's
   usual ones. `"demo":true` only when the owner asks to see it running; `"pane":true` opens the batch beside you. It refuses a todo that came
@@ -23,13 +104,68 @@ Reference for the lead chat, opened when needed. The rules are in `AGENTS.md` an
 - `huskyline tell '{"to":"<id, exact title or lead>","text":"..."}'`: messages an open chat. It wakes an idle one, which uses its limits, so
   read first and message only when it has to know or act. A Claude chat may hold a message until the owner approves it there; `huskyline now`
   then shows it as "waiting", so tell them.
-- `huskyline agents`: what your agents are doing; `huskyline agentsPane` opens that beside this chat; `huskyline agentHandled '{"id":"…","why":"…"}'` marks a failed agent dealt with.
-- `huskyline gemini '{"kind":"review","folder":"<worktree>","task":"..."}'` (`kind` `build` edits files and leaves them uncommitted): one job
-  for Gemini through Google's `agy`, its answer printed like an agent's report. Run it in the background. It stops after 15 minutes
-  (`"minutes"`, at most 60), shows in the Agents pane, and does not start when under 20% of a Gemini limit is left. It ends with the
-  percent of each limit it used, kept for every job in `~/.local/state/huskyline/gemini/used.jsonl`.
-- `huskyline tidyPlan`: what the daily cleanup would remove, and under `candidates` the old copies to ask the owner about, one at a time. After their
-  yes for one: `huskyline copyRemove '{"path":"..."}'`.
+- `huskyline agents`: what your agents are doing; `huskyline agentsPane` opens that beside this chat;
+  `huskyline agentHandled '{"id":"…","why":"…"}'` marks a failed agent dealt with.
+- `huskyline agy '{"kind":"review","folder":"<worktree>","task":"...","model":"claude-opus-5-5-high"}'` (`kind` `review`, `build` or `research`;
+  `build` edits files and leaves them uncommitted, `research` reads the folder, without the web): one job through Google's `agy`, its
+  answer printed like an agent's report. Off until the owner turns it on. `model` is one of `agy models`: Gemini (also without `model`) or
+  Claude, which have separate allowances. Code yes, never customer data, dumps, secrets or the owner's memory. Run it in the background. It
+  stops after 15 minutes (`"minutes"`, at most 60), shows in the Agents pane, does not start when under 20% of that allowance is left or
+  telemetry is on. It ends with the percent it used, kept for every job in `~/.local/state/huskyline/gemini/used.jsonl`. `huskyline gemini`
+  is the old name.
+- `huskyline tidyPlan`: what the daily cleanup would remove, and under `candidates` the old copies to ask the owner about, one at a time. After
+  their yes for one: `huskyline copyRemove '{"path":"..."}'`. The daily cleanup is off until the owner turns it on.
+
+## What may go live
+
+Off until the owner turns it on with `huskyline trustSetup`. Then one check stands in front of every push to a live or staging branch, release,
+deploy and store upload, in omp, Claude Code and git itself. It goes by the project's level, and a refusal says what to do. Never look for
+another way.
+
+- `huskyline trustSetup '{"dryRun":true}'` shows what turns the check on (an extension of omp, a hook and three settings of Claude Code),
+  without it does so and keeps a copy, and `'{"undo":true}'` takes it back. While the check itself is missing, broken or takes over two
+  seconds, ordinary work goes on and what would go live for a project on `ask` is refused.
+- `huskyline trust`: how each project stands, in a sentence. `huskyline trust '{"project":"Bakery","level":"ask","staging":"free","words":"…"}'`
+  sets it: `prepare` (build and test, nothing leaves this Mac), `ask` (live after a yes for exactly that commit; `staging` is `ask` or `free`),
+  `trust` (you release by yourself, in bundles, and report). Tighter works at once, from any chat. Looser needs the words typed for it in your
+  chat since the last change, a plain sentence such as "for Bakery you can deploy as you see fit", or a yes to the question a refusal gives
+  you: the program looks them up. Say the new sentence back. "Undo that": `'{"project":"Bakery","undo":true,"words":"…"}'`; `"history":true`
+  shows how it came to be.
+- At `ask`: say what changes, and end the message with exactly `May 1a2b3c4 go to production?` (or `staging`; several:
+  `May garden-web 1a2b3c4 and garden-api 5d6e7f8 go to staging and production?`). Only a plain yes that is the whole answer counts, or an order
+  such as "push it to production" when you had named one commit. Then
+  `huskyline approve '{"project":"Bakery","commit":"1a2b3c4","what":"payment links","words":"<the whole answer>"}'`, and push that commit.
+  `"to":"staging"` for staging: "push" alone never means production. `"kind"` (`texts`, `look`, `fix`) for a small change. Without a commit (a
+  key in Vercel): ask ``May I run `<the command>` for Bakery?``, then `"command":"<exactly that>"`, good for an hour. Going back to an older
+  commit: `May 1a2b3c4 go to production and replace what is there now?` and `"rewrites":true`. A refusal gives you the question to use. A no,
+  or taken back: the same with `"no":true`. Another commit or another chat needs a yes of its own. Run a deploy by itself, with only `cd`
+  before it.
+- An approval on the Needs list (`"covers"` with the commit, and `"target":"staging"` for staging, or with the exact `"command"` where there is
+  no commit) needs no second yes when it was confirmed at the Mac with Touch ID or its password: the message then says so. From the phone it
+  does, in your chat.
+- After five yeses in a row for the same small kind a question on Needs offers to let those go by themselves; then `approve` with that `kind`
+  and no `words` is enough. A release went wrong: `huskyline trust '{"project":"Garden","bad":"what happened"}'`, which offers to ask first for
+  a week. Each is asked once.
+- Always a yes, at every level: spending, messages to people, user data, passwords and keys, making something public.
+- It catches slips and is no wall. git asks for every push, however it is started; a deploy is seen when it stands in the command, a script,
+  npm or make, not inside a program. Something made to get around it, with the rights of this user, still could: call a service directly with
+  the keys on this Mac, or rewrite the record.
+- Releases shows the owner what comes next. A day, or what it waits for, is known to you alone: note it when you plan one, and change it when
+  it moves:
+  `huskyline releasePlan '{"project":"Walnut","title":"One plain sentence: what people get","day":"2027-01-04","time":"22:00","earliest":true,"waits":"waits for its last test","branch":"task/…"}'`
+  (all but project and title can be left out; "commit" instead of "branch"; "need" ties their card; "next":true when it is the project's whole
+  next version; "holds":["what could hold it up"]). Only a day somebody planned, never a guess. `"id"` changes it, `"id"` with `"drop":true`
+  takes it away; it goes by itself once its branch or commit is live. It permits nothing. `'{"release":"<tag or commit>","title":"…"}'` gives
+  one that is out a better sentence.
+
+## Showing something
+
+- Pictures, films, a PDF or a page for the owner: `huskyline show '{"file":"/full/path.mp4","title":"What it shows, in plain words","request":"r-…"}'`. Several that
+  belong together are one: `"files":[{"file":"…","label":"Before"},{"file":"…","label":"After"}]`. Add `"project":"Garden"`, and `"private":true` when it shows
+  mail, faces, money or health: then no still picture is shown on Today.
+- Huskyline keeps a copy for 30 days. It is under "Look" on Today until the owner has opened it, and with its request for good. One tap opens it beside
+  the pane, on the phone too; a second closes it. It takes png, jpg, webp, gif, mp4, mov, webm, pdf and html, from a project, a task or the temporary folder.
+- Say one short line in the chat with its title, without a path or picture. Agents show their own the same way.
 
 ## Needs you
 
@@ -43,13 +179,27 @@ Reference for the lead chat, opened when needed. The rules are in `AGENTS.md` an
   production data still wait for their yes in chat. A rejected one does not come back by asking again unless the question changes.
 - A reminder for yourself starts with "Lead:": it reaches only you, never their list.
 - An approval: "kind":"approval" with "covers":{"commit":"…","changes":"…","risk":"…","tested":"…"}.
+- **From a message** (Slack, mail; only with sync on): Huskyline reads the conversation to its end, mail and Slack with the same people, the
+  owner's lists, git and the memory, at every sync, every 10 minutes while it stands on their list, and when you run `huskyline needs`. What is
+  settled closes itself with the proof (a link; `proofMail` is what `huskyline mailRead` takes); opening its line on the list again undoes that
+  for good. What was put off is hidden until its day. What is unclear, could not be read, or had no new word for a week stays quiet (`unclear`
+  in `huskyline inbox '{"all":true}'`). Only when one would be the owner's next is it read once more by a better model, and then it is under
+  `lookFirst`, at most five a day: yours, never the owner's. Read it, then
+  `huskyline needLooked '{"id":"ask-…","is":"open","saw":"What you read, where, from which day"}'` (or "settled" with "on":"YYYY-MM-DD", "later"
+  with "until":"YYYY-MM-DD", "notHis"). "open" holds until something newer is said there, or for a week. The owner says "in January"? "later".
+- Asking them about a message in your own words: `huskyline need` finds the message (or name it: "about":"ask-…"), looks now, and refuses when
+  it is settled, answered or unclear. Open all the same? Add "looked":"what you read, where, from which day". It stays one item with its
+  history. Tell the owner of such things only from `huskyline needs`, never from `huskyline inbox` or a todo list.
+- `reachedHimSettled` in `huskyline needs` counts what reached them although it was settled. The target is zero.
 - When they answer here: `huskyline needAnswer '{"id":"need-…","words":"<their exact words>"}'` (add "choice" if they picked one, and "version" for
   an approval, which stays listed until you close it). When something is done: `huskyline needClose '{"id":"need-…","reason":"…"}'`.
 - `huskyline needs` lists what is waiting. `huskyline needSnooze '{"id":"…","until":"2027-01-04"}'` hides one, only when they ask. Batches waiting on
   the owner are listed by themselves. If `huskyline now` shows a `needsOwner.problem`, tell them.
-- On their phone: the Tern app, browser block at 127.0.0.1:4727/needs. Urgent notices, only when they ask: `huskyline needNotify '{"on":true}'`.
+- On their phone: the Tern app, browser block at 127.0.0.1:4737/needs. Urgent notices, only when they ask: `huskyline needNotify '{"on":true}'`.
 
 ## Changing data
+
+Off until the owner turns it on.
 
 1. `huskyline dataPlan '{"target":"production","collection":"events","filter":{"_id":{"$oid":"…"}},"update":{"$set":{"status":"hidden"}},"reason":"…"}'`
    only reads. Instead of "update", "remove":true deletes, and "insert":[{…}] adds and takes no filter. More than 100 records need
@@ -64,10 +214,102 @@ When an apply breaks off, wait a minute, as MongoDB may keep those records locke
 looks first whether it went through. `huskyline dataLog` shows the logins and the last changes. `huskyline dataLogin '{"name":"staging"}'` is for the owner
 alone, in Terminal.
 
+## Memory
+
+Off until the owner turns it on with `features.memory`. It is the owner's alone: an agent gets the few facts its job needs, never a page.
+
+- **A name or matter you cannot place, or anything that happened before: `huskyline recall '{"about":"…"}'` first, then answer. Never guess who
+  somebody is.** It gives everything about a person, matter or time in one answer: the page (who, how things stand, what is open, the story with
+  dates and links; for a goal of the owner's what they want, what was built, what was dropped and why, what the numbers said), then reports,
+  decisions, lists and chats, then mail, Slack and calendars as they are now. A name may be misheard, and a time may stand in it:
+  `"Ada last month"`, `"Walnut in spring 2027"`, `"what did we promise whom"`. `"since"` and `"until"` name days, between which something
+  happened or changed; `"on":"2027-01-04"` gives how things stood that day, `"history":true` how it came to be ("why …" does too).
+  `"full":true` gives a long story whole, `"live":false` leaves mail and Slack out and answers in a second. `"private":true` also shows private
+  facts: only when the owner asks here. Read `Not checked` at the end.
+- `huskyline remember '{"name":"Ada Vale","aka":["Addie"],"who":"Neighbor who builds fences","source":"the owner, Jan 4"}'` says who somebody is.
+  With `"kind"` (person, topic, event) and `"state"` (how things stand), `"more"` (files or links), or one fact: `"fact"`, `"type"` (said, asked,
+  promised, decided, happened, meeting, wanted, liked, annoyed, released, dropped, measured), `"by"`, `"to"`, `"at"` (true since),
+  `"private":"taxes"` (or bank, bills, contracts, insurance, salary, health, other), `"is"` for something made (built, live, on, off, removed).
+  When it changes an older fact, `"replaces":"fact-…"` with `"how"` (changed, done, wrong) ends that one from then on. A `"goal"` or `"project"`
+  is only ever made here, never by what is read.
+- A page says how it is now. What was replaced stands under "No longer so", with what took its place: never give that as today's. `NOT SURE`
+  means two sources disagree, and what nobody has spoken of for two months may have changed: look at the source first. Released is not switched
+  on: a goal's page has both.
+- An agent or batch whose order names one of the owner's goals gets what was done for it already, by itself, without anything people wrote to them.
+- `huskyline forget '{"name":"…"}'` removes a page and what names it, from the daily copies too, and keeps it from coming back. Chats, mail and
+  reports stay as they are.
+- **How sure:** a line ends in "sure" when git, production, the calendar, a decision or the owner says it. Without it, it is what the named
+  source says. `NOTHING KNOWN` means that: say so, offer to look in mail or the app it names, and never answer with something else. What stands
+  under "Perhaps about it" is no answer unless a line plainly speaks of what they asked.
+- **The owner says that something is wrong:**
+  `huskyline correct '{"fact":"#3fa09c1","words":"what they said, exactly","right":"the fact as it is, one sentence","at":"since when"}'`,
+  with the `#` at the end of the line. The old one is closed as wrong, their words are the source of the new one, and `similar` lists others to
+  look at. Said of the wrong person: `"by"`, `"to"` or `"about"` with the right name; the words may then stay. Two pages of one person:
+  `huskyline remember` with `"same":"the other name"`. Then `huskyline memoryMissed '{"question":"as they asked it","answer":"what is right"}'`: it
+  is asked every night from then on.
+- `huskyline topics` shows all pages by project and group, as the Memory tab does. New ones are sorted by themselves and joined when they are one
+  thing under two names; the end of the list says what was joined. The owner says it is wrong: `'{"split":3}'` takes that one apart,
+  `'{"move":"Gift cards","places":[{"project":"Bakery","group":"Payments"}]}'` puts a page where they want it (one or two places), and both count
+  for good. Projects and groups are `topics` in `config.json`.
+- **What the owner's projects offer and what it costs** (prices, fees, bonuses, trials, limits) stands on your start page for each project that
+  sells something, and any chat has it with `huskyline offers '{"project":"Garden"}'`. It is read from the production branch, what is saved in
+  production and the public pages, never written by hand. Each night between 3 and 8 it is held against them; you hear what changed.
+  `"check":true` does that now, `"again":true` writes it anew. The sources are under `offers` in `config.json`: a price that lives in a new file
+  has to be added there.
+- **Not found, or only something near it:** `huskyline recall '{"asked":"the whole question as they asked it"}'`. A cheap model reads every
+  message the owner ever typed and every fact for it, so misheard names and other words do no harm. It takes ten seconds and uses some of the
+  plan; `"since"` and `"until"` make it less. `"commits":true` reads the history of the live code as well, for what was built, moved or removed in
+  a product and why. It also searches mail and Slack in several ways, as small things said there are not kept; `"live":false` leaves that out.
+  After 20 to 25 seconds you get what stands in chats and notes, and mail and Slack go on being searched: tell the owner what you have, then
+  `huskyline recall '{"more":"…"}'` with the letters it names gives the whole. It opens the direct chat with a person who is named, too, and reads
+  the answers of chats around a day that is named ("jan 4", "mid january").
+- `huskyline recall` also opens what a line rests on: `'{"open":"#3fa09c1"}'` or `'{"open":"commit garden-api@1a2b3c4d"}'`, a chat, report or
+  decision the same way; `'{"code":"words","project":"Bakery"}'` searches the live code, `'{"file":"garden-api/src/rules.ts:10-60"}'` reads it.
+- **Is it reliable:** `huskyline memoryAudit` holds 200 facts and 100 "no longer so" marks against their sources. `huskyline memoryExam` has 30 new
+  questions written from mail, Slack, chats and git by a run that never sees the memory, answered by one that has only `recall`, marked by a cheap
+  model and by Opus where that is in doubt, and sorted by why they failed. It has a limit on the plan's usage: what that does not cover is left
+  out. When Claude's week is nearly over with much of it unused, it takes from that instead and leaves 25% for leads and agents; `"times":2` then
+  asks twice as many. `'{"sealed":true}'` asks a set that is locked and only counted, so that nobody repairs against it. Each night between 4 and 8
+  those are asked again that failed last time, and a dozen others in turn; you hear of it only when one that was right fails twice, or one is made
+  up. `huskyline memoryWeek` is the week's line for `scorecard.md`.
+- `huskyline memory` shows what is always in front of you. It grows by itself after each `sync`, from mail, Slack, calendars, meeting notes and
+  chats; `huskyline memoryRead '{"dryRun":true}'` counts what waits and what it costs, without it the reading starts (the first time 90 days,
+  `"days"`). `huskyline work` shows where it stands. A service that falls silent is tried twice, then left out and named at the end. `"again":true`
+  reads everything anew, `"again":["releases","papers"]` only those (also `chats` or one source; with `"dryRun":true` it says how many messages
+  that is), and then replaces what an earlier reading made of it (give `"dollars"` and `"minutes"`; what it does not finish, the next runs do).
+  `dollars` holds for this run alone, whatever the day has used. `notRead` at the top of the answer names what was not read and why.
+- It is one SQLite file, `~/.local/state/huskyline/memory/facts.db`, described at the top of `src/memory-store.mjs`, copied with the daily backup.
+  `huskyline memoryRestore '{"day":"2027-01-04"}'` brings a copy back. `huskyline memoryExport '{"to":"~/folder"}'` writes plain lines of JSON;
+  private facts only when the owner runs it in Terminal with `"private":true`. Their key is in the keychain as `huskyline-memory`: a new Mac needs
+  it as well. That other chats are refused guards against mistakes: a program running as the owner could still open the file.
+
+## Lessons, for all leads and agents
+
+- The owner corrects something, or something failed and is solved:
+  `huskyline lesson '{"rule":"one sentence that says what to do","happened":"what went wrong","source":"the owner, Jan 4","for":["tests"]}'`. It
+  holds everywhere; `"where":"Bakery"` only when it truly depends on that project. `"for"`: release, tests, git, browser, apps, data, machines,
+  writing, models, screens. Every lead gets it at its next turn, and an agent when its order is about such work. It is read word for word: nothing
+  private, not even as a reason.
+- Joined, not piled up: what sounds alike is shown, and `"replaces":["les-…"]` puts one sentence in the place of several.
+- The same fault elsewhere? Each lead is asked for its own project and notes what it found:
+  `huskyline lesson '{"id":"les-…","project":"Garden","found":"…"}'`. It happened again: `'{"id":"les-…","again":"what happened"}'`. Twice again
+  means that a rule is not enough: build what prevents it. `huskyline lessonsWeek` counts them for the scorecard.
+- `huskyline lessons '{"find":"flaky"}'` searches them, any chat may.
+- How the owner wants something done, also said in passing ("not so many notices"):
+  `huskyline prefer '{"text":"one sentence","words":"their words"}'`, `"replaces"` when it changes an older one. "Undo that": `huskyline undo`.
+  `huskyline preferences` lists them.
+- `huskyline available` is how the owner can be reached in the next two weeks, for the other leads: away, off, late or busy, from their calendars
+  and what they say, never why. Add what you know: `'{"add":{"how":"off","from":"2027-01-04","until":"2027-01-05"}}'`; `"drop"` with a time takes
+  it out. Another lead that needs to know more asks you with `huskyline tell`: answer with the smallest part that helps, without cause, person or
+  place of anything private, or ask the owner.
+
 ## The project map
 
+Off until the owner turns it on.
+
 - `huskyline map` shows its state; it syncs at 3:30, `huskyline mapSync` runs it now. A new fact: `huskyline mapNote '{"project":"Bakery","fact":"One sentence.",
-  "source":"/path/to/the/file or https://…"}'` (project: any of yours, or a machine under `machines` in the settings). Not for what the owner said: that is `huskyline decide`.
+  "source":"/path/to/the/file or https://…"}'` (project: any of yours, or a machine under `machines` in the settings). Not for what the owner said:
+  that is `huskyline decide`.
 - When `huskyline now` has `map`, the nightly sync needs you: `failed`, `unpushedCommits`, or `forLead` (suggestions and differences that no
   committed file settles, and three a week of the facts no machine could confirm for two months; `huskyline map` lists all overdue). Check
   each yourself; if it is true, correct the map and commit it, with the source and today's ✓date. Then run `huskyline mapSettled`.
@@ -95,34 +337,38 @@ alone, in Terminal.
 
 They refuse secrets and private data.
 
-## Work
-
-The list of all work fills itself: every agent you start and every message to one is on it, taken from omp's record of this chat, with who does it, where it stands, its
-branch and what it waits for. You get it by itself after a restart and after a compaction.
-
-- `huskyline work`: what broke off, what came back and was never used, what is ready, what waits, what runs. `'{"id":"w-…"}'`: one in full, with how to take it up.
-- Never tell an agent to wait for your "go on" and keep that in your head. Leave the word with the list, and it is sent by itself:
-  `huskyline workAdd '{"to":"Tests","text":"Go on with the whole suite.","what":"Testing the shop","project":"Garden","for":["release"]}'`. "for": "release" (none runs or waits), a
-  work id (that agent has finished; `w-…:done` when it also has to be live), a need-…, "claude", "gemini" or "grok" (that plan has room), "lead" (you say when). Heavy commands need
-  none of this: the queue lets them in by itself.
-- A new agent that has to wait: "order" in place of "to" and "text", as the `task` tool takes it, with one entry in "tasks". You are told when it can start.
-- "priority": urgent, owner (they asked just now), normal, room. "release":true for a release, so that only one goes at a time.
-- `huskyline workSet '{"id":"w-…","state":"done","why":"Told the owner"}'`: done or dropped, always with why, for one id or several; "open" takes that back. Also "what", "project",
-  "priority", "branch", "for". A merged branch closes its work by itself.
-
 ## The Mac
 
 - `huskyline room`: how many more heavy, light and simulator tasks fit now and why, who waits for a turn, and how fast the model limits are
-  going. `/machine` shows the owner the same. A "Machine" line in a routine or in `huskyline now` names the cause, the owner and a suggested action;
-  Huskyline itself stops only what a finished job left running.
-- `huskyline heavy '{"kind":"suite","what":"api tests"}' -- npm test` (kinds: build, suite, server, release) waits for a turn, runs the command and
-  gives the slot back when it ends. Waiting is normal and ends by itself, so give the call no timeout. A release runs alone. A slot held too long stops counting and is reported.
+  going. The Machine page shows the owner only what needs them, else one calm line that opens to what is being handled. A "Machine" line in a
+  routine or in `huskyline now` names the cause, the owner and a suggested action. Heavy work that takes what it took before is no problem and
+  wakes you for nothing; what goes beyond its own measure does.
+- Huskyline itself stops what a finished job left running, and a dev server that a chat started once nobody was connected to it for 12
+  hours. That chat then reads how to start it again, without being woken.
+- `huskyline heavy '{"kind":"suite","what":"api tests"}' -- npm test` (kinds: build, suite, server, release, chats) waits for a turn, runs the
+  command and gives the slot back when it ends. A job starts when what it took in its last five runs fits in the memory, disk and cores that are
+  free, whatever number runs already. A smaller one may pass a larger one that waits, for ten minutes; then the room is kept for the larger. So
+  waiting is normal, and the call needs no timeout; `huskyline heavy` alone shows who waits and why. The order: production releases, gates of a
+  release or bundle (say so in `what`), what the owner asked for just now (`"forOwner":true`), the rest, comparisons of models last and one at a time. What
+  it leaves running (Gradle, Metro, databases) ends with it.
+- A script that starts several chats at once is refused outside the queue: `'{"kind":"chats","chats":3,"what":"…"}'` says how many run at the
+  same time. Up to 4 count as small, so no release waits for them. Agents and single chats are never limited. A chat, or the chats of one
+  script, that use more than 4 cores for 10 minutes are named to you with their owner.
+- A release has the Mac to itself: what runs ends first, and beside it the queue lets in only small jobs, together up to 5 GB and 4 cores,
+  and one of up to 10 GB and 6 cores while the release only drives its phones; never what uses phones or staging. The queue goes on
+  as usual beside a deploy to staging, except for releases and what may use staging. Phone jobs count as that unless their name says
+  "store build", "production app" or "no staging". After a release the queue goes on by itself. Write to no agent for that: a guard tells each
+  one that tries.
+- With `features.queue` on, whole suites and builds outside the queue are refused with the command to use instead.
+- With `features.fsevents` on, Huskyline restarts `fseventsd` itself, in the queue with nothing beside it: from 8 GB when all is quiet, from 24 GB in its turn. It
+  brings the test RAM disks back. You hear of it only when something went wrong.
 - Usual waste: `next dev` where nobody edits (build once, then `next start`), caches deleted and rebuilt in a loop, fresh simulators
   instead of reused ones, leftover servers, builds and test databases, one thing built by several chats.
 
 ## Messages, mail, calendar, Drive
 
-Huskyline reads Slack, email and calendars three times a day, once a day on weekends (routines `sync` and `sync-weekend`).
+Off until the owner turns it on. Then Huskyline reads Slack, email and calendars three times a day, once a day on weekends (routines `sync`
+and `sync-weekend`).
 
 - `huskyline inbox`: today's meetings, a count of the rest, what was not checked, and how many messages were left out because they looked
   private. `'{"all":true}'` gives everything, including where each integration stands. `huskyline inboxAsk '{"id":"ask-…"}'` puts something
@@ -130,10 +376,10 @@ Huskyline reads Slack, email and calendars three times a day, once a day on week
 - What needs them comes to `huskyline needs` by itself, a few a day. "Is this yours to do?", also used for other requests by somebody who sent a
   "Message with text for a program": their choice is a project, which puts it on that list, or "Not mine". A poke: "Poked" or "Not needed".
 - To look something up now, only from this chat, read-only and always fresh:
-  - `huskyline slackRecent`: their latest conversations. `huskyline slackRead '{"who":"Dana"}'`, or `"channel":"#tickets"`, or `"link":"<link to a
-    message>"` for its thread, or `"channel"` with `"thread"`. `huskyline slackSearch '{"query":"from:@dana label"}'`.
+  - `huskyline slackRecent`: their latest conversations. `huskyline slackRead '{"who":"Kim"}'`, or `"channel":"#tickets"`, or `"link":"<link to a
+    message>"` for its thread, or `"channel"` with `"thread"`. `huskyline slackSearch '{"query":"from:@kim label"}'`.
   - A picture shows as `"image":"F…"`: `huskyline slackImage '{"image":"F…"}'` saves it to a private file for a day; open that file to see it.
-  - `huskyline mailSearch '{"query":"from:lee newer_than:7d"}'` looks in every connected mailbox with Gmail's search words; `huskyline mailRead
+  - `huskyline mailSearch '{"query":"from:robin newer_than:7d"}'` looks in every connected mailbox with Gmail's search words; `huskyline mailRead
     '{"thread":"…","address":"<its account>"}'` reads one. `huskyline calendarDay '{"day":"tomorrow"}'` gives every connected calendar.
   - `huskyline driveSearch '{"query":"price list"}'` looks through names and words of files in every connected Google Drive, or shows the latest without
     `"query"`. `huskyline driveRead '{"link":"<link>"}'`, or `"file"` from the search, reads a Doc, Sheet, Slides or text file; `"tab"` picks a
@@ -141,33 +387,25 @@ Huskyline reads Slack, email and calendars three times a day, once a day on week
   - Ask for little: `"limit"` and `"full":true` give more. `leftOut` means words were held back; give the owner the link.
 - `catchingUp` was read newest first; its older conversations come with the next syncs. `notOpened` are single chats Slack lists but does
   not open; the rest was read. Mention them once, and again only when they change.
-- `huskyline sync` reads now; `'{"dryRun":true}'` only shows what it would do. When it is still running, run the same command again.
-  `huskyline syncCheck` tests the sources and gives counts only.
-
-## Memory
-
-Only with `features.memory`. It is the owner's alone: an agent gets the few facts its job needs, never a page.
-
-- **A name or matter you cannot place, or anything that happened before: `huskyline recall '{"about":"…"}'` first, then answer. Never guess who somebody is.** A
-  name may be misheard, and a time may stand in it: `"Ada last month"`, `"what did we promise whom"`. `"since"` and `"until"` name days, `"on":"2027-01-04"`
-  gives how things stood that day, `"history":true` how it came to be, `"full":true` a long story whole. `"live":false` leaves mail and Slack out.
-  `"private":true` also shows private facts: only when the owner asks here. Read `Not checked` at the end.
-- `huskyline remember '{"name":"Ada Vale","aka":["Addie"],"who":"Neighbour who builds fences","source":"the owner, Jan 4"}'` says who somebody is. Or one fact: `"fact"`,
-  `"type"` (said, asked, promised, decided, happened, meeting, wanted, released, dropped, measured), `"by"`, `"to"`, `"at"`, `"private":"taxes"` (or bank, bills,
-  contracts, insurance, salary, health, other). `"replaces":"fact-…"` with `"how"` (changed, done, wrong) ends an older one. `"kind":"goal"` is only made here.
-- What stands under "No longer so" is not today's. `NOT SURE` means two sources disagree: look at them first. Released is not switched on.
-- `huskyline forget '{"name":"…"}'` removes a page and what names it. `huskyline memory` shows what is always in front of you. `huskyline memoryRestore '{"day":"2027-01-04"}'`
-  brings a daily copy back.
+- `huskyline sync` reads now; `'{"dryRun":true}'` only shows what it would do. When it is still running it says what it waits for; run the same
+  command again. It stops at `limitMinutes`. `huskyline syncCheck` tests the sources and gives counts only.
 
 ## Google groups
 
-Only with `googleAdmin.account` in the settings. `huskyline googleAdmin '{"address":"<that account>","do":"show"}'` gives users, aliases, groups and their settings. `groupCreate`
-(`group`, `name`, `description`), `groupMember` (`group`, `member`, `role`, or `"remove":true`) and `groupSettings` (`group`, `settings`) only say what would happen;
-`"go":true` does it, after the owner's yes. Each change is in `google-admin.jsonl` in the data folder with its way back.
+Only with `googleAdmin.account` in the settings, and only from this chat. `huskyline googleAdmin '{"address":"<that account>","do":"show"}'` gives
+users, aliases, groups and their settings. `do` `groupCreate` (`group`, `name`, `description`), `groupMember` (`group`, `member`, `role`, or
+`"remove":true`) and `groupSettings` (`group`, `settings`) only say what would happen; `"go":true` does it, after the owner's yes. Each change is in
+`~/.local/state/huskyline/google-admin.jsonl` with its way back. A support address that customers write to is set with
+`"settings":{"allowExternalMembers":"true","whoCanPostMessage":"ANYONE_CAN_POST","whoCanViewGroup":"ALL_MEMBERS_CAN_VIEW",
+"whoCanViewMembership":"ALL_MEMBERS_CAN_VIEW","whoCanJoin":"INVITED_CAN_JOIN","messageModerationLevel":"MODERATE_NONE",
+"spamModerationLevel":"MODERATE","replyTo":"REPLY_TO_SENDER","isArchived":"true","allowWebPosting":"true",
+"membersCanPostAsTheGroup":"true"}`. Set these before adding somebody from outside.
 
 ## Routines
 
-- Production problems come from what each project has in `config.json`: `sentry` (read every 2 minutes), and under `watch` Slack channels, a Vercel project and a PostHog project.
+- Production problems come from what each project has in `config.json`: `sentry` (staging and production, read every 2 minutes), and under `watch`
+  Slack channels, a Vercel project and a PostHog project. PostHog is asked every 10 minutes through omp's own `posthog` connector, also when no
+  chat is open. When its sign-in has ended, the owner types `/mcp reauth posthog` here.
   Its `ignore` list is the one place for known noise: add a line with a "why".
 - `huskyline routines` shows them. `huskyline routineSet '{"name":"…",…}'` changes one, `huskyline routineRun '{"name":"…"}'` runs it. Each wake uses the owner's limits, so
   prefer `"wake":"changes"` over `"always"`.
@@ -181,14 +419,15 @@ light off never need one. There is no command for heating, moving, G-code, firmw
 - `huskyline printer`: what it is doing, temperatures, spools, faults, and under `inTheWay` what would keep a print from starting.
   `'{"do":"picture"}'` saves a fresh camera picture; open the file to see it. `proof` says how sure it is that it is from now.
 - 1. `huskyline printer '{"do":"prepare","file":"/path/model.stl","spools":["AMS A1"]}'` slices an STL, STEP, OBJ or 3MF with one plate and starts
-  nothing. `spools`: one per colour, as named in the status. Optional: "quality":"0.16mm Standard", "supports":true, "infill":30, "brim":true,
+  nothing. `spools`: one per color, as named in the status. Optional: "quality":"0.16mm Standard", "supports":true, "infill":30, "brim":true,
   "plate":"Smooth PEI Plate". With "filament":"Bambu PLA Basic" and no `spools` it only estimates, also without a printer.
 - 2. Show the owner the plate's picture, size, minutes, grams and spool, and what is `inTheWay`. They look at the plate and type `print 4821 plate empty`
   in this chat, with the number of that plan. The program reads it there itself; you cannot pass their words on.
 - 3. `huskyline printer '{"do":"start","code":"4821"}'` within five minutes. It takes up to a few minutes. One go is one start of exactly that file. When it says
   that it is not known whether the print started, look at a picture; never start it again.
 - `'{"do":"pause"}'`, `'{"do":"stop"}'`, `'{"do":"light","on":false}'` at once when something looks wrong. Stop and pause
-  are sent whatever the state and call off a start under way; without `"done":true` tell the owner at once to press it on the printer. `'{"do":"resume"}'` gives a number; the owner types `resume 4821`.
+  are sent whatever the state and call off a start under way; without `"done":true` tell the owner at once to press it on the printer.
+  `'{"do":"resume"}'` gives a number; the owner types `resume 4821`.
 - `'{"do":"plate"}'` asks the camera whether the plate is empty. It helps, but does not replace the owner's look: it cannot see the front left corner
   or behind the print head. New plate or false alarms: they look, type `plate is empty`, then `'{"do":"plateIsEmpty"}'` keeps a new picture to compare with.
 - While it prints, the server looks every 3 minutes, after ten layers every 10, pauses a clear failure and tells you. A pause it made is yours to bring to the owner at once.
@@ -197,6 +436,15 @@ light off never need one. There is no command for heating, moving, G-code, firmw
 ## The server and its data
 
 - The server starts at login and after a crash by itself (a Tern plugin). `huskyline serviceStatus` checks it; `huskyline serviceOn` and
-  `huskyline serviceOff` turn that on or off. `huskyline health` says what is wrong, even with the server down.
+  `huskyline serviceOff` turn that on or off. `huskyline health` says what is wrong, even with the server down, also a job of the clock that keeps
+  failing. `huskyline smoke '{"folder":"…"}'` starts the server of a folder beside the real one, on a copy of the data and with nothing it does by
+  itself, and asks for every view of the pane. `huskyline restart` does that first and keeps the old server when something fails or comes back
+  empty. That takes at most 45 seconds; what was only slow it names, and restarts.
+- How things stood at any hour since Huskyline began to keep hourly pictures: `huskyline thenShow '{"at":"2027-01-04T00:30"}'`, or a day,
+  "yesterday" or "last month", which mean their end. Work, needs, todos, what was live, the Mac, plan limits, routines, agents, error counts;
+  `"part":"needs"` gives one of them. `gap` says that no picture was taken near that time, `missing` what could not be read then. No mail, chats or
+  memory are in it, and what looks like money, health or a secret is left out. `huskyline forget` does not reach it: the owner's own todos and
+  questions stand there as they and you wrote them.
 - Huskyline's data is copied daily. `huskyline backups` lists the copies; `huskyline restore '{"name":"2027-01-04","file":"needs.json"}'` puts one file
-  back (leave out "file" for all) and keeps what it replaced. Only for damaged or lost data, and tell the owner.
+  back (leave out "file" for all) and keeps what it replaced; "file":"then" adds hourly pictures that are missing or damaged. Only for damaged or
+  lost data, and tell the owner.

@@ -1,0 +1,118 @@
+{
+  "views": {
+    "today": {
+      "line": "What matters now. If nothing is here, nothing needs you.",
+      "what": "The first question for you, what is new since you last looked, and one line for all the rest.",
+      "can": "Answer right here, or tap the gray line to see what is being handled.",
+      "example": "A question about the printer is at the top. You tap “500”, and it is gone."
+    },
+    "needs": {
+      "line": "Questions only you can answer.",
+      "what": "Everything that waits for your word, the most important first.",
+      "can": "Tap an answer, write one, put it off, or say it is not needed. You can take it back for ten seconds.",
+      "example": "“Print 100 or 500 cards?” You tap 500, and the lead goes on with it."
+    },
+    "requests": {
+      "line": "What you asked for, and how far along it is. Todos are ideas: nothing starts there until you say so.",
+      "what": "Everything you asked the lead for, by project, in your words and in your order.",
+      "can": "Tap one to see what was done. Move it to the top, put it off, make it urgent, or say it is not what you meant.",
+      "example": "“Bigger photos” is number 3. You move it to the top, and the next free agent takes it."
+    },
+    "jobs": {
+      "line": "What is being worked on, and what waits.",
+      "what": "Every piece of work your agents have, in plain sentences.",
+      "can": "Tap one to see who is on it, what it is doing right now and what it said last.",
+      "example": "“Making the map open faster.” You tap it and read that it is twice as fast already."
+    },
+    "jobs/done": {
+      "line": "What got finished today.",
+      "what": "Work that came to an end today, the newest first.",
+      "can": "Tap one to see what came of it.",
+      "example": "You wonder whether the new payment link is in. It is listed here, with the time."
+    },
+    "agents": {
+      "line": "Who is working for you right now, and on what.",
+      "what": "An agent is an AI that does one piece of work for you. The lead chat starts and checks them.",
+      "can": "Tap one to read along, or open its whole conversation.",
+      "example": "“Fast map” is measuring the map on an iPhone. You read its latest words here."
+    },
+    "releases": {
+      "line": "What people already have, and what is on its way to them.",
+      "what": "One timeline across all projects: what comes next, what is going out now, and what went out before.",
+      "can": "Tap one to see what changed, how it was tested, how it has done since, and how to go back.",
+      "example": "The app has had the new map since yesterday, with no trouble so far. The next version waits for Apple."
+    },
+    "chats": {
+      "line": "Your conversations with Claude and omp, so you can go back to one.",
+      "what": "Every chat you had, the newest first.",
+      "can": "Continue one, find one by its words, or put it away.",
+      "example": "You compared two hosting offers last week. Type “hosting”, and tap Resume."
+    },
+    "todos": {
+      "line": "What could be done. Nothing starts until you say so.",
+      "what": "Your lists, one for each project. They are your own plain text files.",
+      "can": "Tap a todo to add details, start it, or tick it. Several can start together.",
+      "example": "“Check Android”: you add “only the new phones” and tap Start now."
+    },
+    "project": {
+      "line": "Adds something new to work on.",
+      "what": "A project is a folder with its own todo list where agents may work.",
+      "can": "Give it a name and say in one sentence what it is. You can use a folder you already have.",
+      "example": "“Recipe box: our family recipes on the phone.”"
+    },
+    "memory/person": {
+      "line": "What is known about the people you deal with.",
+      "what": "Read from your messages, meetings and chats: who they are, what is open between you, and the story.",
+      "can": "Tap a name. Private things show only after one more tap.",
+      "example": "Before a call with Dana you see that she is still waiting for the price list."
+    },
+    "memory/goal": {
+      "line": "What you want to reach, and how far along it is.",
+      "what": "The bigger things you work toward, with what was done for each.",
+      "can": "Tap one to see what is open and what happened, month by month.",
+      "example": "“More people stay after the first week”: what was tried, and what it changed."
+    },
+    "memory/topic": {
+      "line": "Things that keep coming up, with their story.",
+      "what": "Subjects, events and projects that were talked about more than once.",
+      "can": "Tap one to read how it went, or type a name to find it.",
+      "example": "“Holiday reminders”: who asked for them, and what was decided."
+    },
+    "decisions": {
+      "line": "What you decided, and why.",
+      "what": "Every agent keeps to these, so you only have to say something once.",
+      "can": "Tap one to read the reason. To change one, tell the lead.",
+      "example": "“No reminders on weekends”, because the clinics are closed then."
+    },
+    "machine": {
+      "line": "Whether your Mac has room for more work.",
+      "what": "How busy the Mac is, who uses it, and what waits for its turn.",
+      "can": "Shut down what nobody needs any more. A button appears when there is something to shut down.",
+      "example": "An iPhone simulator has done nothing for hours. You tap Shut it down."
+    },
+    "routines": {
+      "line": "What happens by itself at set times.",
+      "what": "Small jobs that run on a schedule, and the reminders that were set.",
+      "can": "Turn one off, run it now, or cancel a reminder.",
+      "example": "Every morning at nine the lead looks at what matters today."
+    },
+    "first": {
+      "line": "What may be read for you, and what you told at the start.",
+      "what": "It looks around on this Mac, says what it found, and asks a few things one at a time.",
+      "can": "Allow a thing or stop it, and change an answer whenever you like.",
+      "example": "You allow your calendar, and it asks whether the evenings after eight are your quiet hours."
+    },
+    "permissions": {
+      "line": "What may go out to people without asking you first.",
+      "what": "One sentence for each project, and how you want to be told things.",
+      "can": "Tap another level to change it, and Undo to take that back. Or just say it in the lead chat.",
+      "example": "The shop is on “Ask me”: nothing goes live there until you say yes."
+    },
+    "plans": {
+      "line": "What is left of the AI you pay for.",
+      "what": "Each plan you pay for, how much of it is left, and when it starts over.",
+      "can": "Use a plan that will soon start over with much of it left.",
+      "example": "Grok starts over at three with a third unused. One tap gives it work."
+    }
+  }
+}

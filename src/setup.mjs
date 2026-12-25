@@ -5,6 +5,7 @@ import {chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import {basename, dirname, join} from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {parseArgs} from 'node:util';
+import {createFirstRun} from './first-run.mjs';
 import {CONFIG, DATA_DIR, expand, FEATURES, HOME, PRIVATE, program, ROOT, TERN} from './util.mjs';
 
 /**
@@ -53,7 +54,7 @@ const note = change => {
 const place = (file, text, mode = 0o644) => {
   const there = read(file);
   if (there !== null && there !== text && notes().files[file] !== hash(there)) {
-    say(`  Left alone, as it is not from here: ${file}`);
+    say(`  Left alone, as Huskyline did not write it: ${file}`);
     return;
   }
   mkdirSync(dirname(file), {recursive: true});
@@ -75,7 +76,7 @@ const projectFrom = (name, given) => {
   if (!slug(name)) return 'Give the project a name';
   if (!existsSync(folder)) return `There is no folder ${folder}`;
   const repos = reposOf(folder);
-  if (!repos.length) return `${folder} is no git repository and holds none. Run \`git init\` there first`;
+  if (!repos.length) return `${folder} is not a git repository and contains none. Run \`git init\` there first`;
   return {name, todo: `~/.config/huskyline/todos/${slug(name)}.txt`, addTo: 'TODO', folders: [short(folder)], repos: repos.slice(0, 3).map(short), ...(repos.length > 3 && {extraRepos: repos.slice(3).map(short)}), tidy: {copies: false}};
 };
 
@@ -126,7 +127,7 @@ const makePrivate = ({name, codeFolder, projects}) => {
   own('lead/rules.md', RULES);
   own('lead/projects.md', mapOf(projects));
   own('lead/map-sources.json', '{}\n');
-  own('private-words.txt', '# One word or name to a line that must never be in code you share. `npm test` fails when one turns up in this repository.\n');
+  own('private-words.txt', '# One word or name per line that must never be in code you share. `npm test` fails when one turns up in this repository.\n');
   own('.gitignore', 'installed.json\n');
   for (const p of projects) own(`todos/${slug(p.name)}.txt`, '================ TODO ================\n');
   if (!repoIn(PRIVATE)) {
@@ -186,8 +187,9 @@ const THERE = {
 // ── Setting up ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const setup = async given => {
-  if (process.platform !== 'darwin') throw new Error('Huskyline runs on macOS only: it reads the Keychain, `ps` and `lsof` as macOS has them');
-  if (Number(process.versions.node.split('.')[0]) < 22) throw new Error(`Huskyline needs Node 22 or newer; this is ${process.versions.node}`);
+  if (process.platform !== 'darwin') throw new Error('Huskyline runs on macOS only: it relies on the macOS versions of the Keychain, `ps` and `lsof`');
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 13)) throw new Error(`Huskyline needs Node 22.13 or newer; this is ${process.versions.node}`);
   const lines = given.yes ? null : createInterface({input: process.stdin, output: process.stdout});
   const ask = async (question, usual = '') => (lines ? (await lines.question(`${question}${usual ? ` [${usual}]` : ''} `)).trim() || usual : usual);
   const projects = [];
@@ -213,6 +215,8 @@ const setup = async given => {
         if (wrong) say(`  ${wrong}.`);
       }
       makePrivate({name, codeFolder, projects});
+      // Whoever is new is met with a look around instead of empty pages.
+      await createFirstRun().begin();
       say(`Made ${PRIVATE}: your settings, rules, project map and todo lists. Nothing in it belongs in a public place.`);
     }
     const command = `#!/bin/sh\nexec ${quoted(NODE)} ${quoted(join(ROOT, 'src/cli.mjs'))} "$@"\n`;
@@ -230,12 +234,12 @@ const setup = async given => {
       const yes = wanted ? wanted.includes(name) : lines && /^y/i.test(await ask(`Connect ${what}? (y/n)`, 'y'));
       if (!yes) continue;
       PUT[name]();
-      say(`Connected ${name}. It counts for chats opened from now on.`);
+      say(`Connected ${name}. It applies to chats opened from now on.`);
     }
   } finally {
     lines?.close();
   }
-  if (!process.env.PATH.split(':').includes(dirname(WB))) say(`\`huskyline\` is in ${dirname(WB)}, which is not in your PATH.`);
+  if (!process.env.PATH.split(':').includes(dirname(WB))) say(`\`huskyline\` is in ${dirname(WB)}, which is not on your PATH.`);
   say('Ready. `huskyline up` starts the server and prints its address. `huskyline leadOpen` opens the lead chat (needs omp and Tern).');
 };
 

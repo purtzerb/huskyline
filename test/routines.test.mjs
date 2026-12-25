@@ -6,12 +6,13 @@ import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {createFixes, oneEach, sharedOut} from '../src/findings.mjs';
 import {health} from '../src/health.mjs';
 import {createNeeds} from '../src/needs.mjs';
 import {agentState} from '../src/agents.mjs';
 import {readSession} from '../src/session.mjs';
 import {LEAD_FOLDER} from '../src/lead.mjs';
-import {agentsCheck, briefCheck, healthCheck, inboxCheck, needsCheck, releasesCheck} from '../src/routine-checks.mjs';
+import {agentsCheck, briefCheck, healthCheck, inboxCheck, machineCheck, needsCheck, releasesCheck} from '../src/routine-checks.mjs';
 import {busyIn, turnAfter} from '../src/routine-lead.mjs';
 import {createRoutines, merged, routineProblems} from '../src/routines.mjs';
 import {ROOT} from '../src/util.mjs';
@@ -24,7 +25,7 @@ const at = (time, date = '2027-01-04') => new Date(`${date}T${time}:00`).getTime
 
 const temp = t => {
   const dir = mkdtempSync(join(tmpdir(), 'huskyline-routines-'));
-  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 50}));
   return dir;
 };
 
@@ -120,7 +121,6 @@ test('after sleep there is one message for everything that was missed, and it sa
   assert.match(w.sent[0].text, /Missed at Wed, Jan 6, 21:00/);
   const view = await w.view();
   assert.ok(view.timeline.some(e => e.why === 'asleep'), 'the gap is on the timeline');
-  assert.ok(view.problems.some(p => /Routine morning was missed/.test(p)));
 });
 
 test('a restart neither repeats a wake nor loses one that was waiting', async t => {
@@ -186,6 +186,38 @@ test('a message whose chat closed before reading it is sent again and counted on
   assert.equal((await w.view()).wakesToday, 1);
 });
 
+test('what is over is told in one message and left out of the later ones, unless that one was never read', async t => {
+  const w = world(t, at('08:56'));
+  const ended = [{key: 'k1', kind: 'jobs', what: 'staging', shipped: null}];
+  const found = [{key: 'machine:guard:git', text: 'The runaway guard stopped git, last process 11 using 90G', action: 'Look', who: 'lead'}, {key: 'machine:big', text: 'Metro holds 12 GB', action: 'Look', who: 'lead'}];
+  w.own = {releases: {run: () => releasesCheck(async () => [])({ended})}, machine: {run: machineCheck(async () => found)}};
+  w.engine = w.make();
+  await quietly(w, 'morning');
+  const wake = async text => {
+    const before = w.sent.length;
+    w.events.needs = [{key: text, text, urgent: true}];
+    await w.engine.soon('needs');
+    await w.through(w.time + 90 * MINUTE);
+    assert.ok(w.sent.length > before, text);
+    return w.sent.slice(before).map(s => s.text).join('\n');
+  };
+  const first = w.sent.map(s => s.text).join('\n') + await wake('one');
+  assert.match(first, /cannot be told from here/);
+  assert.match(first, /stopped git, last process 11/);
+  const second = await wake('two');
+  assert.doesNotMatch(second, /cannot be told from here|stopped git/);
+  assert.match(second, /Metro holds 12 GB/, 'what lasts is still listed');
+  found[0] = {...found[0], text: 'The runaway guard stopped git 2 times, last process 12 using 91G'};
+  assert.match(await wake('three'), /last process 12/);
+  found[0] = {...found[0], text: 'The runaway guard stopped git 3 times, last process 13 using 92G'};
+  w.taken = 'lost';
+  const from = w.sent.length;
+  await wake('four');
+  const again = w.sent.slice(from);
+  assert.ok(again.length > 1);
+  for (const {text} of again) assert.match(text, /last process 13/, 'the message before was never read');
+});
+
 test('with no lead chat, one is opened, only one, and gets the message once it listens', async t => {
   const w = world(t, at('08:58'));
   await quietly(w, 'watch');
@@ -207,7 +239,7 @@ test('a lead that cannot be opened is tried three times, then Kim is told', asyn
   await w.through(at('10:30'));
   assert.equal(w.opens, 3);
   assert.equal(w.notified.length, 1);
-  assert.ok((await w.view()).problems.some(p => /waited since/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /waited since/.test(p.text)));
 });
 
 test('the watch reports a thing once, and only when something needs it', async t => {
@@ -250,6 +282,33 @@ test('in quiet hours only urgent things wake the lead; the rest follows afterwar
   assert.match(w.sent[1].text, /Another agent failed/);
 });
 
+test('in quiet hours the lead is woken once an hour, and at once only for trouble of real users', async t => {
+  const w = world(t, at('00:30'));
+  await quietly(w, 'morning');
+  const night = (key, text) => ({key, text, night: true});
+  w.events.agents = [night('a', 'Agent One is stuck')];
+  await w.engine.soon('agents');
+  await w.through(at('00:34'));
+  assert.equal(w.sent.length, 1);
+  const first = w.time;
+  w.events.agents.push(night('b', 'Agent Two is stuck'));
+  await w.engine.soon('agents');
+  await w.through(at('00:50'));
+  w.events.agents.push(night('c', 'Agent Three is stuck'));
+  await w.engine.soon('agents');
+  await w.through(at('01:24'));
+  assert.equal(w.sent.length, 1);
+  assert.ok((await w.view()).timeline.some(e => /in the quiet hours the lead is woken once an hour/.test(e.text)));
+  await w.through(first + 66 * MINUTE);
+  assert.equal(w.sent.length, 2, 'both in one');
+  assert.match(w.sent[1].text, /Agent Two[^]*Agent Three/);
+  w.events.crashes = [{key: 'x', text: 'The app crashes on launch', urgent: true}];
+  await w.engine.soon('crashes');
+  await w.through(w.time + 4 * MINUTE);
+  assert.equal(w.sent.length, 3);
+  assert.match(w.sent[2].text, /crashes on launch/);
+});
+
 test('the daily limit holds changes, tells Kim about urgent ones, and morning and evening still come', async t => {
   const w = world(t, at('10:00'));
   await w.engine.set({limit: 1});
@@ -260,7 +319,7 @@ test('the daily limit holds changes, tells Kim about urgent ones, and morning an
   await w.through(at('12:00'));
   assert.equal(w.sent.length, 1);
   assert.deepEqual(w.notified, ['Wake limit reached, and something is urgent: Second']);
-  assert.ok((await w.view()).problems.some(p => /limit of 1 a day/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /limit of 1 a day/.test(p.text)));
   await w.through(at('21:04'), 4 * MINUTE);
   assert.equal(w.sent.length, 2);
   assert.match(w.sent[1].text, /evening[\s\S]*Second/);
@@ -276,11 +335,62 @@ test('offline, a check says it could not be done, never that all is well, and no
   assert.equal(watch.lastRun.ok, false);
   assert.match(watch.lastRun.result, /Could not check crashes \(offline\)/);
   assert.equal(w.sent.length, 0);
-  assert.ok((await w.view()).problems.some(p => /Routine watch .*Could not check crashes/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /^Could not check crashes since .* \(offline\)$/.test(p.text)));
   assert.ok((await w.view()).timeline.some(e => e.why === 'offline'));
   w.online = true;
   await w.through(at('10:36'));
   assert.equal(w.sent.length, 1);
+});
+
+test('what several routines cannot check is one finding for one reason, told to the lead once, and over once it works', async t => {
+  const w = world(t, at('10:00'));
+  let why = 'The connector is broken';
+  const failing = check => ({run: async () => (why ? {failed: [{check, why}]} : {})});
+  Object.assign(w.own, {errors: failing('ORB errors'), alerts: failing('ORB alerts'), health: {run: healthCheck(() => health({server: {state: 'up'}, chats: [], folder: w.folder, slack: null, timeMachineFile: '/nowhere', now: w.time}))}});
+  w.engine = w.make();
+  await w.engine.set({name: 'second', every: 20, wake: 'changes', check: ['errors', 'health']});
+  await w.engine.tick();
+  await w.through(at('13:00'));
+  const {problems, routines} = await w.view();
+  assert.deepEqual(problems.map(p => [p.text, p.who]), [['Could not check ORB alerts and ORB errors since Mon, Jan 4, 10:20 (The connector is broken)', 'lead']]);
+  assert.equal(routines.find(r => r.name === 'watch').lastRun.short, 'Nothing new in what could be checked.');
+  assert.equal(w.sent.filter(m => m.text.includes('Health: Could not check')).length, 1);
+  for (const {text} of w.sent) assert.equal(text.split('The connector is broken').length - 1, 1, 'once in each message');
+  why = null;
+  await w.through(at('13:32'));
+  assert.deepEqual((await w.view()).problems, []);
+});
+
+test('each check that could not be done is named, also when it fails later, for a like reason, or as a mailbox does', async t => {
+  const w = world(t, at('10:00'));
+  let errors = null;
+  const failing = (check, why) => ({run: async () => (why() ? {failed: [{check, why: why()}]} : {})});
+  Object.assign(w.own, {errors: failing('ORB errors', () => errors), alerts: failing('ORB alerts', () => 'error 500'), health: {run: healthCheck(() => health({server: {state: 'up'}, chats: [], folder: w.folder, slack: null, timeMachineFile: '/nowhere', now: w.time}))}});
+  w.engine = w.make();
+  await w.engine.tick();
+  await w.through(at('11:28'));
+  errors = 'error 503';
+  await w.through(at('11:40'));
+  const {text} = w.sent.find(m => m.text.includes('Health: Could not check'));
+  assert.ok(text.includes('ORB alerts') && text.includes('ORB errors'));
+  const mailbox = {key: 'sync:x', text: 'Sync cannot read mail', why: 'error 500', who: 'lead'};
+  const unchecked = {key: 'unchecked:x', why: 'error 500', unchecked: true, who: 'lead'};
+  assert.equal(oneEach([mailbox, unchecked]).length, 2, 'a mailbox hides nothing of production');
+  assert.deepEqual(oneEach([mailbox, {...unchecked, ofSync: true}]), [mailbox]);
+});
+
+test('Kim is shown only what he alone can end, and not again what is on his needs list', async () => {
+  const drive = {key: 'time-machine', text: 'Time Machine last finished 9 days ago', who: 'you', about: 'Time Machine', does: 'Connect the drive', fix: {what: 'time-machine', label: 'Open'}};
+  const found = [drive, {key: 'a', text: 'A', who: 'lead'}, {key: 'b', text: 'B', who: 'self', does: 'Goes on by itself'}];
+  assert.deepEqual(sharedOut(found).forYou.map(f => f.key), ['time-machine']);
+  const {forYou, handled} = sharedOut(found, [{question: 'Plug in the disk so Time Machine can go on'}]);
+  assert.deepEqual([forYou, handled.map(h => h.who)], [[], ['It is on your Needs list', 'The lead fixes it', 'Goes on by itself']]);
+  const done = [];
+  const fix = createFixes({openLead: async () => ({opened: 'It is open'}), signIn: async who => void done.push(who), open: async url => void done.push(url)});
+  assert.deepEqual(await fix({what: 'lead'}), {done: 'It is open'});
+  await fix({what: 'google:me@x.com'});
+  assert.deepEqual(done, [{type: 'google', address: 'me@x.com'}]);
+  for (const what of [undefined, 'constructor', 'https://x', 'lead; rm']) await assert.rejects(fix({what}), /nothing here/);
 });
 
 test('what a release changed is looked at as soon as it ends, by the routines that watch releases', async t => {
@@ -299,6 +409,44 @@ test('what a release changed is looked at as soon as it ends, by the routines th
   w.time += MINUTE;
   await w.engine.tick();
   assert.equal(w.sent.length, 1);
+});
+
+test('a wake in whose middle Kim wrote is not told as unfinished', async t => {
+  const w = world(t, at('10:00'));
+  await w.engine.tick();
+  w.events.agents = [{key: 'a', text: 'An agent failed'}];
+  w.turn = {done: true, joined: true, said: '', calls: 1, cost: 0.139};
+  await w.through(at('10:40'));
+  const {did} = (await w.view()).timeline.find(e => e.type === 'sent');
+  assert.match(did.text, /in one turn with a message of Kim/);
+});
+
+test('a release without its tag is no failure while it still runs in another process, nor in the minutes after', async t => {
+  const w = world(t, at('10:00'));
+  const release = pid => ({kind: 'promote', pid, minutes: 1, what: '7fe048c0 --yes'});
+  w.shipped = false;
+  w.releases = [release(5), release(6)];
+  await w.engine.tick();
+  w.releases = [release(6)];
+  await w.through(at('10:36'));
+  assert.equal(w.sent.length, 0);
+  w.releases = [release(9)];
+  await w.through(at('10:40'));
+  w.releases = [];
+  await w.tickAt(at('10:41'));
+  assert.equal(w.sent.length, 0, 'the tag may still come');
+  w.shipped = true;
+  await w.through(at('10:44'), MINUTE);
+  assert.equal(w.sent.length, 1);
+  const {ended, leaving} = JSON.parse(readFileSync(join(w.folder, 'routines-state.json'), 'utf8'));
+  assert.deepEqual([ended.length, ended[0].shipped, leaving], [1, true, {}]);
+  // One that really made none is still told, only later.
+  w.releases = [release(11)];
+  await w.through(at('11:50'));
+  w.releases = [];
+  w.shipped = false;
+  await w.through(at('11:56'), MINUTE);
+  assert.equal(w.sent.length, 2);
 });
 
 test('a release that ends is reported, also when it ended while the server was off', async t => {
@@ -374,10 +522,10 @@ test('a broken definition and a scheduler that stopped are problems, and `health
   const state = JSON.parse(readFileSync(join(w.folder, 'routines-state.json'), 'utf8'));
   assert.ok(config.routines.morning, 'the others still run');
   const found = routineProblems(config, state, w.time + 60 * MINUTE);
-  assert.ok(found.some(p => /Routine bad cannot run/.test(p)));
-  assert.ok(found.some(p => /Routines have not run since/.test(p)));
+  assert.ok(found.some(p => /Routine bad cannot run/.test(p.text)));
+  assert.equal(found.find(p => /Routines have not run since/.test(p.text)).who, 'you', 'the lead would not hear of it');
   const {problems} = await health({server: {state: 'up'}, chats: [], folder: w.folder, slack: null, now: w.time + 60 * MINUTE});
-  assert.ok(problems.some(p => /Routines have not run since/.test(p)));
+  assert.ok(problems.some(p => /Routines have not run since/.test(p.text)));
 });
 
 test('a reminder reaches the needs list and a notification once, also after a restart', async t => {
@@ -435,8 +583,13 @@ test('checks name what needs the lead, each with a key that stays the same', asy
   const ended = await releases({ended: [{key: 'k', kind: 'ota', what: 'production', shipped: false}, {key: 'j', kind: 'deploy', what: 'staging', shipped: null}]});
   assert.deepEqual(ended.events.map(e => e.urgent), [true, false]);
 
-  const checked = healthCheck(async () => ({problems: ['Time Machine last finished 4 days ago', 'No lead chat is open', 'Routine watch at x: failed']}));
-  assert.deepEqual((await checked()).events.map(e => e.key), ['health:Time Machine last finished # days ago']);
+  const checked = healthCheck(async () => ({problems: [
+    {key: 'time-machine', text: 'Time Machine last finished 4 days ago', who: 'you', does: 'Connect the drive'}, {key: 'no-lead', text: 'No lead chat is open', who: 'self', does: 'x'},
+    {key: 'routines-stopped', text: 'x', who: 'lead'}, {key: 'unchecked:new', unchecked: true, since: now - 10 * MINUTE, text: 'x', who: 'lead'}, {key: 'unchecked:old', unchecked: true, since: now - 2 * HOUR, text: 'x', who: 'lead'},
+  ]}));
+  const said = await checked({now});
+  assert.deepEqual(said.events.map(e => e.key), ['health:time-machine', 'health:unchecked:old']);
+  assert.deepEqual(said.sections[0].lines, ['Time Machine last finished 4 days ago. Only Kim can end it: Connect the drive.']);
 });
 
 test('the lead is busy only mid-turn, and a wake is followed to what it answered', () => {
@@ -454,6 +607,9 @@ test('the lead is busy only mid-turn, and a wake is followed to what it answered
   const done = turnAfter([wake, call, end, entry('user'), end], 'r-1');
   assert.deepEqual([done.done, done.said, done.calls], [true, 'Told Kim.', 2]);
   assert.equal(turnAfter([wake], 'r-2'), null);
+  // He wrote while the lead was at it: that turn went on, so it is not one that never finished.
+  const between = turnAfter([wake, call, entry('user'), end], 'r-1');
+  assert.deepEqual([between.done, between.joined, between.said], [true, true, '']);
 });
 
 const HOUR = 60 * MINUTE;
@@ -469,7 +625,7 @@ test('a reminder that cannot be delivered holds up neither the other reminders n
   await w.through(at('09:10'));
   assert.deepEqual(w.reminded.map(([input]) => [input.project, input.question]), [['Reminder', 'No project'], ['Reminder', 'Call the bank']]);
   assert.equal(w.sent.length, 1, 'the morning still comes');
-  assert.ok((await w.view()).problems.some(p => /could not be delivered: The list cannot take it/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /could not be delivered: The list cannot take it/.test(p.text)));
 });
 
 test('long facts never push out what is new or a whole section, and what is cut is named', async t => {
@@ -517,7 +673,7 @@ test('only the built-in morning and evening are outside the daily limit and the 
   await w.through(at('23:58'), 4 * MINUTE);
   assert.ok(w.sent.length <= 14, `${w.sent.length} wakes`);
   for (const name of ['morning', 'evening']) assert.ok(w.sent.some(s => s.text.includes(`- ${name} (scheduled`)), name);
-  assert.ok((await w.view()).problems.some(p => /daily limit|limit of 12/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /daily limit|limit of 12/.test(p.text)));
 });
 
 test('an urgent thing that comes after the limit is reached is still announced, once', async t => {
@@ -616,19 +772,12 @@ test('an evening missed overnight is skipped and recorded; a morning still runs 
   await w.tickAt(at('07:30', '2027-01-05'));
   assert.equal(w.sent.length, 0);
   assert.ok((await w.view()).timeline.some(e => e.why === 'too late'));
-  assert.ok((await w.view()).problems.some(p => /Routine evening was missed .*skipped/.test(p)));
+  assert.deepEqual((await w.view()).problems, [], 'nobody can do anything about it');
   await w.engine.set({name: 'morning', at: '06:00'});
   await w.engine.tick();
   await w.tickAt(at('11:00', '2027-01-06'));
   assert.equal(w.sent.length, 1);
   assert.match(w.sent[0].text, /morning \(scheduled/);
-});
-
-test('many short sleeps leave one missed line per routine', async t => {
-  const w = world(t, at('10:00'));
-  await w.engine.tick();
-  for (let i = 1; i <= 9; i++) await w.tickAt(at('10:00') + i * 40 * MINUTE);
-  assert.equal((await w.view()).problems.filter(p => /Routine watch was missed/.test(p)).length, 1);
 });
 
 test('a routine added just before its time runs that day, and a clock a day fast does not lose the next morning', async t => {
@@ -652,7 +801,7 @@ test('a routine added just before its time runs that day, and a clock a day fast
 
 test('a scheduler that never looked is a problem, and a routine that could never report is refused', async t => {
   const w = world(t);
-  assert.ok((await w.view()).problems.some(p => /never run/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /never run/.test(p.text)));
   await assert.rejects(w.engine.set({name: 'x', at: '9:00', wake: 'changes'}), /could ever change/);
   await assert.rejects(w.engine.set({name: 'x', at: '9:00', wake: 'changes', check: ['inbox', 'brief']}), /could ever change/);
 });
@@ -670,11 +819,6 @@ test('a failure is quiet only when the lead was told of it, not because the lead
   assert.equal(told({ok: false, status: 'aborted', at: now - HOUR}), true);
   assert.equal(told(undefined), false);
   assert.equal(agentState({...s, turn: 'error'}, {parentOpen: true, now}).told, undefined);
-});
-
-test('old server code is not urgent news', async () => {
-  const health = healthCheck(async () => ({problems: ['The server runs older code than is on disk: run `restart`', 'The server is not running']}));
-  assert.deepEqual((await health()).events.map(e => e.urgent), [false, true]);
 });
 
 /** A sync that ends when the test says so. */
@@ -702,7 +846,7 @@ test('the morning waits for a sync that is running, without holding up the look,
   await w.through(at('09:08'));
   assert.equal(w.sent.length, 1);
   assert.match((await w.named('sync')).lastRun.result, /could not read Calendar me@x \(signed out\)/);
-  assert.ok((await w.view()).problems.some(p => /Routine sync .*signed out/.test(p)));
+  assert.ok((await w.view()).problems.some(p => /^Could not check Calendar me@x since .*signed out/.test(p.text)));
 });
 
 test('a sync that hangs only delays the morning so long, and one cut off by a restart says so', async t => {
@@ -738,7 +882,7 @@ test('only the lead or the page changes and runs routines; another chat may set 
     writeFileSync(join(dir, `home/.omp/agent/sessions/${folder}/1_${id}.jsonl`), `${JSON.stringify({type: 'session', id, cwd, title})}\n`);
   }
   const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: {...process.env, HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks')}});
-  t.after(() => server.kill());
+  t.after(() => server.kill('SIGKILL'));
   const origin = `http://127.0.0.1:${port}`;
   const post = async (path, body = {}, headers = {}) => {
     const res = await fetch(origin + path, {method: 'POST', headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)});
@@ -779,7 +923,6 @@ test('a wake for the evening that could not reach the lead is not delivered the 
   await w.through(at('07:40', '2027-01-05'));
   assert.equal(w.sent.length, 0);
   assert.match((await w.named('evening')).lastRun.result, /Skipped: .*could not reach the lead/);
-  assert.ok((await w.view()).problems.some(p => /Routine evening was missed .*skipped/.test(p)));
 });
 
 test('a hanging sync is given up after an hour and is never called started while it is still open', async t => {

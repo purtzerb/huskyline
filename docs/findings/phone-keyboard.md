@@ -5,7 +5,7 @@
 
 ## What you see
 
-In a browser block, a tap into a text field opens the keyboard, and it closes at once. Nothing can be typed. The same page keeps its keyboard in Safari on
+In a browser block, a tap in a text field opens the keyboard, and it closes at once. Nothing can be typed. The same page keeps its keyboard in Safari on
 an iPhone simulator.
 
 ## Measured
@@ -20,9 +20,9 @@ The page wrote down its own events on the phone. Three taps gave the same patter
 | 225 | window `focus` | yes | 334 |
 | 323 | resize: keyboard gone | yes | 722, then 688 |
 
-The text field stays the active element all the time, and the page neither reloads nor redraws.
+The text field stays the active element the whole time, and the page neither reloads nor redraws.
 
-## Cause, half found (from the source, not run)
+## Cause, partly found (from the source, not run)
 
 - The `blur` is WebKit's inner view losing first responder. It is passed on to `WebView::resign_first_responder` (`lib/platform/src/ios/webview.rs:127`),
   which reports that focus was lost.
@@ -34,4 +34,4 @@ Our first guess in the issue was wrong, and we said so there.
 
 ## Workaround
 
-Offer ready answers to tap, and write longer ones in the chat, whose field works. Huskyline's Needs page does both.
+Offer ready-made answers to tap, and write longer ones in the chat, whose field works. Huskyline's Needs page does both.

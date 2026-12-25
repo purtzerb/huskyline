@@ -2,45 +2,57 @@
 -- Huskyline inside Tern: a palette command for each view, and a widget saying how much waits on you.
 -- The views are blocks of the host half; opening one again goes to the block already open.
 
-local PORT = tern.getenv("HUSKYLINE_PORT") or "4727"
+local naming = require("./panes/name")
+
+local PORT = tern.getenv("HUSKYLINE_PORT") or "4737"
 local BASE = `http://127.0.0.1:{PORT}`
 local HERE = tern.plugin.dir
 local EVERY_MS = 20_000
 
--- `block` is the kind of block that shows the view. The lead chat is a chat and has none.
-type View = { title: string, icon: string, block: string? }
+-- `at` is where the pane goes, as in `panes/views.luau`. The lead chat is a chat and has no view; "Huskyline" itself opens
+-- where the owner was last.
+type View = { title: string, icon: string, at: string?, chat: boolean? }
 
-local ORDER = { "lead", "needs", "jobs", "agents", "routines", "machine", "status", "todos", "inbox", "new-project" }
+local ORDER = { "lead", "pane", "today", "needs", "requests", "jobs", "agents", "releases", "chats", "todos", "memory", "decisions", "machine", "routines", "plans", "permissions", "connections", "new-project" }
 local VIEWS: { [string]: View } = {
-	lead = { title = "Lead chat", icon = "sparkle" },
-	needs = { title = "Needs you", icon = "bell", block = "needs" },
-	jobs = { title = "Work", icon = "check", block = "jobs" },
-	agents = { title = "Agents", icon = "list", block = "agents" },
-	routines = { title = "Routines", icon = "clock", block = "routines" },
-	machine = { title = "Machine", icon = "cpu", block = "machine" },
-	status = { title = "Start page", icon = "globe", block = "status" },
-	todos = { title = "Todos", icon = "check", block = "todos" },
-	inbox = { title = "Inbox", icon = "inbox", block = "status" },
-	["new-project"] = { title = "New project", icon = "folder", block = "new-project" },
+	lead = { title = "Lead chat", icon = "sparkle", chat = true },
+	pane = { title = naming.app, icon = "husky" },
+	today = { title = "Today", icon = "globe", at = "today" },
+	needs = { title = "Needs you", icon = "bell", at = "needs" },
+	requests = { title = "Requests", icon = "check", at = "requests" },
+	jobs = { title = "Work", icon = "check", at = "jobs" },
+	agents = { title = "Agents", icon = "list", at = "agents" },
+	releases = { title = "Releases", icon = "globe", at = "releases" },
+	chats = { title = "Chats", icon = "list", at = "chats" },
+	todos = { title = "Todos", icon = "check", at = "todos" },
+	memory = { title = "Memory", icon = "list", at = "memory" },
+	decisions = { title = "Decisions", icon = "check", at = "decisions" },
+	machine = { title = "Machine", icon = "cpu", at = "machine" },
+	routines = { title = "Routines", icon = "clock", at = "routines" },
+	plans = { title = "AI plans", icon = "clock", at = "plans" },
+	connections = { title = "Connections", icon = "plug", at = "first" },
+	permissions = { title = "Permissions", icon = "shield", at = "permissions" },
+	["new-project"] = { title = "New project", icon = "folder", at = "project" },
 }
 
---- The block of this kind already open in any tab or session.
-local function shown(cx, kind: string): number?
+--- The Huskyline panes open in any tab or session.
+local function shown(cx): { number }
+	local found = {}
 	for _, pane in cx.session:panes() do
-		if pane.kind == "plugin" and pane.block == kind then
-			return pane.pane
+		if pane.kind == "plugin" and string.sub(pane.block or "", 1, 10) == "huskyline." and pane.block ~= "huskyline.lead" then
+			table.insert(found, pane.pane)
 		end
 	end
-	return nil
+	return found
 end
 
 local function failed(cx, title: string, why: any)
-	cx:toast("error", `{title} could not open`, tostring(why))
+	cx:toast("error", `{title} could not open`, naming.shown(tostring(why)))
 end
 
 --- `launcher` is the block that asked for the lead chat, which goes once the chat is there.
 local function show(cx, view: View, launcher: number?)
-	if not view.block then
+	if view.chat then
 		tern.fetch(`{BASE}/api/leadOpen`, { method = "POST", headers = { ["content-type"] = "application/json" }, body = "{}", timeout_ms = 20000 }, function(result, cx)
 			if not cx then
 				return
@@ -53,15 +65,26 @@ local function show(cx, view: View, launcher: number?)
 		end)
 		return
 	end
-	local kind = `huskyline.{view.block}`
-	local open = shown(cx, kind)
-	if open then
-		cx.layout:focus(open)
-		-- It may show another tab by now.
-		cx.hosts:send(nil, { op = "show", pane = open }):next(function() end)
-	elseif cx:new_block(kind, nil, if cx.session:focused() then "beside" else "tab") == nil then
-		failed(cx, view.title, "Could not open the block")
+	local function new(cx)
+		if cx:new_block("huskyline.pane", if view.at then { view.at } else nil, if cx.session:focused() then "beside" else "tab") == nil then
+			failed(cx, view.title, "Could not open the block")
+		end
 	end
+	local open = shown(cx)
+	if #open == 0 then
+		new(cx)
+		return
+	end
+	cx.hosts:send(nil, { op = "show", at = view.at, panes = tern.json.array(open) }):next(function(answer, err, cx)
+		if not cx then
+			return
+		end
+		if err or type(answer) ~= "table" or type(answer.pane) ~= "number" then
+			new(cx)
+		else
+			cx.layout:focus(answer.pane)
+		end
+	end)
 end
 
 --- Starts the server first when it is not running.
@@ -84,7 +107,7 @@ for _, name in ORDER do
 		id = name,
 		title = view.title,
 		icon = view.icon,
-		group = "Huskyline",
+		group = naming.app,
 		run = function(cx)
 			open(cx, view, nil)
 		end,
@@ -196,11 +219,19 @@ end)
 -- How many things wait on the owner: nil while the server is not running, which the widget then leaves out.
 local waiting: number? = nil
 
+--- What the server called the list last. While it has not changed, it is not sent again.
+local seen: string? = nil
+
 --- How many items of the Needs you list are open.
 local function count(then_: (number?) -> ())
-	tern.fetch(`{BASE}/api/needs`, { method = "POST", headers = { ["content-type"] = "application/json" }, body = "{}", timeout_ms = 10000 }, function(result)
+	tern.fetch(`{BASE}/api/needs`, { method = "POST", headers = { ["content-type"] = "application/json", ["x-pane"] = "look", ["x-have"] = if waiting then seen else nil }, body = "{}", timeout_ms = 10000 }, function(result)
+		if result.status == 304 then
+			then_(waiting)
+			return
+		end
+		seen = result.headers["x-rev"]
 		local ok, answer = pcall(tern.json.decode, result.body or "")
-		then_(if result.status == 200 and ok and answer.open then #answer.open else nil)
+		then_(if result.status == 200 and ok and answer.open then #answer.open + #(answer.ready or {}) else nil)
 	end)
 end
 
@@ -217,7 +248,7 @@ poll()
 
 tern.chrome.widget("waiting", {
 	name = "Waiting on you",
-	description = "How many Huskyline items need your answer",
+	description = `How many {naming.app} items need your answer`,
 	icon = "bell",
 	render = function()
 		if waiting == nil then

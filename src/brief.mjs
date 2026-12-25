@@ -63,28 +63,51 @@ const branches = async ({repo, live, next, name}) => {
   };
 };
 
+/** By commits, for which the answer never changes. */
+const owned = new Map();
+const OWNED = 2000;
+/** The commits of a branch that neither `next` nor `live` has. */
+const ownOf = async (repo, tip, [next, tree, live]) => {
+  const key = `${tip} ${next} ${live}`;
+  let known = owned.get(key);
+  if (!known) {
+    // Squashed into `next`: merging it would change nothing.
+    const merged = await git(repo, ['merge-tree', '--write-tree', next, tip]).then(s => s.split('\n')[0], () => null);
+    known = merged === tree ? [] : (await git(repo, ['log', '--no-merges', '--right-only', '--cherry-pick', '--format=%h%x1f%at%x1f%s', `${next}...${tip}`, `^${live}`])).split('\n').filter(Boolean);
+    if (owned.size >= OWNED) owned.delete(owned.keys().next().value);
+  }
+  // The ones asked for lately are kept longest.
+  owned.delete(key);
+  owned.set(key, known);
+  return known;
+};
+
 /**
  * The commits on the task branches of one repo that are not in `next`, leaving out work still under way: a branch of an
  * unfinished batch, or one with uncommitted changes. Each is named by when it was written and its subject, which a
  * rebase or cherry-pick keeps, so the same change on several branches counts once.
  */
 const unmerged = async ({repo, live, next}, underWay) => {
-  const tips = (await git(repo, ['for-each-ref', `--no-merged=${next}`, '--format=%(refname:short)%1f%(worktreepath)', 'refs/heads/task'])).split('\n').filter(Boolean).map(l => l.split('\x1f'));
+  const [list, ends] = await Promise.all([
+    git(repo, ['for-each-ref', `--no-merged=${next}`, '--format=%(refname:short)%1f%(worktreepath)%1f%(objectname)', 'refs/heads/task']),
+    git(repo, ['rev-parse', `${next}^{commit}`, `${next}^{tree}`, `${live}^{commit}`]).then(text => text.trim().split('\n')),
+  ]);
+  const tips = list.split('\n').filter(Boolean).map(l => l.split('\x1f'));
   const found = new Map();
-  for (const [branch, folder] of tips) {
+  for (const [branch, folder, tip] of tips) {
     if (underWay.has(branch)) continue;
     if (folder && (await git(folder, ['status', '--porcelain']).then(s => s.trim(), () => ''))) continue;
-    // Squashed into `next`: merging it would change nothing.
-    const [merged, tree] = await Promise.all([git(repo, ['merge-tree', '--write-tree', next, branch]).then(s => s.split('\n')[0], () => null), git(repo, ['rev-parse', `${next}^{tree}`])]);
-    if (merged === tree.trim()) continue;
-    const log = await git(repo, ['log', '--no-merges', '--right-only', '--cherry-pick', '--format=%at%x1f%s', `${next}...${branch}`, `^${live}`]);
-    for (const line of log.split('\n')) if (line && !found.has(line)) found.set(line, branch);
+    for (const own of await ownOf(repo, tip, ends)) {
+      const cut = own.indexOf('\x1f');
+      const line = own.slice(cut + 1);
+      if (!found.has(line)) found.set(line, {id: own.slice(0, cut), branch});
+    }
   }
   if (!found.size) return [];
   const oldest = Math.min(...[...found.keys()].map(line => Number(line.split('\x1f')[0])));
   // Taken over with a conflict solved, the patch differs but the name stays.
   for (const line of (await git(repo, ['log', '--no-merges', `--since=@${oldest}`, '--format=%at%x1f%s', next, live])).split('\n')) found.delete(line);
-  return [...found].map(([line, branch]) => ({at: Number(line.split('\x1f')[0]) * 1000, branch}));
+  return [...found].map(([line, {id, branch}]) => ({id, at: Number(line.split('\x1f')[0]) * 1000, subject: line.slice(line.indexOf('\x1f') + 1), branch}));
 };
 
 const side = (times, now) => ({changes: times.length, days: times.length ? Math.floor((now - times.reduce((a, b) => Math.min(a, b))) / DAY) : 0});
@@ -96,7 +119,7 @@ const branchesUnderWay = tasks => new Set(tasks.filter(t => (t.stage && t.stage 
 /** The finished changes of one repo that are not on staging, and the task branches that hold them. */
 export const notOnStaging = async (branch, tasks) => {
   const found = await unmerged(branch, branchesUnderWay(tasks));
-  return {changes: found.length, branches: [...new Set(found.map(f => f.branch.replace(/^task\//, '')))]};
+  return {changes: found, branches: [...new Set(found.map(f => f.branch.replace(/^task\//, '')))]};
 };
 
 /** How much finished work of each project waits for staging and for production, from what was last fetched. */
@@ -141,14 +164,14 @@ const usage = async () => {
 
 const failed = error => [{text: 'Could not be read', meta: cut(error.message, 160), tone: 'warn'}];
 
-/** Everything worth knowing before the first prompt of the day. It only reads, and asks no AI. `problems` gives the rows about production. */
-export const makeBrief = async ({areas, work, todos, tidied, problems, hours = 24}) => {
+/** Everything worth knowing before the first prompt of the day. It only reads, and asks no AI. `problems` gives the rows about production; without `fetch` the repos stay as they were last fetched. */
+export const makeBrief = async ({areas, work, todos, tidied, problems, hours = 24, fetch = true}) => {
   const since = Date.now() - hours * 3_600_000;
   const watched = areas.flatMap(a => (a.branches ?? []).map(b => ({...b, area: a.name})));
   // What could not be read is named, so that a caller never takes its absence for nothing.
   const notChecked = [];
   const unfetched = [];
-  await Promise.all(watched.map(b => git(b.repo, ['fetch', '--quiet', '--tags', 'origin'], {timeout: 60_000}).catch(() => unfetched.push(b.name))));
+  if (fetch) await Promise.all(watched.map(b => git(b.repo, ['fetch', '--quiet', '--tags', 'origin'], {timeout: 60_000}).catch(() => unfetched.push(b.name))));
   if (unfetched.length) notChecked.push({what: 'releases', why: `could not fetch ${unfetched.join(', ')}`});
   const [busy, waiting, shipped, compared, issues, limits, gemini] = await Promise.all([
     runningReleases(),
@@ -204,7 +227,7 @@ export const makeBrief = async ({areas, work, todos, tidied, problems, hours = 2
       tab: 'chats',
     })),
   ];
-  const mine = todos.flatMap(l => l.items.filter(i => !i.done && i.section.startsWith(l.addTo)).map(i => ({text: `${i.number ? `${i.number}. ` : ''}${i.text}`, meta: l.area})));
+  const mine = todos.flatMap(l => l.items.filter(i => !i.done && !i.forLead && i.section.startsWith(l.addTo)).map(i => ({text: `${i.number ? `${i.number}. ` : ''}${i.text}`, meta: l.area})));
 
   return {
     madeAt: Date.now(),

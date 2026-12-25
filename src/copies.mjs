@@ -2,9 +2,11 @@ import {existsSync, realpathSync} from 'node:fs';
 import {appendFile, chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, stat} from 'node:fs/promises';
 import {basename, dirname, join, relative, resolve} from 'node:path';
 import {basesOf, batchItems, clearTaskFolder, hasOrigin, pendingBatch} from './tasks.mjs';
+import {readJsonFile, writePrivate} from './files.mjs';
 import {DATA_DIR, git, inBatches, run} from './util.mjs';
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 export const IDLE_DAYS = 7;
 
 const real = path => {
@@ -143,7 +145,6 @@ const overlooked = async path => {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Says what would be lost with this copy, and so whether it can go. */
 /** What a copy has that a branch does not. Compares the changes themselves, so squashed or rebased work counts as there. */
 const missingFrom = async (path, line) => {
   // That comparison leaves out merge commits, which can hold fixes of their own, so those count as missing.
@@ -151,41 +152,50 @@ const missingFrom = async (path, line) => {
   return [...cherry.split('\n').filter(l => l.startsWith('+')).map(l => l.slice(l.indexOf(' ', 2) + 1)), ...merges.split('\n').filter(Boolean)];
 };
 
-const inspect = async (tree, {main, mainLines, liveLines, others, busy, borrowed, chats}) => {
-  const {path} = tree;
-  const folder = real(path);
-  const copy = {path, name: basename(path), branch: tree.branch, chats: chats.filter(c => c.folder && worksOn(real(c.folder), folder)).map(c => c.id)};
-  if (tree.missing || !existsSync(path)) return {...copy, verdict: 'gone', reasons: ['The folder is already deleted']};
-
-  const briefFile = join(dirname(path), 'TASK.md');
-  const [status, head, gitDir, hidden, {lost, remade}, brief] = await Promise.all([
+/** What git and the folder itself say of a copy: the slow part, and all that does not depend on who works in it. */
+const examine = async ({path, branch}, {main, mainLines, liveLines}) => {
+  const [status, head, gitDir, hidden, {lost, remade}] = await Promise.all([
     // Said outright: a repo set to hide untracked files would otherwise look clean and lose them.
     git(path, ['status', '--porcelain', '-z', '--untracked-files=normal']),
     git(path, ['log', '-1', '--format=%ct%x00%H%x00%s']),
     git(path, ['rev-parse', '--absolute-git-dir']),
     overlooked(path),
     ignoredIn(path),
-    readFile(briefFile, 'utf8').catch(() => null),
   ]);
   const dirty = [...status.split('\0').filter(Boolean).map(l => l.slice(3)), ...hidden];
   const [committedAt, commit, subject] = head.trim().split('\0');
-  const touched = await Promise.all([lastMove(gitDir.trim()), changedAt(briefFile), ...dirty.slice(0, 200).map(f => changedAt(join(path, f)))]);
-  const chatTimes = chats.filter(c => copy.chats.includes(c.id)).map(c => c.at);
-  Object.assign(copy, {commit, subject, at: Math.max(Number(committedAt) * 1000, ...touched, ...chatTimes), dirty: dirty.length});
+  const touched = await Promise.all([lastMove(gitDir.trim()), ...dirty.slice(0, 200).map(f => changedAt(join(path, f)))]);
 
   let ahead = Infinity;
   for (const line of mainLines) {
     ahead = Math.min(ahead, (await missingFrom(path, line)).length);
     if (!ahead) break;
   }
-  copy.ahead = Number.isFinite(ahead) ? ahead : null;
   // Merged is not the same as live: it may still be waiting on the branch users do not have yet.
   // Where it cannot be told, `onLive` stays null, which is never taken for yes.
   const absent = liveLines.length ? await Promise.all(liveLines.map(line => missingFrom(path, line))).catch(() => null) : null;
   const notLive = absent && [...new Set(absent.flat())];
-  Object.assign(copy, {live: liveLines.join(' and ') || null, onLive: notLive && !notLive.length, notOnLive: notLive?.slice(0, 10) ?? [], tasks: brief === null ? [] : batchItems(brief)});
-  const tips = [...(await leftBehind(gitDir.trim())), ...(tree.branch ? [] : ['HEAD'])];
+  const tips = [...(await leftBehind(gitDir.trim())), ...(branch ? [] : ['HEAD'])];
   const loose = tips.length ? Number(await git(path, ['rev-list', '--count', '--ignore-missing', ...tips, '--not', '--branches', '--remotes', '--tags'])) : 0;
+  return {
+    commit, subject, at: Math.max(Number(committedAt) * 1000, ...touched), dirty: dirty.length, ahead: Number.isFinite(ahead) ? ahead : null,
+    onLive: notLive && !notLive.length, notOnLive: notLive?.slice(0, 10) ?? [], loose, lost, remade,
+    settings: await ownSettings(path, main), artifacts: (await readdir(join(path, 'artifacts')).catch(() => [])).length > 0,
+  };
+};
+
+/** Says what would be lost with this copy, and so whether it can go. */
+const inspect = async (tree, {liveLines, others, busy, borrowed, chats, facts}) => {
+  const {path} = tree;
+  const folder = real(path);
+  const copy = {path, name: basename(path), branch: tree.branch, chats: chats.filter(c => c.folder && worksOn(real(c.folder), folder)).map(c => c.id)};
+  if (tree.missing || !existsSync(path)) return {...copy, verdict: 'gone', reasons: ['The folder is already deleted']};
+
+  const briefFile = join(dirname(path), 'TASK.md');
+  const [found, brief, briefAt] = await Promise.all([facts(tree), readFile(briefFile, 'utf8').catch(() => null), changedAt(briefFile)]);
+  const {loose, lost, remade, artifacts, at, nested: _, ...known} = found;
+  const chatTimes = chats.filter(c => copy.chats.includes(c.id)).map(c => c.at);
+  Object.assign(copy, known, {at: Math.max(at, briefAt, ...chatTimes), live: liveLines.join(' and ') || null, tasks: brief === null ? [] : batchItems(brief)});
 
   const using = [];
   if (chats.some(c => c.live && copy.chats.includes(c.id))) using.push('A chat is open in it');
@@ -199,13 +209,13 @@ const inspect = async (tree, {main, mainLines, liveLines, others, busy, borrowed
   if (borrowed.has(folder)) using.push(`${borrowed.get(folder)} uses its packages`);
 
   const unsaved = [];
-  if (dirty.length) unsaved.push(`${plural(dirty.length, 'file')} not committed`);
+  if (copy.dirty) unsaved.push(`${plural(copy.dirty, 'file')} not committed`);
   if (loose) unsaved.push(`${plural(loose, 'commit')} on no branch`);
-  copy.settings = await ownSettings(path, main);
-  if ((await readdir(join(path, 'artifacts')).catch(() => [])).length) unsaved.push('Has screenshots or other files in artifacts/');
+  if (artifacts) unsaved.push('Has screenshots or other files in artifacts/');
   if (lost.length) unsaved.push(`Ignored by git and only here: ${lost.slice(0, 3).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more` : ''}`);
-  // Looking through every package takes a while, so only for a copy that could otherwise go.
-  const nested = using.length || unsaved.length ? null : await repoInside(path, remade);
+  // Looking through every package takes a while, so only for a copy that could otherwise go, and once for one reading of it.
+  if (!using.length && !unsaved.length && found.nested === undefined) found.nested = await repoInside(path, remade);
+  const nested = using.length || unsaved.length ? null : found.nested;
   if (nested) unsaved.push(`Holds a git repo of its own in ${nested}`);
   const inner = others.filter(other => other !== folder && inside(other, folder) && existsSync(other));
   if (inner.length) unsaved.push(`Holds another code copy: ${inner.map(p => basename(p)).join(', ')}`);
@@ -217,24 +227,79 @@ const inspect = async (tree, {main, mainLines, liveLines, others, busy, borrowed
   return {...copy, verdict, reasons: [...using, ...unsaved, ...unfinished]};
 };
 
-export const listCopies = async (repos, chats) => {
+/**
+ * Every code copy and what would be lost with it. `only` looks at one of them. `seen`, from `createSeen`, gives what is known
+ * of the ones nothing happened in: good enough to show, never to remove one by.
+ */
+export const listCopies = async (repos, chats, {only, seen} = {}) => {
   // The list is still worth showing without it; nothing in it can then be removed.
   const busy = await busyFolders().catch(error => {
     console.error(error.message);
     return null;
   });
-  const all = await Promise.all(repos.map(async repo => {
+  const all = await inBatches(repos, seen ? 2 : repos.length, async repo => {
     const [main, ...trees] = parseWorktrees(await git(repo.path, ['worktree', 'list', '--porcelain']));
+    if (only && !trees.some(t => t.path === only)) return [];
     const mainLines = await basesOf(repo.path);
     // The configured live branch; without one, every main or master there is. Staging alone is never live.
     const liveLines = repo.live === null ? [] : repo.live ? [repo.live] : mainLines.filter(line => /(^|\/)(main|master)$/.test(line));
-    const context = {main: main.path, mainLines, liveLines, others: trees.map(t => real(t.path)), busy, borrowed: await lenders(trees.map(t => t.path)), chats};
-    const copies = await inBatches(trees, 6, tree =>
+    const lines = {main: main.path, mainLines, liveLines};
+    const facts = seen ? await seen.of(repo.path, lines) : tree => examine(tree, lines);
+    const context = {liveLines, others: trees.map(t => real(t.path)), busy, borrowed: await lenders(trees.map(t => t.path)), chats, facts};
+    const copies = await inBatches(only ? trees.filter(t => t.path === only) : trees, 6, tree =>
       inspect(tree, context).catch(error => ({path: tree.path, name: basename(tree.path), branch: tree.branch, chats: [], verdict: 'unknown', reasons: [error.message]})),
     );
     return copies.map(c => ({...c, repo: repo.path, area: repo.area}));
-  }));
+  });
+  await seen?.save();
   return all.flat();
+};
+
+/** Looked at again after this long also when nothing seems to have happened: an edit alone moves none of the dates below. */
+const SEEN_FOR = {used: 15 * MINUTE, resting: 12 * HOUR};
+const RESTING = 2 * 24 * HOUR;
+
+/** What was found in each copy, kept until git or the folder says that something happened there. Also over a restart. */
+export const createSeen = (folder = DATA_DIR) => {
+  const file = join(folder, 'copies-seen.json');
+  let known = null;
+  let changed = false;
+  const stampOf = async path => {
+    const gitDir = (await readFile(join(path, '.git'), 'utf8')).match(/^gitdir: (.*)$/m)[1];
+    const dates = await Promise.all([join(gitDir, 'logs/HEAD'), join(gitDir, 'HEAD'), join(gitDir, 'index'), path].map(changedAt));
+    return {dates: dates.join(' '), last: Math.max(...dates)};
+  };
+  return {
+    of: async (repo, lines) => {
+      known ??= await readJsonFile(file, {}).catch(() => ({}));
+      const refs = [...new Set([...lines.mainLines, ...lines.liveLines])];
+      const tips = refs.length ? await git(repo, ['rev-parse', ...refs.map(r => `${r}^{commit}`)], {allowFailure: true}) : '';
+      return async tree => {
+        const {path} = tree;
+        const {dates, last} = await stampOf(path);
+        const stamp = `${dates} ${refs} ${tips}`;
+        const before = known[path];
+        // Spread out, so that not all of them come due at the same moment.
+        const most = (Date.now() - last > RESTING ? SEEN_FOR.resting : SEEN_FOR.used) * (before?.share ?? 1);
+        if (before?.stamp === stamp && Date.now() - before.readAt < most) return before.facts;
+        const facts = await examine(tree, lines);
+        known[path] = {stamp, readAt: Date.now(), share: 0.75 + Math.random() / 4, facts};
+        changed = true;
+        return facts;
+      };
+    },
+    save: async () => {
+      for (const path of Object.keys(known ?? {})) {
+        if (existsSync(path)) continue;
+        delete known[path];
+        changed = true;
+      }
+      if (!changed) return;
+      changed = false;
+      await mkdir(folder, {recursive: true, mode: 0o700});
+      await writePrivate(file, known);
+    },
+  };
 };
 
 /**
@@ -243,7 +308,7 @@ export const listCopies = async (repos, chats) => {
  * not merged, since the branch keeps them. Nothing uncommitted, ignored or in use ever goes either way.
  */
 export const removeCopy = async (path, repos, chats, {byItself = false, data = DATA_DIR} = {}) => {
-  const copy = (await listCopies(repos, chats)).find(c => c.path === path);
+  const copy = (await listCopies(repos, chats, {only: path})).find(c => c.path === path);
   if (!copy) throw new Error('That copy is no longer there');
   const allowed = byItself ? copy.verdict === 'done' && copy.onLive === true : copy.verdict === 'done' || copy.verdict === 'unfinished';
   if (!allowed) throw new Error(`Not removed: ${copy.reasons.join('. ') || `not all of it is on ${copy.live ?? 'a live branch'}`}`);

@@ -7,7 +7,7 @@ import {keychain} from './vault.mjs';
 
 /**
  * The sign-ins Huskyline holds itself, so reading does not depend on which Claude account is active. They live in the
- * macOS Keychain, in no file, and are never logged or sent anywhere but to Google, Slack and PostHog.
+ * macOS Keychain, in no file, and are never logged or sent anywhere but to Google and Slack.
  */
 export const readAccounts = async (folder, vault = keychain) => ({google: {}, slack: {}, ...(await vault.read(folder))});
 const change = async (folder, vault, edit) => {
@@ -136,45 +136,24 @@ const connectPush = async (folder, {address}, {fetching, clipboard, vault}) => {
   return {connected: address, next: 'It listens within a minute; `health` says so if not.'};
 };
 
-export const POSTHOG_SCOPES = ['query:read', 'error_tracking:read'];
-const connectPostHog = async (folder, {project}, {fetching, clipboard, vault}) => {
-  if (!/^\d+$/.test(project ?? '')) throw new Error('Give the number of the PostHog project as "project"');
-  const key = (await clipboard.read()).trim();
-  if (!/^phx_\w+$/.test(key)) throw new Error('The clipboard does not hold a personal API key of PostHog. Copy it (it starts with phx_) and run this again.');
-  await clipboard.clear();
-  const res = await fetching('https://us.posthog.com/api/personal_api_keys/@current/', {headers: {authorization: `Bearer ${key}`}, signal: AbortSignal.timeout(30_000)});
-  if (!res.ok) throw new Error(`PostHog refused the key (${res.status}). Nothing was kept.`);
-  const {scopes, scoped_teams: projects} = await res.json();
-  if (!Array.isArray(scopes)) throw new Error('PostHog did not say what this key may do. Nothing was kept.');
-  const lacks = POSTHOG_SCOPES.filter(s => !scopes.includes(s));
-  const beyond = scopes.filter(s => !POSTHOG_SCOPES.includes(s));
-  if (lacks.length || beyond.length) throw new Error(`Give the key exactly ${POSTHOG_SCOPES.join(' and ')}. ${[lacks.length && `It lacks ${lacks.join(', ')}.`, beyond.length && `It also has ${beyond.join(', ')}.`].filter(Boolean).join(' ')} Nothing was kept.`);
-  if (projects?.length !== 1 || String(projects[0]) !== String(project)) throw new Error(`Limit the key to project ${project} only. Nothing was kept.`);
-  await change(folder, vault, a => ((a.posthog ??= {})[project] = {key}));
-  return {connected: `PostHog project ${project}`};
-};
-
 const CLIPBOARD = {read: () => run('/usr/bin/pbpaste', []), clear: () => run('/bin/bash', ['-c', '/usr/bin/pbcopy </dev/null'])};
 
-export const connect = (folder, {type, address, client, project}, {fetching = fetch, show = url => run('/usr/bin/open', [url]), clipboard = CLIPBOARD, vault = keychain} = {}) => {
-  if (type === 'posthog') return connectPostHog(folder, {project: project && String(project)}, {fetching, clipboard, vault});
+export const connect = (folder, {type, address, client}, {fetching = fetch, show = url => run('/usr/bin/open', [url]), clipboard = CLIPBOARD, vault = keychain} = {}) => {
   const who = {address: address?.toLowerCase(), client};
   if (!who.address?.includes('@')) throw new Error('Give the address of the account');
   if (type === 'google') return connectGoogle(folder, who, {fetching, show, vault});
   if (type === 'slack') return connectSlack(folder, who, {fetching, clipboard, vault});
   if (type === 'slack-push') return connectPush(folder, who, {fetching, clipboard, vault});
-  throw new Error('The type is "google", "slack", "slack-push" or "posthog"');
+  throw new Error('The type is "google", "slack" or "slack-push"');
 };
 
 /** Forgets a sign-in here and tells Google or Slack that it is over. */
-export const disconnect = async (folder, {type, address, project}, {fetching = fetch, vault = keychain} = {}) => {
+export const disconnect = async (folder, {type, address}, {fetching = fetch, vault = keychain} = {}) => {
   const accounts = await readAccounts(folder, vault);
-  const other = {'slack-push': ['push', address, 'api.slack.com/apps, Huskyline reader, Basic Information, App-Level Tokens'], posthog: ['posthog', project, 'us.posthog.com, Settings, Personal API keys']}[type];
-  if (other) {
-    const [kind, name, where] = other;
-    if (!accounts[kind]?.[name]) throw new Error(`Huskyline holds no ${type} sign-in for ${name}`);
-    await change(folder, vault, a => delete a[kind][name]);
-    return {forgottenHere: name, stillAllowed: `It still works until you delete it yourself at ${where}.`};
+  if (type === 'slack-push') {
+    if (!accounts.push?.[address]) throw new Error(`Huskyline holds no slack-push sign-in for ${address}`);
+    await change(folder, vault, a => delete a.push[address]);
+    return {forgottenHere: address, stillAllowed: 'It still works until you delete it yourself at api.slack.com/apps, Huskyline reader, Basic Information, App-Level Tokens.'};
   }
   const held = type === 'google' ? accounts.google.accounts?.[address] : accounts.slack[address];
   if (!held) throw new Error(`Huskyline holds no ${type} sign-in for ${address}`);

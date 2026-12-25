@@ -33,7 +33,7 @@
   .warn { color: var(--warn); }
   .bad { color: var(--bad); }
   .off h2, .off .meta { color: var(--muted); }
-  .problems { border-color: var(--bad); }
+  .problems { border-color: var(--warn); }
   .top { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
   button, select { font: inherit; color: inherit; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 6px 14px; }
   button { cursor: pointer; touch-action: manipulation; white-space: nowrap; }
@@ -134,7 +134,7 @@ const routine = r => {
     el('div', {className: 'top'}, el('h2', {textContent: r.name}),
       button(r.on ? 'On' : 'Off', () => post('/routines/set', {name: r.name, on: !r.on}), {className: 'switch', ariaPressed: String(r.on), ariaLabel: `${r.name} is ${r.on ? 'on' : 'off'}. Turn it ${r.on ? 'off' : 'on'}`})),
     el('p', {className: 'meta', textContent: `${schedule(r)} · ${r.on ? `next ${moment(r.next)}` : 'turned off'}`}),
-    el('p', {className: last && !last.ok ? 'bad' : '', textContent: last ? `Last ${moment(last.at)}: ${last.result}` : 'Has not run yet.'}),
+    el('p', {textContent: last ? `Last run ${moment(last.at)}: ${last.short}` : 'Has not run yet.'}),
     el('div', {className: 'row'}, button('Run now', async () => {
       toast(`Running ${r.name}…`);
       toast((await post('/routines/run', {name: r.name})).result);
@@ -152,14 +152,14 @@ const row = e => {
   if (e.type === 'sent') {
     const did = e.did;
     return entry(e.at,
-      line(`${e.routine}: ${e.text}`, e.ok === false ? 'bad' : ''),
+      line(`${e.routine}: ${e.text}`),
       fold(`why:${e.wake}`, 'Why', ...e.reasons.map(r => line(r, 'meta'))),
       did
         ? el('blockquote', {}, line(`Lead: ${did.text}`), did.calls ? line(`${did.calls} model ${did.calls === 1 ? 'call' : 'calls'}, $${did.dollars.toFixed(2)} at list price`, 'meta') : null)
         : line(e.read ? 'The lead is working on it.' : 'Waiting for the lead to read it.', 'meta'));
   }
   const skipped = e.type === 'skipped';
-  return entry(e.at, line([e.routine, skipped && `skipped (${e.why})`].filter(Boolean).join(': '), skipped ? 'warn' : 'meta'), line(e.text, e.ok === false ? 'bad' : e.late ? 'warn' : ''));
+  return entry(e.at, line([e.routine, skipped && `skipped (${e.why})`].filter(Boolean).join(': '), 'meta'), line(e.text));
 };
 
 /** A check that found nothing new. The same one again and again, fine or not, is one line. */
@@ -175,7 +175,7 @@ const timeline = entries => {
       const {routine, text, ok} = run[0];
       rows.push(entry(run[0].at,
         line(`${routine}: ${run.length} times since ${clock(run.at(-1).at)}`, 'meta'),
-        line(text, ok === false ? 'bad' : ''),
+        line(text),
         fold(`same:${run.at(-1).at}`, 'Each time', ...run.map(e => line(clock(e.at), 'meta')))));
       i = end - 1;
     } else rows.push(row(entries[i]));
@@ -185,37 +185,38 @@ const timeline = entries => {
 };
 
 /** The nightly sync of the project map: when it last looked, what it changed, and what waits. */
-const mapCard = map => [
+const mapCard = (map, lead = [...map.forLead.map(f => f.text), ...(map.unpushed.length ? [`Not on origin: ${map.unpushed.join(', ')}`] : [])]) => [
   el('h3', {textContent: 'Project map'}),
   el('article', {},
     el('p', {className: 'meta', textContent: `${map.checkedAt ? `Checked ${moment(map.checkedAt)}` : 'Not checked yet'} · next ${moment(map.next)}${map.running ? ' · running now' : ''}`}),
-    el('p', {className: map.failed ? 'bad' : '', textContent: map.result}),
-    ...map.forLead.map(f => el('p', {className: 'warn', textContent: f.text})),
-    map.unpushed.length ? el('p', {className: 'bad', textContent: `Not on origin: ${map.unpushed.join(', ')}`}) : null,
-    map.overdue.length ? fold('map:overdue', `${map.overdue.length} ${map.overdue.length === 1 ? 'fact' : 'facts'} not confirmed for two months`, ...map.overdue.map(t => line(t, 'meta'))) : null,
-    map.withheld.length ? fold('map:withheld', `${map.withheld.length} held back as looking like they hold a secret`, ...map.withheld.map(path => line(path, 'meta'))) : null,
+    el('p', {textContent: map.result}),
+    lead.length ? fold('map:lead', `${lead.length} ${lead.length === 1 ? 'thing' : 'things'} for the lead to settle`, ...lead.map(t => line(t, 'meta'))) : null,
+    map.overdue.length ? fold('map:overdue', `${map.overdue.length} ${map.overdue.length === 1 ? 'fact' : 'facts'} not confirmed in two months`, ...map.overdue.map(t => line(t, 'meta'))) : null,
+    map.withheld.length ? fold('map:withheld', `${map.withheld.length} held back as possibly containing a secret`, ...map.withheld.map(path => line(path, 'meta'))) : null,
     map.waiting.length ? fold('map:waiting', `${map.waiting.length} ${map.waiting.length === 1 ? 'note waits' : 'notes wait'}`, ...map.waiting.map(n => line(`${n.project}: ${n.fact} (${n.source})`, 'meta'))) : null,
     map.nights.length ? fold('map:nights', 'Earlier checks', ...map.nights.map(n => line(`${moment(n.at)}: ${n.result}${n.changed?.length ? ` Changed ${n.changed.join(', ')}${n.commit ? ` (${n.commit})` : ''}.` : ''}${n.cost ? ` $${n.cost.toFixed(2)} at list price.` : ''}${n.rejected ? ` Rejected: ${n.rejected.join('; ')}` : ''}`, 'meta'))) : null),
 ];
 
 const draw = data => {
-  const problems = data.problems;
-  $('title').textContent = problems.length ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'} with routines` : 'Routines are running';
-  $('title').className = problems.length ? 'bad' : '';
+  $('title').textContent = data.running ? 'Routines are running' : 'Routines are not running';
+  $('title').className = '';
   $('note').textContent = [
     `${data.wakesToday} of ${data.settings.limit} lead wakes used today`,
     data.settings.quiet && `quiet ${data.settings.quiet.from}–${data.settings.quiet.to}${data.quietNow ? ' (now)' : ''}`,
   ].filter(Boolean).join(' · ');
-  const now = [
-    data.waiting && `Waiting to reach the lead (${data.waiting.routines.join(', ')}): ${data.waiting.why}.`,
-    data.onItsWay && `Sent to the lead, not read yet (${data.onItsWay.routines.join(', ')}).`,
-  ].filter(Boolean);
-  $('problems').replaceChildren(...(problems.length || now.length || data.heldChanges.length
-    ? [el('article', {className: problems.length ? 'problems' : ''},
-      ...problems.map(p => el('p', {className: 'bad', textContent: p})),
-      ...now.map(p => el('p', {className: 'warn', textContent: p})),
-      data.heldChanges.length ? fold('held', `${data.heldChanges.length} held for later`, ...data.heldChanges.map(t => line(t, 'meta'))) : null)]
-    : []));
+  const handled = [
+    ...data.handled,
+    ...(data.waiting ? [{text: `Waiting to reach the lead (${data.waiting.routines.join(', ')})`, who: data.waiting.why}] : []),
+    ...(data.onItsWay ? [{text: `Sent to the lead (${data.onItsWay.routines.join(', ')})`, who: 'Not read yet'}] : []),
+    ...data.heldChanges.map(text => ({text, who: 'Goes to the lead with the next message it gets'})),
+  ];
+  const fine = data.forYou.length ? '' : 'All fine. ';
+  $('problems').replaceChildren(
+    ...data.forYou.map(f => el('article', {className: 'problems'},
+      el('p', {textContent: `${f.text}.`}), el('p', {className: 'meta', textContent: `${f.does}.`}),
+      f.fix ? el('div', {className: 'row'}, button(f.fix.label, async () => toast((await post('/routines/fix', {what: f.fix.what})).done))) : null)),
+    ...(handled.length ? [fold('handled', `${fine}${handled.length} ${handled.length === 1 ? 'thing is' : 'things are'} being handled.`, ...handled.map(h => el('p', {}, h.text, el('br'), el('span', {className: 'meta', textContent: h.who}))))]
+      : fine ? [line('All fine', 'meta')] : []));
   $('routines').replaceChildren(...data.routines.map(routine));
   // Not while its list is open: new options would close it.
   if (document.activeElement !== $('day')) {

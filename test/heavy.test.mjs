@@ -35,6 +35,32 @@ test('free memory is what nobody would have to give up for it', () => {
   assert.ok(Number.isNaN(parseFree('')));
 });
 
+test('a job never seen is taken like most of its sort on this Mac, never above the start value', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'huskyline-needs-'));
+  t.after(() => rmSync(folder, {recursive: true, force: true}));
+  for (const [i, memory] of [1, 2, 3, 4, 90].entries()) {
+    assert.deepEqual(await needOf(folder, 'suite-new', 'suite'), {...USUAL.suite, measured: false});
+    await keepRun(folder, `suite-${i}`, {kind: 'suite', what: `s${i}`}, {memory, cores: 1, seconds: 60});
+  }
+  assert.deepEqual(await needOf(folder, 'suite-new', 'suite'), {memory: 5, cores: 4, disk: USUAL.suite.disk, measured: false});
+});
+
+test('a script that starts several chats at once goes through the queue; one chat, or a script that starts none, does not', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'huskyline-chats-'));
+  t.after(() => rmSync(cwd, {recursive: true, force: true}));
+  writeFileSync(join(cwd, 'bench'), '#!/usr/bin/env python3\nwith cf.ThreadPoolExecutor(4) as ex:\n  subprocess.run(["omp", "-p", "--no-session", text])\n');
+  writeFileSync(join(cwd, 'one.py'), 'subprocess.run(["omp", "-p", text])\n');
+  writeFileSync(join(cwd, 'usage.py'), 'with cf.ThreadPoolExecutor(4) as ex: subprocess.run(["omp", "usage", "-p", name])\n');
+  const refuse = (command, more = {}) => heavyRefusal(command, {tickets: async () => [], releases: async () => [], env: {}, cwd, ...more});
+  for (const command of ['python3 bench run x', './bench run x', `cd ${cwd} && python3 bench run x`, "bash -c 'python3 bench run'", 'for i in 1 2 3; do claude -p "$i" & done; wait', 'omp -p a & omp --print b & wait', 'seq 9 | xargs -P 3 -I{} omp -p {}']) {
+    assert.match(await refuse(command) ?? '', /several chats at once.*"kind":"chats","chats":3/, command);
+  }
+  for (const command of ['python3 one.py', 'python3 usage.py', 'omp -p hello', 'omp -p hello > out 2>&1 &', 'HUSKYLINE_CHATS=0 python3 bench board', `node cli.mjs heavy '{"kind":"chats","chats":3,"what":"x"}' -- python3 bench run`, 'python3 missing.py', 'rg "omp -p" src | head', "cat > notes.md <<'E'\nomp -p a & omp -p b &\nE"]) {
+    assert.equal(await refuse(command), null, command);
+  }
+  assert.equal(await refuse('python3 bench run', {tickets: async () => [{name: '1-1.json', startedAt: 1}], env: {HUSKYLINE_HEAVY_SLOT: '1-1'}}), null, 'its slot has the room already');
+});
+
 test('a job is followed with all it starts, also what goes on without its parent, and a number used again is not it', async () => {
   let at = 0;
   let rows = [{pid: 1, ppid: 0, used: 0, resident: 1}, {pid: 2, ppid: 1, used: 10, resident: 1}, {pid: 9, ppid: 0, used: 900, resident: 50}];
@@ -43,12 +69,12 @@ test('a job is followed with all it starts, also what goes on without its parent
   const job = followJob(1, {rows: async () => rows, footprints: async () => held, disk: async () => disk, now: () => at});
   at = 10_000;
   disk = 93;
-  assert.deepEqual(await job.look(), {at, memory: 13, cores: 1, disk: 7});
+  assert.deepEqual(await job.look(), {at, grew: 0, memory: 13, cores: 1, disk: 7});
   // 2 lost its parent and worked on; 3 is not seen by `top`, so its resident size counts.
   rows = [{pid: 1, ppid: 0, used: 0, resident: 1}, {pid: 2, ppid: 77, used: 40, resident: 1}, {pid: 3, ppid: 2, used: 0, resident: 4}];
   at = 20_000;
   disk = 98;
-  assert.deepEqual(await job.look(), {at, memory: 17, cores: 3, disk: 2});
+  assert.deepEqual(await job.look(), {at, grew: 4, memory: 17, cores: 3, disk: 2});
   rows = [{pid: 1, ppid: 0, used: 0, resident: 1}, {pid: 2, ppid: 88, used: 1, resident: 30}];
   at = 40_000;
   assert.equal((await job.look()).memory, 1);
@@ -229,6 +255,6 @@ test('the nightly tests run once a night, and the lead hears of a red one until 
 
 test('a smaller Mac keeps less free and expects less of a job', () => {
   const read = mac => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const {USUAL} = await import('${new URL('../src/heavy-needs.mjs', import.meta.url)}'); const {RULES} = await import('${new URL('../src/heavy.mjs', import.meta.url)}'); console.log(JSON.stringify([USUAL.suite, RULES.keepMemory, USUAL.server.memory]))`], {env: {...process.env, HUSKYLINE_MAC: mac}, encoding: 'utf8'}));
-  assert.deepEqual(read('128x18'), [{memory: 14, cores: 8, disk: 3}, 20, 4]);
-  assert.deepEqual(read('32x10'), [{memory: 4, cores: 4, disk: 3}, 5, 1]);
+  assert.deepEqual(read('128x18'), [{memory: 14, cores: 8, disk: 3}, 10, 4]);
+  assert.deepEqual(read('32x10'), [{memory: 4, cores: 4, disk: 3}, 3, 1]);
 });

@@ -1,10 +1,13 @@
 import {mkdir, readdir, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
+import {refuseStopped, Stopped} from './connected.mjs';
 import {readAccounts} from './accounts.mjs';
 import {NotConnected} from './claude.mjs';
 import {isForProgram} from './guard.mjs';
 import {isPrivate, readable, tellsMore} from './private.mjs';
+import {mainsOnly} from './focus.mjs';
+import {allLeads, covers, MAIN} from './lead.mjs';
 import {pickRoute} from './routes.mjs';
 import {hisWords, isCustomerMail, isOwnMail, readEvents} from './sync-sources.mjs';
 import {inBatches, OWNER, OWNER_WORDS} from './util.mjs';
@@ -202,10 +205,10 @@ const slackReader = route => {
       const shown = new Set(list.map(m => m.ts));
       return {note: NOTE, conversation: at.title ?? at.id, channel: at.id, ...(parent && {thread: parent}), messages: checked(together([beside, list]).map(m => shape(m, who, at.id)), show, full, m => shown.has(m.ts)), ...(next && {older: `There is more: ask again with "before":"${next}"`})};
     },
-    search: async ({query, limit, full}) => {
+    search: async ({query, limit, full, best = false}) => {
       if (!query?.trim()) throw new Error('Give the "query"');
       const who = await about();
-      const {messages} = await api('search.messages', {query, sort: 'timestamp', count: String(count(limit, 10))});
+      const {messages} = await api('search.messages', {query, sort: best ? 'score' : 'timestamp', count: String(count(limit, 10))});
       const found = messages.matches.map(m => ({m, title: titleOf({...m.channel, ...(m.channel.is_im && {user: m.channel.user ?? m.channel.name})}, who)}));
       return {
         note: NOTE, total: messages.total ?? messages.paging?.total,
@@ -414,14 +417,16 @@ export const clearPictures = async (folder = PICTURES) => {
 
 // ── What the server offers ───────────────────────────────────────────────────────────────────────────────────────────
 
-/** `readSettings` leaves out what the owner switched off, and their texts are never part of this. `lead` lets only the lead chat through. */
-export const liveMethods = ({readSettings, folder, senderOf, accounts = readAccounts, fetching, images = PICTURES}) => {
-  const open = async source => pickRoute({type: source.type, address: source.address}, {accounts: await accounts(folder), left: () => 45_000, fetching});
+const liveFor = ({readSettings, folder, accounts = readAccounts, fetching, images = PICTURES}) => {
+  const open = async source => pickRoute({type: source.type, address: source.address}, {accounts: await accounts(folder), fetching, left: () => {
+    refuseStopped(source.key, dirname(folder));
+    return 45_000;
+  }});
   /** Slack's list of people takes a second or more, so it is used again for a while, as long as the sign-in is the same. */
   let slack = {};
   const slackNow = async () => {
     const source = readSettings().sources.find(s => s.type === 'slack');
-    if (!source) throw new Error('Slack is switched off in config.json');
+    if (!source) throw new Error('Slack is switched off or stopped');
     const token = (await accounts(folder)).slack[source.address]?.token;
     if (!token || slack.token !== token || Date.now() > slack.until) slack = {token, until: Date.now() + 10 * MINUTE, reader: slackReader(await open(source))};
     return slack.reader;
@@ -500,7 +505,7 @@ export const liveMethods = ({readSettings, folder, senderOf, accounts = readAcco
       return {
         note: NOTE, day: start.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'}),
         events: found.sort((a, b) => Number(b.allDay) - Number(a.allDay) || Date.parse(a.start) - Date.parse(b.start)).map(e => ({
-          when: e.allDay ? 'All day' : `${clock(e.start)} to ${clock(e.end)}`, calendar: e.account,
+          start: e.start, end: e.end, allDay: e.allDay, when: e.allDay ? 'All day' : `${clock(e.start)} to ${clock(e.end)}`, calendar: e.account,
           ...(e.forProgram ? {leftOut: 'it has text for a program'} : {what: e.what, ...(e.who && {who: e.who}), ...(e.link && {join: e.link}), ...(e.unanswered && {unanswered: true})}), url: e.url,
         })),
         ...rest,
@@ -550,14 +555,46 @@ export const liveMethods = ({readSettings, folder, senderOf, accounts = readAcco
     },
   };
 
-  /** Only the lead: any other chat would bring the owner's mail to places where nobody expects it. */
-  const forLead = work => async ({from: chat, ...given} = {}) => {
-    if (!(await senderOf(chat)).isLead) throw new Error(`Only the lead chat can read ${OWNER}'s Slack, mail, calendars and Drive. Ask the lead for what you need.`);
+  const keys = () => readSettings().sources.map(s => s.key);
+  const plainly = work => async given => {
     try {
-      return await work(given);
+      const before = keys();
+      const found = await work(given);
+      // What came in while the owner stopped its source is not shown either.
+      const still = keys();
+      if (before.some(k => !still.includes(k))) throw new Stopped();
+      return found;
     } catch (error) {
       throw new Error(why(error));
     }
   };
-  return Object.fromEntries(Object.entries(METHODS).map(([name, work]) => [name, forLead(work)]));
+  return Object.fromEntries(Object.entries(METHODS).map(([name, work]) => [name, plainly(work)]));
+};
+
+/** What a calendar says of the owner's day is their own, also in the one they have at work. */
+const MAINS = ['calendarDay', 'calendarSearch'];
+
+/**
+ * `readSettings` leaves out what the owner switched off, and their texts are never part of this. Only lead chats get through: any
+ * other one would bring their mail to places where nobody expects it. One for some projects reads the accounts of those alone.
+ */
+export const liveMethods = ({readSettings, leadBy, ...rest}) => {
+  const made = new Map();
+  const forLead = lead => {
+    if (!made.has(lead.id)) {
+      const its = () => {
+        const settings = readSettings();
+        const {projects} = allLeads().find(l => l.id === lead.id) ?? lead;
+        return projects ? {...settings, sources: settings.sources.filter(s => s.project && covers({projects}, s.project))} : settings;
+      };
+      made.set(lead.id, liveFor({readSettings: its, ...rest}));
+    }
+    return made.get(lead.id);
+  };
+  return Object.fromEntries(Object.keys(forLead(MAIN)).map(name => [name, async ({from, ...given} = {}) => {
+    const lead = await leadBy(from);
+    if (!lead) throw new Error(`Only the lead chat can read ${OWNER}'s Slack, mail, calendars and Drive. Ask the lead for what you need.`);
+    if (lead.projects && MAINS.includes(name)) throw new Error(mainsOnly(lead, name));
+    return forLead(lead)[name](given);
+  }]));
 };

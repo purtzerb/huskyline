@@ -4,7 +4,8 @@ import {BASE_URL, run, TERN} from './util.mjs';
 
 export const PANE_URL = `${BASE_URL}/agents`;
 
-const browser = async op => {
+/** One step with Tern's browser blocks. */
+export const browser = async op => {
   const out = JSON.parse(await run(TERN, ['browser', JSON.stringify(op)], {allowFailure: true, timeout: 10_000}) || '{}');
   if (!out.ok) throw new Error(out.error?.message ?? 'Tern did not answer. Is it running?');
   return out.ok;
@@ -19,7 +20,8 @@ export const openAgentsPane = async ({tern = {sessions: ternSessions, browser, f
   if (blocks.some(b => b.url?.split('#')[0] === PANE_URL)) return {opened: 'The agents pane is already open'};
   const sessions = await tern.sessions();
   const allBlocks = sessions.flatMap(s => s.tabs.flatMap(t => t.blocks));
-  if (allBlocks.some(b => b.live && b.program === 'huskyline.agents')) return {opened: 'The agents pane is already open'};
+  // They keeps it at the tab they chose, so an open one is left as it is.
+  if (allBlocks.some(b => b.live && b.program?.startsWith('huskyline.') && b.program !== 'huskyline.lead')) return {opened: 'The Huskyline pane is already open. The agents are in its tab Work'};
   const lead = allBlocks.find(b => b.live && b.cwd === LEAD_FOLDER);
   if (!lead) throw new Error('Open the lead chat in Tern first; the pane goes beside it');
   const before = focusedBlock(sessions);

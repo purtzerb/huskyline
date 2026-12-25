@@ -141,7 +141,7 @@ test('another program on the port is told apart from a server of ours', async t 
   const env = {...process.env, HUSKYLINE_PORT: String(other.address().port)};
   const out = await new Promise((done, fail) => execFile(process.execPath, ['-e', script], {env}, (error, stdout) => (error ? fail(error) : done(stdout))));
   assert.deepEqual(JSON.parse(out), {state: 'taken', pid: process.pid});
-  const [problem] = problemsIn({...WELL, server: JSON.parse(out)}, NOON);
+  const [{text: problem}] = problemsIn({...WELL, server: JSON.parse(out)}, NOON);
   assert.match(problem, /Another program/);
 });
 
@@ -219,7 +219,13 @@ test('a healthy Huskyline has no problems, and each thing that is wrong is one',
     {timeMachine: null}, {timeMachine: NOON - 30 * DAY}, {copy: {has: true, last: '2026-12-01'}},
     {sync: {lastRun: NOON, sources: [{key: 'mail', okAt: NOON - 2 * DAY, problem: 'signed out'}]}},
   ];
-  for (const change of wrong) assert.equal(problemsIn({...WELL, ...change}, NOON).length, 1, JSON.stringify(change));
+  for (const change of wrong) {
+    const found = problemsIn({...WELL, ...change}, NOON);
+    assert.equal(found.length, 1, JSON.stringify(change));
+    assert.ok(['lead', 'self', 'you'].includes(found[0].who) && found[0].does, `somebody acts on ${found[0].text}`);
+  }
+  const sources = ['mail:a@x.com', 'calendar:a@x.com', 'mail:b@x.com'].map(key => ({key, okAt: null, problem: 'signed out', steps: ['Sign in']}));
+  assert.deepEqual(problemsIn({...WELL, sync: {lastRun: NOON, sources}}, NOON).map(p => [p.who, p.fix.what]), [['you', 'google:a@x.com'], ['you', 'google:b@x.com']], 'one for each sign-in');
 });
 
 test('Time Machine is judged by the last backup that finished, not the last one tried', () => {

@@ -1,13 +1,13 @@
 import {execFile} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {basename, dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export const HOME = homedir();
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA_DIR = process.env.HUSKYLINE_DATA ?? join(HOME, '.local/state/huskyline');
-export const PORT = Number(process.env.HUSKYLINE_PORT ?? 4727);
+export const PORT = Number(process.env.HUSKYLINE_PORT ?? 4737);
 export const BASE_URL = `http://127.0.0.1:${PORT}`;
 export const TERN = process.env.HUSKYLINE_TERN ?? '/Applications/Tern.app/Contents/MacOS/tern';
 /** How a chat calls Huskyline. */
@@ -16,7 +16,7 @@ export const WB = `node ${ROOT}/src/cli.mjs`;
 /** The owner's own folder: settings, and `lead/` with rules, project map and notes. Beside the code when it has them there. */
 export const PRIVATE = process.env.HUSKYLINE_HOME ?? (existsSync(join(ROOT, 'config.json')) ? ROOT : join(HOME, '.config/huskyline'));
 export const CONFIG = process.env.HUSKYLINE_CONFIG ?? join(PRIVATE, 'config.json');
-const TASKS = process.env.HUSKYLINE_TASKS ?? join(HOME, '.cache/huskyline-tasks');
+export const TASKS = process.env.HUSKYLINE_TASKS ?? join(HOME, '.cache/huskyline-tasks');
 
 export const expand = path => path.replace(/^~(?=\/|$)/, HOME);
 
@@ -33,6 +33,17 @@ export const SETTINGS = readSettings();
 
 /** Who all of this works for, as chats and pages say it. */
 export const OWNER = SETTINGS.me?.name ?? 'the owner';
+/** What the owner calls all of this. Ids, folders, commands and what is stored keep the name below; only what they see says this one. */
+export const APP_NAME = SETTINGS.appName ?? 'Huskyline';
+/** As it is stored. The app at Slack, the helper for Mail and the project at Google are called that by others, and keep it. */
+const STORED = 'Huskyline';
+const STORED_NAME = new RegExp(`(?<!\\b(?:project|called) )\\b${STORED}\\b(?! (?:reader|Mail)\\b)`, 'g');
+export const shown = text => text.replace(STORED_NAME, () => APP_NAME);
+const CALLED = new Set([APP_NAME, 'Husky', 'Huskyline'].map(n => n.toLowerCase()));
+/** A project named the way they call it is the one that is stored. */
+export const storedName = name => (typeof name === 'string' && CALLED.has(name.trim().toLowerCase()) ? STORED : name);
+/** What a search looks through: whichever of the names somebody types, a text with one of them is found. */
+export const underAllNames = text => (new RegExp(`\\b(?:${[...CALLED, STORED].join('|')})\\b`, 'i').test(text) ? `${text} ${[...CALLED, STORED].join(' ')}` : text);
 const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const OWNER_WORDS = escaped(OWNER);
 /** Whether a name is the owner's: "Kim" and "Kim Lee", not "Kimberly". */
@@ -52,9 +63,14 @@ export const FEATURES = {
   gemini: 'hands reviews and builds to Google\'s `agy`',
   printer: 'prepares and watches prints on a Bambu Lab H2D',
   memory: 'keeps what it reads in mail, Slack, calendars, meeting notes and your chats as facts on this Mac, sorted by a small Claude model (at most $0.30 after each sync)',
+  releaseNotes: 'has a small Claude model say in one sentence what each commit changes for people, on the Releases page (at most $0.80 a day)',
   data: 'plans, applies and undoes changes to a MongoDB database',
 };
 export const feature = name => SETTINGS.features?.[name] === true;
+/** For a part that somebody switched on in the running server, once it stands in the settings. */
+export const switchedOn = name => {
+  SETTINGS.features = {...SETTINGS.features, [name]: true};
+};
 export const needsFeature = name => {
   if (!feature(name)) throw new Error(`This part is off. It ${FEATURES[name]}. To turn it on, set "features": {"${name}": true} in ${CONFIG} and run \`restart\``);
 };
@@ -63,7 +79,7 @@ const BIN = [join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', jo
 /** A program by its full path. One started at login has a short PATH, so the usual folders are looked in first. */
 export const program = name => BIN.map(folder => join(folder, name)).find(existsSync) ?? (name === 'node' ? process.execPath : name);
 
-/** Only name, folders and repos are needed. `extraRepos` are copied for a batch only when picked; `demos` is where videos go; `liveUnknown` names repos whose copies are never removed unasked; `switches` is the file of one repo that says what each feature switch is for. */
+/** Only name, folders and repos are needed. `extraRepos` are copied for a batch only when picked; `demos` is where videos go; `liveUnknown` names repos whose copies are never removed unasked; `branches` say where each repo is live and what is next: `tags` begin the names of its production releases, `errors` says where its errors are seen and `back` how a release is taken back; `workers` are parts of a repo that go out on their own, by tags; `data` marks the project whose database `huskyline dataPlan` changes; `switches` is the file of one repo that says what each feature switch is for; `ships` names what else goes live for it: `repos` no batch copies, and `hosts` reached by ssh. */
 export const loadConfig = (file = CONFIG) => {
   if (!existsSync(file)) throw new Error(`Huskyline is not set up yet: there is no ${file}. Run: ${ROOT}/install.sh`);
   const {areas = []} = JSON.parse(readFileSync(file, 'utf8'));
@@ -74,9 +90,11 @@ export const loadConfig = (file = CONFIG) => {
     demos: a.demos ? expand(a.demos) : join(expand(a.folders[0] ?? a.tasks), 'demos'),
     repos: a.repos.map(expand),
     extraRepos: (a.extraRepos ?? []).map(expand),
+    ships: {repos: (a.ships?.repos ?? []).map(expand), hosts: a.ships?.hosts ?? []},
     liveUnknown: (a.liveUnknown ?? []).map(expand),
     guide: a.guide && expand(a.guide),
     branches: a.branches?.map(b => ({...b, repo: expand(b.repo)})),
+    workers: a.workers?.map(w => ({...w, repo: expand(w.repo)})),
     tidy: a.tidy && {...a.tidy, testRuns: a.tidy.testRuns?.map(expand)},
   }));
 };
@@ -84,6 +102,8 @@ export const loadConfig = (file = CONFIG) => {
 export const run = (command, args, {allowFailure = false, timeout = 60_000, cwd, env} = {}) =>
   new Promise((done, fail) => {
     execFile(command, args, {cwd, env: {...process.env, ...env}, timeout, maxBuffer: 64 * 1024 * 1024}, (error, stdout, stderr) => {
+      // Ended by the limit above, which says nothing of itself.
+      if (error?.killed && error.code === null && !allowFailure) return fail(new Error(`${basename(command)} took longer than ${timeout / 1000} seconds`));
       if (error?.code === 'ENOENT' && !allowFailure) return fail(new Error(`${command.split('/').at(-1)} is not installed, or its folder is gone`));
       if (error && !allowFailure) return fail(new Error(stderr.trim() || error.message));
       done(stdout);

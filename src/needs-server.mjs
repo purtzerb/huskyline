@@ -1,10 +1,11 @@
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import {link, mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {isLead} from './lead.mjs';
+import {covers, isMain, leadOf, outside} from './lead.mjs';
+import {ownerOf} from './leads.mjs';
 import {createNeeds, Stale, UNDO_HOLD} from './needs.mjs';
 import {handedOver, sendToLead} from './talk.mjs';
-import {DATA_DIR, HOME, OWNER, ROOT, run, TERN} from './util.mjs';
+import {DATA_DIR, HOME, OWNER, ROOT, run, TERN, shown} from './util.mjs';
 
 const EVERY = 15_000;
 
@@ -13,7 +14,7 @@ const EVERY = 15_000;
  * Mac. The words are a chat's, so anything that could steer the terminal is taken out.
  */
 export const noticeCommand = item => {
-  const plain = text => text.replace(/[\p{Cc}\p{Cf}]/gu, ' ');
+  const plain = text => shown(text).replace(/[\p{Cc}\p{Cf}]/gu, ' ');
   const base64 = text => Buffer.from(text).toString('base64');
   const title = `Urgent: ${plain(item.project)}`;
   const question = plain(item.question);
@@ -34,7 +35,7 @@ export const pageKey = async folder => {
   await mkdir(folder, {recursive: true, mode: 0o700});
   let key = await read();
   if (!KEY.test(key)) {
-    // Written aside and put in place whole, so a crash or a full disk never leaves half a key.
+    // Written aside and put in place whole, so a crash or a full disk never leaves half a key. Two may ask at once.
     // Two pages can ask at once on the very first start, so each has a file of its own.
     const fresh = `${file}.${randomBytes(6).toString('hex')}`;
     await writeFile(fresh, randomBytes(24).toString('hex'), {mode: 0o600});
@@ -55,8 +56,8 @@ export const sameKey = (given = '', key) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
-export const needsService = ({tasks, chats, folder = DATA_DIR}) => {
-  const needs = createNeeds({folder, lead: {send: sendToLead, check: handedOver}, notify: item => run(TERN, noticeCommand(item))});
+export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 90_000}) => {
+  const needs = createNeeds({folder, lead: {send: sendToLead, check: handedOver}, ownerOf, notify: item => run(TERN, noticeCommand(item))});
   let keyRead = null;
   const key = () => (keyRead ??= pageKey(folder).catch(error => {
     keyRead = null;
@@ -67,7 +68,12 @@ export const needsService = ({tasks, chats, folder = DATA_DIR}) => {
   /** Who is asking, by the chat the command came from: never by a name the request gives itself. */
   const senderOf = async from => {
     const chat = from && (await chats()).find(c => c.id === from);
-    return {title: chat?.title || (from ? `chat ${from}` : 'a terminal'), isLead: Boolean(chat && isLead(chat))};
+    const lead = chat && leadOf(chat);
+    return {title: chat?.title || (from ? `chat ${from}` : 'a terminal'), isLead: Boolean(lead), ...(lead && {lead, isMain: isMain(lead)})};
+  };
+  /** A lead for some projects settles what is theirs, or what it asked itself. */
+  const within = lead => item => {
+    if (!covers(lead, item.project) && item.lead !== lead.id) throw new Error(outside(lead, `${item.id} (${item.project})`));
   };
   const list = async params => {
     // Batches that cannot be read must not hide the rest of the list.
@@ -81,34 +87,66 @@ export const needsService = ({tasks, chats, folder = DATA_DIR}) => {
     setTimeout(soon, UNDO_HOLD + 500).unref();
     return result;
   };
+  const confirmed = async ({id, submission}) => {
+    const item = await needs.confirming({id, submission, most: sheet + 10_000});
+    if (!item) return;
+    const yes = await confirm(item).catch(error => void console.error(`Approval: ${error.message}`));
+    await needs.confirming({id, submission, confirmed: Boolean(yes)});
+  };
   // What only the page may do. A chat has `needAnswer`, which is recorded as the chat's.
   const PAGE = {
-    answer: async body => tapped(await needs.answer(body)),
+    answer: async body => {
+      const result = await needs.answer(body);
+      // The page has its answer at once; the sheet on the Mac can stand there for a while.
+      if (confirm && body.choice === 'Yes' && !result.already) confirmed(body).catch(error => console.error(`Needs list: ${error.message}`)).finally(soon);
+      return tapped(result);
+    },
     batch: async body => tapped(await needs.batch(body)),
     undo: body => needs.undo(body),
     snooze: body => needs.snooze(body),
   };
 
+  /** What looks at messages is made after this list, and given with `lookWith`: {relist, freshen, lookFirst}. */
+  let messages = {relist: async () => null, freshen: async () => {}, lookFirst: async () => []};
+  /** As it may be told to the owner now. A look that fails hides what it could not see, never the rest. */
+  const fresh = async params => {
+    await messages.freshen().catch(error => console.error(`Needs list: ${error.message}`));
+    const [shown, lookFirst] = await Promise.all([list(params), messages.lookFirst()]);
+    return {...shown, ...(lookFirst.length && {lookFirst: {what: `From messages, for you and not for ${OWNER}: read each conversation to its end, then \`huskyline needLooked\``, count: lookFirst.length, items: lookFirst.slice(0, 10)}})};
+  };
+
   return {
     /** What the inbox hands over and takes back. */
-    inbox: {add: needs.fromInbox, items: needs.inInbox, close: (id, reason) => needs.close({id, reason}, 'Huskyline')},
+    inbox: {add: needs.fromInbox, items: needs.inInbox, checked: needs.checked, close: (id, reason, proof) => needs.close({id, reason}, 'Huskyline', {proof})},
+    answers: needs.answers,
+    lookWith: given => (messages = given),
+    fresh,
     /** For routines: one of Huskyline's own items, and who a command came from. */
     add: needs.add,
+    answeredFrom: needs.answeredFrom,
+    ofType: needs.ofType,
+    /** Huskyline saw that it is over. */
+    close: (id, reason) => needs.close({id, reason}, 'Huskyline'),
     list,
     senderOf,
     methods: {
-      needs: list,
-      need: async ({from, ...item}) => needs.add(item, {askedBy: (await senderOf(from)).title}),
+      // The pane and the page read the list as it stands; a chat that asks may tell the owner of it.
+      needs: async ({from, ...params} = {}) => (from && (await senderOf(from)).isLead ? fresh(params) : list(params)),
+      need: async ({from, about, looked, ...item}) => {
+        const {title, lead} = await senderOf(from);
+        const message = item.kind === 'approval' ? null : await messages.relist({...item, about, looked});
+        return needs.add({...item, ...(message && {check: {at: Date.now(), to: 'show'}})}, {askedBy: title, lead: lead?.id, message});
+      },
       needAnswer: async ({from, ...answer}) => {
         const sender = await senderOf(from);
         // Keeps another chat from answering for them by mistake. The sender id itself can be faked.
         if (!sender.isLead) throw new Error(`Only the lead chat records what ${OWNER} said. Tell it instead.`);
-        return needs.record(answer, sender.title);
+        return needs.record(answer, sender.title, {from, lead: sender.lead.id, may: within(sender.lead)});
       },
       needSnooze: ({id, until}) => needs.snooze({id, until}),
       needClose: async ({from, ...request}) => {
         const sender = await senderOf(from);
-        return needs.close(request, sender.title, sender);
+        return needs.close(request, sender.title, {isLead: sender.isLead, may: sender.lead && within(sender.lead)});
       },
       needNotify: needs.setNotify,
     },

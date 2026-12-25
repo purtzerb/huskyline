@@ -267,8 +267,8 @@ const drawInbox = () => {
   return [
     el('h2', {}, 'Messages and meetings ', el('small', {textContent: when})),
     unread.length > 0 && el('p', {className: 'hint warn', textContent: `Not checked: ${unread.map(s => s.text).join(', ')}`}),
-    ...all.catchingUp.map(s => el('p', {className: 'hint', textContent: `${s.source}: ${s.conversationsLeft} older conversations come with the next syncs`})),
-    ...all.notOpened.map(s => el('p', {className: 'hint', textContent: `Not read, because ${s.source} does not open it: ${s.chats.join(', ')}`})),
+    ...all.catchingUp.map(s => el('p', {className: 'hint', textContent: `${s.source}: ${s.conversationsLeft} older conversations will arrive in later syncs`})),
+    ...all.notOpened.map(s => el('p', {className: 'hint', textContent: `Not read, because ${s.source} does not open these: ${s.chats.join(', ')}`})),
     all.leftOut.length > 0 && el('p', {className: 'hint', textContent: `Left out today because they looked private: ${all.leftOut.map(l => `${l.messagesToday} in ${l.source}`).join(', ')}`}),
     today.length ? el('ul', {}, ...today.map(inboxRow)) : el('p', {className: 'hint', textContent: short.lastSync === 'never' ? 'Nothing has been read yet.' : 'No meetings today in what was read.'}),
     short.onNeedsList > 0 && el('p', {className: 'hint'}, `${short.onNeedsList} from your messages ${short.onNeedsList === 1 ? 'waits' : 'wait'} on the `, el('a', {href: '/needs', textContent: 'Needs page'}), '.'),
@@ -278,7 +278,7 @@ const drawInbox = () => {
     ...fold('Older than a few days, still open?', all.older),
     ...fold('People to poke', all.pokes),
     ...fold('Looks finished', all.looksFinished),
-    ...fold('Coming meetings', all.meetings),
+    ...fold('Upcoming meetings', all.meetings),
     ...fold('With text for a program', all.forProgram),
     ...fold('Integrations', all.integrations.map(i => ({text: `${i.name}: ${i.state}`, url: i.url, meta: [i.next && `Next: ${i.next}${i.about ? `, ${i.about}` : ''}`, `Last contact: ${i.lastContact}`, i.asOf && `As of ${i.asOf}`].filter(Boolean).join(' · ')})), plain),
     ...fold('Sources not checked', unread, plain),
@@ -395,7 +395,7 @@ const todoRow = (list, item) => {
     el('label', {className: 'todo'}, box,
       el('div', {},
         el('div', {className: 'title', textContent: `${item.number ? `${item.number}. ` : ''}${item.text}`}),
-        item.fromMessage && el('div', {className: 'meta warn', textContent: 'From a message: starts only after your yes'}),
+        item.fromMessage && el('div', {className: 'meta warn', textContent: 'From a message: starts only after you say yes'}),
         item.notes.length > 0 && el('div', {className: 'meta', textContent: item.notes.join(' ')}),
         progress?.started?.unopened && el('div', {className: 'meta warn', textContent: 'Its chat did not open. Pick it again with the rest of its batch to open it.'}),
         progress?.started?.question && !item.done && el('div', {className: 'meta warn', textContent: `It asks: ${progress.started.question}`}),
@@ -441,8 +441,9 @@ const drawTodos = () => {
     const items = list.items.filter(i => matches(list.area, i.number, i.text, ...i.notes));
     const sections = [...new Set(items.map(i => i.section))];
     const done = items.filter(i => i.done);
+    const watched = items.filter(i => i.watch && !i.done).length;
     return [
-      el('h2', {}, `${list.area} `, el('small', {textContent: list.problem ? list.problem : `${items.length - done.length} open · file changed ${ago(list.changedAt)}`})),
+      el('h2', {}, `${list.area} `, el('small', {textContent: list.problem ? list.problem : `${items.length - done.length - watched} open${list.changedAt ? ` · file changed ${ago(list.changedAt)}` : ""}`})),
       form,
       ...sections.flatMap(section => {
         const open = items.filter(i => i.section === section && !i.done);

@@ -33,5 +33,6 @@ test('folders, addresses and keys are found by their shape, and those made for e
   const text = ['/Users/somebody/x', 'bob@company.io', '10.1.2.3', key].join('\n');
   assert.deepEqual(scan(text, []).map(h => [h.line, h.kind]), [[1, 'a home folder'], [2, 'a mail address'], [3, 'an address of a machine'], [4, 'a key']]);
   assert.deepEqual(scan('/Users/kim/x kim@example.com 127.0.0.1 203.0.113.7 git@github.com:org/repo', []), []);
-  assert.deepEqual(scan(key, [], {fine: [key]}), [], 'what was looked at may stay');
+  assert.deepEqual(scan('10.1.2.3', [], {fine: ['10.1.2.3']}), [], 'what was looked at may stay');
+  for (const made of [key, ['sk', 'live', '0123456789abcdef'].join('_'), ['ghp', 'a1'.repeat(18)].join('_')]) assert.equal(scan(`x ${made}`, [], {fine: [made]})[0]?.kind, 'a key', 'a key never may');
 });

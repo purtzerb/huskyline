@@ -1,5 +1,6 @@
-// Gives a review or build job to Google's own `agy` in one worktree and hands its answer back. Each job leaves a
-// small record that the Agents pane lists.
+// Gives a review, build or research job to Google's own `agy` (`huskyline agy`) in one worktree and hands its answer back: to a
+// Gemini model, or to one of the Claude and GPT models Antigravity offers, which have limits of their own. Each job
+// leaves a small record that the Agents pane lists.
 import {spawn} from 'node:child_process';
 import {appendFile, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile} from 'node:fs/promises';
 import {basename, join, relative, resolve, sep} from 'node:path';
@@ -21,12 +22,13 @@ const KEEP = 2 * 24 * 3_600_000;
 const DOING = {run_command: 'Running a command', read_file: 'Reading files', write_file: 'Writing a file', edit_file: 'Editing files'};
 const BRIEF = {
   review: 'This is a review. Do not change any file. Read the code, run single test files that cover it if that helps (never a whole suite), and report concrete problems with file and line, most serious first. Say so if you find none.',
+  research: 'This is a research job. Do not change any file. Answer the question from what is in this folder; there is no web access. Say where each finding comes from, and what you could not find out.',
   build: 'This is a build job. Change only files in this folder and run only the test files that cover your change, never a whole suite. Leave the changes uncommitted. Report what you changed and what the tests showed.',
 };
 const quoted = text => `'${text.replaceAll("'", "'\\''")}'`;
 
-/** Claude and GPT models in Antigravity have limits of their own, which these jobs do not use. */
-const isGemini = limit => !/claude|gpt/i.test(limit.group);
+/** Claude and GPT models in Antigravity have limits of their own, apart from those of the Gemini models. */
+export const isGemini = limit => !/claude|gpt/i.test(limit.group);
 
 /** What is left of each limit, from whatever shape `agy usage --json` wraps its buckets in. */
 export const agyLimits = report => {
@@ -74,7 +76,7 @@ export const limitsLine = limits => Object.entries(Object.groupBy(limits, l => l
   `${group.replace(/ models$/i, '')} ${own.map(l => `${Math.round(100 - l.percent)}% of ${l.window === 'weekly' ? 'the week' : l.window} used`).join(', ')}`).join(' · ');
 
 /** How many points of each Gemini limit went between two readings. A limit that started over in between tells nothing. */
-const spent = (before, after) => Object.fromEntries(before.filter(isGemini).flatMap(b => {
+const spent = (before, after) => Object.fromEntries(before.flatMap(b => {
   const a = after.find(l => l.group === b.group && l.window === b.window);
   return a && a.percent <= b.percent ? [[b.window, Math.round((b.percent - a.percent) * 100) / 100]] : [];
 }));
@@ -187,14 +189,27 @@ export const createGemini = ({
   agy = AGY,
   records = GEMINI_DIR,
   hooks = join(HOME, '.gemini/config/hooks.json'),
+  own = join(HOME, '.gemini/antigravity-cli/settings.json'),
   now = Date.now,
   minute = 60_000,
 } = {}) => {
-  const enoughLeft = async least => {
-    const limits = await readLimits(agy);
-    const low = limits.filter(isGemini).find(l => !(l.percent >= least));
-    if (low) throw new Error(`Gemini has ${Math.floor(low.percent) || 0}% left (${low.group}, ${low.window}); a job needs ${least}%`);
+  /** The limits of the group a model belongs to, when enough is left of each. */
+  const enoughLeft = async (least, gemini) => {
+    const limits = (await readLimits(agy)).filter(l => isGemini(l) === gemini);
+    const name = gemini ? 'Gemini' : 'Claude and GPT';
+    if (!limits.length) throw new Error(`No ${name} limit could be read from \`agy usage --json\``);
+    const low = limits.find(l => !(l.percent >= least));
+    if (low) throw new Error(`${name} has ${Math.floor(low.percent) || 0}% left (${low.group}, ${low.window}); a job needs ${least}%`);
     return limits;
+  };
+
+  /** Telemetry would send what a job read to Google's makers of the tool. Looked at before every run. */
+  const telemetryOff = async () => {
+    const set = await readFile(own, 'utf8').then(JSON.parse, error => {
+      if (error.code === 'ENOENT') return {};
+      throw error;
+    });
+    if (set.enableTelemetry === true) throw new Error('Telemetry is switched on in agy (`/config`), so no job is started');
   };
 
   const write = async record => {
@@ -225,15 +240,17 @@ export const createGemini = ({
   };
 
   return async ({kind, folder, task, minutes = MINUTES, model = MODEL, min = LEAST_PERCENT} = {}) => {
-    if (!Object.hasOwn(BRIEF, kind)) throw new Error('`kind` is "review" or "build"');
+    if (!Object.hasOwn(BRIEF, kind)) throw new Error('`kind` is "review", "build" or "research"');
     if (!task?.trim()) throw new Error('Say in `task` what to do');
-    if (!/^gemini-[\w.-]+$/.test(model)) throw new Error('Only Gemini models are used here');
+    if (!/^(?:gemini|claude|gpt)-[\w.-]+$/.test(model)) throw new Error('`model` is one that `agy models` lists');
+    const gemini = model.startsWith('gemini-');
     if (!(minutes > 0 && minutes <= MOST_MINUTES)) throw new Error(`\`minutes\` is at most ${MOST_MINUTES}`);
     if (!folder) throw new Error('Give the worktree in `folder`');
     const root = await realpath(folder);
     const top = (await git(root, ['rev-parse', '--show-toplevel'], {allowFailure: true})).trim();
     if (top !== root || root === HOME) throw new Error(`${folder} is not the top folder of a git worktree`);
-    const before = await enoughLeft(min);
+    await telemetryOff();
+    const before = await enoughLeft(min, gemini);
     const history = await gitData(root);
     const temporary = kind === 'build' ? null : await scratch(root);
     const writes = temporary?.folders ?? [root];
@@ -319,7 +336,7 @@ export const createGemini = ({
       const guarded = await stat(seen).then(() => true, () => false);
       const answer = plainLinks(mask(String(result?.response ?? '')), root).trim();
       // The price of the job. Whatever else used the account meanwhile is in it too.
-      const used = await readLimits(agy).then(after => spent(before, after), () => ({}));
+      const used = await readLimits(agy).then(after => spent(before, after.filter(l => isGemini(l) === gemini)), () => ({}));
       const price = Object.entries(used).map(([window, points]) => `${points}% of ${window === 'weekly' ? 'the week' : window}`).join(', ');
       const problem = interrupted ? 'It was stopped before it answered' : timedOut || /TIMEOUT/i.test(`${result?.status} ${result?.error}`) ? `It was stopped after ${minutes} min`
         : result?.status !== 'SUCCESS' || !answer ? mask(String(result?.error || stderr.trim() || 'It gave no answer')).slice(0, 600)
@@ -339,7 +356,7 @@ export const createGemini = ({
       await appendFile(join(records, 'used.jsonl'), `${JSON.stringify({at: now(), id, kind, model, ms: record.workedMs, tokens: record.tokens, used})}\n`, {mode: 0o600});
       // Refused tool calls are only told on stderr; a report that could not run its tests should say so.
       const notes = mask(stderr).split('\n').filter(l => /denied|permission/i.test(l)).slice(-5);
-      return {ok: !problem, report: [`Gemini (${model}) ${kind} of ${basename(root)}${problem ? ` failed: ${problem}` : ''}`, answer, notes.length && `Refused:\n${notes.join('\n')}`, price && `Used ${price} (with anything else run meanwhile).`].filter(Boolean).join('\n\n')};
+      return {ok: !problem, report: [`Antigravity (${model}) ${kind} of ${basename(root)}${problem ? ` failed: ${problem}` : ''}`, answer, notes.length && `Refused:\n${notes.join('\n')}`, price && `Used ${price} (with anything else run meanwhile).`].filter(Boolean).join('\n\n')};
     } catch (error) {
       Object.assign(record, {state: 'failed', doing: error.message, lastAt: now()});
       await write(record);

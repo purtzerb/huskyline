@@ -50,7 +50,9 @@ export const geminiRefusal = async ({toolCall: {name, args = {}}, cwd}, job) => 
   if (name === 'run_command') {
     if (job && (args.BypassSandbox === true || args.BypassSandbox === 'true')) return 'Commands stay in the terminal sandbox in this job.';
     if (job && (args.IsDaemon === true || args.IsDaemon === 'true')) return 'Nothing may keep running after this job.';
-    return secretToolCall('bash', {command: String(args.CommandLine ?? '')}, {cwd: at});
+    const command = String(args.CommandLine ?? '');
+    const {trustRefusal} = await import('./trust-guard.mjs');
+    return (await trustRefusal(command, {cwd: at, who: null})) ?? secretToolCall('bash', {command}, {cwd: at});
   }
   if (!READS.has(name) && !WRITES.has(name)) return null;
   const given = String(args.Path ?? '');
