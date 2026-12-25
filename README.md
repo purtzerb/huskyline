@@ -76,7 +76,7 @@ can be messaged.
 ## Try it and tell us
 
 - Want to try it without touching the setup you already have? [Use a second user account on your Mac](docs/install.md#try-it-beside-what-you-have).
-- Something broke, or was hard to understand? [Report it](https://github.com/purtzerb/huskyline/issues/new/choose). The form is short, and it is public: leave out names, messages, keys and logs of your chats.
+- Something broke, or was hard to understand? [Report it](https://github.com/purtzerb/huskyline/issues/new/choose). You need a free GitHub account for it. The form is short, and it is public: leave out names, messages, keys and logs of your chats.
 - What changed lately: [What is new](CHANGELOG.md).
 
 ## Extras

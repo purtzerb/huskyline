@@ -1,5 +1,9 @@
 # What is new
 
+## December 25, 2026, evening: the report form opens
+
+- The form to [report something](https://github.com/purtzerb/huskyline/issues/new/choose) had a mistake, and GitHub did not offer it. It is corrected. You need a free GitHub account to send it.
+
 ## December 25, 2026, afternoon: your requests, your permissions, and an easy start
 
 - **Requests**, a new page: everything you asked for, in your order, with how far along it is and the result. Move one to the top, and the work follows.

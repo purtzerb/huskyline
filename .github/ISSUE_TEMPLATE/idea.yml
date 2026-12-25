@@ -1,6 +1,5 @@
 name: An idea
 description: Something you miss.
-title: ""
 body:
   - type: textarea
     id: idea

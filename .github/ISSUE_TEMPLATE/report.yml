@@ -1,6 +1,5 @@
 name: Something is wrong or unclear
 description: Three questions. No private data, please.
-title: ""
 body:
   - type: markdown
     attributes:
