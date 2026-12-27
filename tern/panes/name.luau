@@ -3,7 +3,7 @@
 
 local STORED = "Huskyline"
 
-local function read(): string
+local function read(): any
 	local root = `{tern.plugin.dir}/..`
 	local own = tern.getenv("HUSKYLINE_CONFIG")
 	local home = tern.getenv("HUSKYLINE_HOME")
@@ -11,13 +11,19 @@ local function read(): string
 		local there, text = pcall(tern.fs.read, file, 2 * 1024 * 1024)
 		if there then
 			local sound, settings = pcall(tern.json.decode, text)
-			return if sound and type(settings) == "table" and type(settings.appName) == "string" then settings.appName else "Huskyline"
+			return if sound and type(settings) == "table" then settings else {}
 		end
 	end
-	return "Huskyline"
+	return {}
 end
 
-local name = { app = read() }
+local settings = read()
+local name = { app = if type(settings.appName) == "string" then settings.appName else "Huskyline" }
+
+--- Whether a part that is off by itself was turned on in the settings. A change shows once Tern loads the plugin again.
+function name.has(feature: string): boolean
+	return type(settings.features) == "table" and settings.features[feature] == true
+end
 
 --- A text as they read it. The app at Slack and the helper for Mail are really called that, and keep it.
 function name.shown(text: string): string

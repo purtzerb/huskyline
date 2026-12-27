@@ -6,7 +6,7 @@ local words = require("./words")
 
 local DAY = 86_400_000
 
-local chats = { id = "chats", label = "Chats", title = "Chats", slow = true }
+local chats = { id = "chats", behind = "agents", label = "Chats", title = "Chats", slow = true }
 
 function chats.new()
 	return { area = "", busy = {}, data = {} }
@@ -71,7 +71,7 @@ function chats.view(vs, h): { any }
 		local at = if chat.live then (if age < DAY then 1 else 2) elseif age < 7 * DAY then 3 else 4
 		table.insert(groups[at], chat_row(vs, h, chat))
 	end
-	local nodes = { h.head("Chats", nil, { h.refresh() }), controls }
+	local nodes = { h.head("Chats"), controls }
 	for i, list in groups do
 		local title = table.remove(list, 1)
 		table.insert(nodes, rows.group(h, `chats{i}`, title, list))

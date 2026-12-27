@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import {resolve} from 'node:path';
-import {BASE_URL, needsFeature, OWNER} from './util.mjs';
+import './node.mjs';
+import {existsSync} from 'node:fs';
+import {join, resolve} from 'node:path';
+import {BASE_URL, needsFeature, OWNER, PRIVATE, ROOT, run} from './util.mjs';
 import {forgetCrashes, serverState, serviceOff, serviceOn, serviceStatus, startServer, stopServer, whileStopped} from './service.mjs';
 
 /** Only the lead chat and the owner's own terminal change data. The id a chat gives can be faked; the question on the screen cannot. */
@@ -26,6 +28,14 @@ const memoryOf = async from => {
   needsFeature('memory');
   await forLead(from);
   return (await import('./memory.mjs')).createMemory();
+};
+
+/** What the owner decided about each thing: for their main chat, the talk of a thing, and the owner at the keyboard. */
+const thingsOf = async from => {
+  needsFeature('things');
+  const {createThings, seatOf} = await import('./things.mjs');
+  if (from ? !(await seatOf(from)) : !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error(`Only ${OWNER}'s main chat and the talk of a thing use this record. Tell the lead what you learned.`);
+  return createThings();
 };
 
 /** Every lead and agent reads these word for word, so only a lead or the owner writes them. */
@@ -94,6 +104,20 @@ const HERE = {
   approve: async ({from: _, ...given}) => {
     const {createTrust, whoRuns} = await import('./trust.mjs');
     return createTrust().approve(given, {who: whoRuns()});
+  },
+  /** What was decided about a thing. The words a decision names have to be the owner's own, from the chat that writes it down. */
+  thing: async ({from, id, ...given}) => {
+    const things = await thingsOf(from);
+    const [{seatOf, typedOnPage}, {readTurns}] = await Promise.all([import('./things.mjs'), import('./own-words.mjs')]);
+    const seat = from && (await seatOf(from));
+    if (!Object.keys(given).length) return things.one(id ?? seat?.about?.key);
+    if (!from) throw new Error('A chat writes this down, with your words from it');
+    return things.note({id, ...given}, {...seat, chat: from, turns: [...(await readTurns({agent: 'omp', id: from})), ...(seat.main ? typedOnPage() : [])]});
+  },
+  things: async ({from}) => (await thingsOf(from)).list(),
+  workDisk: async ({from, ...given}) => {
+    if (given.do) await forLead(from);
+    return (await import('./work-disk.mjs')).workDiskCommand(given);
   },
   serviceOn,
   serviceOff,
@@ -192,6 +216,8 @@ const HERE = {
       if (!ok) throw new Error(`Not restarted: the server that runs is kept, as the new one failed its check (\`huskyline smoke\`).\n- ${problems.join('\n- ')}\nPut that right, or \`huskyline restart '{"force":true}'\`.`);
       ({slow} = found);
     }
+    // Whoever set it up with install.sh gets what an update brought for omp and Claude Code.
+    if (existsSync(join(PRIVATE, 'installed.json'))) await run(process.execPath, [join(ROOT, 'src/setup.mjs'), 'refresh']);
     await stopServer();
     forgetCrashes();
     await startServer();

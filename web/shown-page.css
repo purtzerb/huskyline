@@ -1,0 +1,48 @@
+/* What every page an agent shows is given, so that it looks like the rest without a line of CSS of its own. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8f9fa, #181b22);
+  --card: light-dark(#fff, #20242d);
+  --line: light-dark(#d9dde2, #343a46);
+  --text: light-dark(#1f2329, #e8eaee);
+  --quiet: light-dark(#666d78, #9aa2af);
+  --accent: light-dark(#0b7a75, #35b6ae);
+  --on-accent: light-dark(#fff, #06201f);
+  --good: light-dark(#2e7d32, #7bc67e);
+  --bad: light-dark(#b3261e, #f2867e);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; padding: 16px; max-width: 900px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
+h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 18px; line-height: 1.3; margin: 24px 0 8px; }
+p { margin: 0 0 12px; }
+small, .quiet { color: var(--quiet); font-size: 14px; }
+img, svg, video, canvas { max-width: 100%; height: auto; border-radius: 8px; }
+a { color: var(--accent); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+button { font: inherit; font-weight: 550; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
+button.main, button[aria-pressed='true'] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+input, textarea, select { font: inherit; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
+input[type='range'] { padding: 0; border: 0; background: none; accent-color: var(--accent); }
+input[type='checkbox'], input[type='radio'] { width: 20px; min-height: 20px; accent-color: var(--accent); }
+.wide { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--quiet); font-weight: 550; }
+
+/* <husky-compare><img alt="Before"><img alt="After"></husky-compare> */
+husky-compare { display: block; position: relative; margin: 0 0 12px; border-radius: 8px; overflow: hidden; touch-action: pan-y; -webkit-user-select: none; user-select: none; cursor: ew-resize; --at: 50%; }
+husky-compare > * { display: block; width: 100%; border-radius: 0; pointer-events: none; }
+husky-compare > .after { position: absolute; inset: 0; height: 100%; clip-path: inset(0 0 0 var(--at)); }
+husky-compare > .line { position: absolute; top: 0; bottom: 0; left: var(--at); width: 3px; margin-left: -1.5px; background: var(--accent); }
+husky-compare > .name { position: absolute; top: 8px; width: auto; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / 60%); color: #fff; font-size: 13px; }
+husky-compare > .name.left { left: 8px; }
+husky-compare > .name.right { right: 8px; }
+husky-compare > input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+
+/* <husky-bars unit="s">Before: 4.2 …one on each line…</husky-bars> */
+husky-bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 8px 10px; align-items: center; margin: 0 0 12px; }
+husky-bars > i { height: 18px; border-radius: 5px; background: var(--accent); min-width: 2px; }

@@ -1,5 +1,5 @@
--- The button "Lead chat" on top of every tab. With one lead chat it opens that one; with several it shows which there are, where
--- something waits for the owner, and lets them make another.
+-- "Chat" in the bar. With one lead chat it opens that one in Tern; with several it shows which there are, where something waits for the
+-- owner, and lets them make another.
 
 local ui = tern.ui
 local words = require("./words")
@@ -20,15 +20,18 @@ function leads.load(vs, h)
 	end, 60_000)
 end
 
-function leads.button(vs, h): any
+--- What waits for them in the chats of several leads.
+function leads.waits(vs): number
 	local waits = 0
-	for _, lead in vs.list do
+	for _, lead in if #vs.list > 1 then vs.list else {} do
 		waits += lead.waits
 	end
-	return ui.button("Lead chat", {
-		key = "lead", icon = "sparkle", title = "Lead chat", busy = vs.busy ~= nil, badge = if waits > 0 and #vs.list > 1 then tostring(waits) else nil,
-		actions = { click = if #vs.list > 1 then "pop=leads" else h.tap("leadchat", "open:") },
-	})
+	return waits
+end
+
+--- What a tap on Chat does.
+function leads.click(vs, h): string
+	return if #vs.list > 1 then "pop=leads" else h.tap("leadchat", "open:")
 end
 
 function leads.pop(vs, h): any

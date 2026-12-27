@@ -417,7 +417,7 @@ local function answered(vs, h, item): { any }
 		elseif answer.choice == "Accept" then "You accepted it"
 		else `You answered{if answer.choice then ` “{answer.choice}”` else ""}`
 	local nodes = words.nodes(
-		words.plain(item.background),
+		if item.fromMessage then words.plain(item.background) else h.said(item.background, true),
 		if said then words.muted(`{said}{if answer.from then ` on the {answer.from}` else ""} {words.when(answer.at)}`) else nil,
 		if answer and answer.words then words.plain(answer.words) else nil
 	)
@@ -526,7 +526,7 @@ local function detail(vs, h, item)
 	local nodes = {
 		ui.node("text", { key = "question", spans = { ui.span(item.question, "title") } }),
 		ui.text({ ui.span(if item.urgency == "urgent" then "Urgent · " else "", "error strong"), ui.span(facts_of(item), "muted") }),
-		words.plain(item.background),
+		if item.fromMessage then words.plain(item.background) else h.said(item.background, true),
 	}
 	if item.back then
 		table.insert(nodes, 3, words.plain(item.back, "warning"))
@@ -573,7 +573,7 @@ local function detail(vs, h, item)
 	}))
 	table.insert(nodes, ready_words(id))
 	local work = work_of(vs, item)
-	table.insert(nodes, ui.node("row", { key = "more", gap = "sm", wrap = true }, words.nodes(direct_button(h, work, where, busy), snooze_button(vs, id, busy))))
+	table.insert(nodes, ui.node("row", { key = "more", gap = "sm", wrap = true }, words.nodes(direct_button(h, work, where, busy), snooze_button(vs, id, busy), h.talk_button(`need:{id}`))))
 	table.insert(nodes, snooze_row(vs, h, id, "snooze", where, work))
 	if vs.notes[id] then
 		table.insert(nodes, words.plain(vs.notes[id], "warning"))
@@ -671,7 +671,7 @@ local function deck(vs, h): { any }
 	return {
 		h.head(if left == 1 then "The last one" else `{left} to go`, nil, { stop }),
 		words.muted(if choice then `Drag the card right to {said}, left to reject it. Or use the buttons.` else "This one needs your own answer. Drag the card left to reject it."),
-		ui.node("col", { key = `throw-{item.id}`, max = { w = "80ch" }, actions = { swipe = { left = h.tap("throw", `{where}left`), right = if choice then h.tap("throw", `{where}right`) else nil } } }, { detail(vs, h, item) }),
+		ui.node("col", { key = `throw-{item.id}`, role = "huskyline.throw", max = { w = "80ch" }, actions = { swipe = { left = h.tap("throw", `{where}left`), right = if choice then h.tap("throw", `{where}right`) else nil } } }, { detail(vs, h, item) }),
 		ui.node("row", { key = "pass" }, { ui.button("Not now, show the next", { key = "next", icon = "arrow-right", variant = "quiet", actions = { click = `pass={item.id}` } }) }),
 	}
 end
@@ -755,7 +755,7 @@ function needs.view(vs, h): { any }
 	if data.problem then
 		add(words.plain(data.problem, "error"))
 	end
-	if data.undelivered > 0 then
+	if (data.undelivered or 0) > 0 then
 		add(words.muted(`{words.count(data.undelivered, "answer is", "answers are")} saved and will reach the lead chat when it is open.`))
 	end
 	if vs.ticking then
@@ -1047,6 +1047,21 @@ function needs.tap(vs, h, verb: string, arg: string)
 end
 
 --- Another tab leads here for this item.
+function needs.known(vs, id: string)
+	local item = item_of(vs, id)
+	if item then
+		return { title = item.question, line = words.dots({ item.project, if item.stand then item.stand.says else "Waits for you" }, 2), new = item.stand == nil }
+	end
+	for _, list in { vs.data.doneToday or {}, vs.data.history or {} } do
+		for _, one in list do
+			if one.id == id then
+				return { title = one.question, line = words.dots({ one.project, "Answered" }, 2) }
+			end
+		end
+	end
+	return nil
+end
+
 function needs.pick(vs, _h, id: string)
 	vs.selected, vs.ticking, vs.deck = id, false, nil
 end

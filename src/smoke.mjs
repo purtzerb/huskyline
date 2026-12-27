@@ -1,13 +1,13 @@
 import {spawn} from 'node:child_process';
 import {closeSync, constants, existsSync, openSync, rmSync} from 'node:fs';
-import {cp, copyFile, readdir, readFile, rm, stat} from 'node:fs/promises';
+import {cp, copyFile, lstat, readdir, readFile, rm, stat} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {basename, dirname, join} from 'node:path';
 import {LEAD_FOLDER} from './lead.mjs';
 import {pageKey} from './needs-server.mjs';
 import {LIMIT} from './page-times.mjs';
 import {linkedFrom} from './service.mjs';
-import {CONFIG, DATA_DIR, inBatches, ROOT, run} from './util.mjs';
+import {CONFIG, DATA_DIR, inBatches, PRIVATE, ROOT, run} from './util.mjs';
 import {clean} from './watch.mjs';
 
 /**
@@ -75,7 +75,9 @@ const copyData = async (from, to) => {
     const pid = name.startsWith(`${basename(from)}-smoke-`) && Number(name.split('-').at(-1));
     if (pid && !isRunning(pid)) await rm(join(dirname(from), name), {recursive: true, force: true});
   }
-  const wanted = path => path === from || (!path.endsWith('.tmp') && !(dirname(path) === from && LEFT_BEHIND.test(basename(path))));
+  // An open lead chat has a socket in there, which cannot be copied.
+  const wanted = async path =>
+    path === from || (!path.endsWith('.tmp') && !(dirname(path) === from && LEFT_BEHIND.test(basename(path))) && !(await lstat(path).catch(() => null))?.isSocket());
   for (let tries = 1; ; tries++) {
     try {
       return await cp(from, to, {recursive: true, mode: constants.COPYFILE_FICLONE, filter: wanted});
@@ -206,7 +208,8 @@ export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIM
     const {problems: missing, notChecked} = await unknown;
     // Its tests do not run in the server.
     problems.push(...missing.filter(m => !m.startsWith('test/')).slice(0, 10));
-    if (notChecked) slow.push(notChecked);
+    // Only for whoever works on the code: somebody it was set up for can do nothing about it.
+    if (notChecked && !existsSync(join(PRIVATE, 'installed.json'))) slow.push(notChecked);
     // Said to nobody, as each part of it carries on without the other.
     const faults = (await readFile(log, 'utf8')).split('\n').filter(l => FAULT.test(l));
     if (ended) problems.push(`The server stopped${faults.length ? '' : ', without saying why'}`);

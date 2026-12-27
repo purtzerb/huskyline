@@ -1,3 +1,4 @@
+import './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {generateKeyPairSync, sign} from 'node:crypto';
@@ -6,12 +7,12 @@ import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {agreesTo, givesLeave, letsRun, ownPart, readGo, typedTurns, turnOf, turnWith} from '../src/own-words.mjs';
+import {agreesTo, givesLeave, goQuestion, letsRun, ownPart, readGo, tookBack, typedTurns, turnOf, turnWith} from '../src/own-words.mjs';
 import {commandsInCode, shipsIn} from '../src/ship-words.mjs';
 import {trustRefusal} from '../src/trust-guard.mjs';
 import {createTrustSetup, placeGuard} from '../src/trust-setup.mjs';
 import {createTouch} from '../src/touch.mjs';
-import {cardText, createTrust, ompChat} from '../src/trust.mjs';
+import {cardText, createTrust, ompChat, whoRuns} from '../src/trust.mjs';
 import {createShips} from '../src/ships.mjs';
 import {loadConfig, ROOT} from '../src/util.mjs';
 
@@ -45,7 +46,7 @@ const world = async t => {
   const chat = (folder, id) => {
     const file = join(home, '.omp/agent/sessions', folder, `2027-01-04T00-00-00-000Z_${id}.jsonl`);
     mkdirSync(dirname(file), {recursive: true});
-    writeFileSync(file, '');
+    writeFileSync(file, `${JSON.stringify({type: 'session', version: 3, id, cwd: home})}\n`);
     let at = Date.now() - HOUR;
     const add = (message, extra = {}) => appendFileSync(file, `${JSON.stringify({type: 'message', timestamp: new Date(at += 1000).toISOString(), message, ...extra})}\n`);
     return {
@@ -85,6 +86,50 @@ test('on "ask" nothing reaches live or staging without a yes, by whatever way it
   assert.equal(await w.remote('main'), before);
   // Ordinary work goes on.
   assert.ok((await w.push('git push -q -u origin HEAD:refs/heads/fix/links && git push -q origin HEAD:refs/heads/fix/main && git tag v1 && git push -q origin v1', w.lead.agent)).ok);
+});
+
+test('a chat is who its own file says it is, not who the environment calls it', async t => {
+  const w = await world(t);
+  const commit = (await w.head()).slice(0, 8);
+  const question = goQuestion({commits: [commit]});
+  w.lead.says(question);
+  w.lead.hears('yes');
+  const given = {project: 'shop', commit, what: 'payment links', words: 'yes'};
+  const other = '00000000-0000-4000-8000-000000000000';
+  const [linked, copied] = [join(w.home, `x_${other}.jsonl`), join(w.home, `y_${other}.jsonl`)];
+  await w.sh(`ln -s "${w.lead.file}" "${linked}" && cp "${w.lead.file}" "${copied}"`);
+  assert.equal(whoRuns({PI_SESSION_FILE: linked}).id, LEAD, 'a link is the chat it leads to');
+  assert.equal(whoRuns({PI_SESSION_FILE: copied}), null, 'a copy under another name is nobody');
+  assert.ok(!(await w.huskyline('approve', given, {PI_SESSION_FILE: copied})).ok);
+  assert.ok(!(await w.push('git push origin HEAD:main', {PI_SESSION_FILE: copied})).ok);
+  const {ok, err} = await w.huskyline('approve', given);
+  assert.ok(ok, err);
+});
+
+test('what a chat has gone back on is neither a question nor a yes, but a stop there still counts', async () => {
+  let n = 0;
+  const line = (role, text, parentId, more = {}) => JSON.stringify({type: 'message', id: `e${++n}`, parentId, timestamp: new Date(1e12 + n * 1000).toISOString(), message: {role, attribution: role === 'user' ? 'user' : undefined, content: [{type: 'text', text}], ...more}});
+  const question = goQuestion({commits: ['1a2b3c4d']});
+  const begun = [line('user', 'hello', null), line('assistant', 'Shall I run the tests?', 'e1')];
+  // The question was asked on a way that was left again.
+  const [turn] = typedTurns([...begun, line('user', 'go on', 'e2'), line('assistant', question, 'e3'), line('user', 'yes', 'e2')]);
+  assert.deepEqual([turn.text, turn.last, readGo(turn)], ['yes', 'Shall I run the tests?', null]);
+  // The yes was given there, and the talk went on elsewhere.
+  n = 0;
+  const left = typedTurns([line('user', 'hello', null), line('assistant', question, 'e1'), line('user', 'yes', 'e2'), line('user', 'something else', 'e1')]);
+  assert.equal(turnOf(left, 'yes'), undefined);
+  n = 0;
+  const stopped = typedTurns([line('user', 'hello', null), line('assistant', question, 'e1'), line('user', 'yes', 'e2'), line('user', 'stop that release', 'e3'), line('assistant', 'Fine.', 'e3')]);
+  assert.ok(readGo(turnOf(stopped, 'yes')));
+  assert.ok(tookBack(stopped, turnOf(stopped, 'yes').at, true), 'he said stop, wherever that stands now');
+  // Claude sums up, and names as the one before what is no longer in the file.
+  const claude = (uuid, parentUuid, text, more = {}) => JSON.stringify({type: 'user', uuid, parentUuid, timestamp: '2027-01-01T00:00:00Z', origin: {kind: 'human'}, message: {role: 'user', content: text}, ...more});
+  const summed = typedTurns([claude('a', null, 'first'), JSON.stringify({type: 'system', subtype: 'compact_boundary', uuid: 'b', parentUuid: null, logicalParentUuid: 'gone'}), claude('c', 'b', 'second')]);
+  assert.deepEqual(summed.map(t => t.cut), [false, false]);
+  // An agent's message between the question and the yes: it may be that one they answer.
+  n = 0;
+  const [between] = typedTurns([line('user', 'hello', null), line('assistant', question, 'e1'), line('user', 'May I?', 'e2', {attribution: 'agent'}), line('user', 'yes', 'e3')]);
+  assert.equal(readGo(between), null);
 });
 
 test('a yes covers the commit that was named, in the chat where it was given, and no other', async t => {

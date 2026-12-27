@@ -5,7 +5,7 @@ import {dayOf} from './backup.mjs';
 import {byCause, uncheckedKey} from './findings.mjs';
 import {timeOf} from './needs.mjs';
 import {weekdaysOf, whenBack} from './put-off.mjs';
-import {DATA_DIR, OWNER} from './util.mjs';
+import {clockAt, DATA_DIR, OWNER} from './util.mjs';
 
 /**
  * Routines: named times at which Huskyline runs checks and, when the routine says so, wakes the lead chat with one
@@ -82,8 +82,7 @@ const clip = (text, most = 200) => {
 };
 /** One line, so that words from a chat, an error or a list cannot pose as part of the message's own frame. */
 const flat = (text, most) => clip(String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim(), most);
-const clock = at => new Date(at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
-const when = at => `${new Date(at).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}, ${clock(at)}`;
+const when = at => `${new Date(at).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}, ${clockAt(at)}`;
 const newId = prefix => `${prefix}-${randomBytes(4).toString('hex')}`;
 const list = words => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join(''));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -588,7 +587,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     const by = manual ? 'run now' : 'scheduled';
 
     if (routine.wake === 'always') {
-      addToPending(state, name, {text: `${name} (${by}${manual ? '' : `, due ${clock(due)}`}).${late}`, exempt: !manual && ALWAYS_COME.includes(name) && Boolean(routine.at), ...(!manual && daily && {due})}, manual);
+      addToPending(state, name, {text: `${name} (${by}${manual ? '' : `, due ${clockAt(due)}`}).${late}`, exempt: !manual && ALWAYS_COME.includes(name) && Boolean(routine.at), ...(!manual && daily && {due})}, manual);
       kept.lastRun = {at, ok: true, result: `Due; waiting to reach the lead.${late}`};
       await note({type: 'run', routine: name, text: kept.lastRun.result, ...(late && {late: true}), ...(manual && {manual})});
       return kept.lastRun.result;
@@ -612,7 +611,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     if (routine.wake === 'never') {
       // It only records: what it saw is still news to the routines that do wake.
       result = found.events.length ? `Found ${found.events.map(e => flat(e.text, 80)).join('; ')}`
-        : open ? `No sync was started: the one from ${clock(open.at)} is still not done`
+        : open ? `No sync was started: the one from ${clockAt(open.at)} is still not done`
         : own.length ? 'Sync started' : 'Nothing to report';
     } else {
       const onItsWay = new Set([state.pending, state.sent?.pending].flatMap(p => p?.reasons ?? []).map(r => r.key));
@@ -653,7 +652,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       };
       const check = checks[name];
       if (!check?.start) await end(false, `The ${name} is not connected yet, so nothing was done.`);
-      else if (!mine?.done && now() - job.at >= SYNC_LIMIT) await end(false, `The ${name} from ${clock(job.at)} was not done after an hour, so it was given up.`);
+      else if (!mine?.done && now() - job.at >= SYNC_LIMIT) await end(false, `The ${name} from ${clockAt(job.at)} was not done after an hour, so it was given up.`);
       else if (mine?.done) {
         const unread = (mine.result?.sources ?? []).filter(s => !s.checked);
         if (!mine.error) noteUnchecked(state, name, unread.map(s => ({check: s.source, why: s.why})));
@@ -778,7 +777,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       }
       if (!pending.manual && inQuiet(settings.quiet, now())) {
         if (!pending.reasons.some(cannotWait)) return hold(state, 'quiet hours', 'Held until the quiet hours end');
-        if (collects(state, 'main', pending.reasons)) return hold(state, 'quiet hours', `Collected until ${clock(state.wokenAt.main + HOUR)}: in the quiet hours the lead is woken once an hour`);
+        if (collects(state, 'main', pending.reasons)) return hold(state, 'quiet hours', `Collected until ${clockAt(state.wokenAt.main + HOUR)}: in the quiet hours the lead is woken once an hour`);
       }
     }
     // So that the morning's meetings are this morning's, but never for longer than a sync may take.
@@ -895,7 +894,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     }
     for (const name of pending.routines) {
       const kept = (state.routines[name] ??= {});
-      const woke = `woke the lead at ${clock(now())}`;
+      const woke = `woke the lead at ${clockAt(now())}`;
       // What a run found stays in its sentence.
       let result = kept.lastRun?.result.includes(WILL_WAKE) ? kept.lastRun.result.replace(WILL_WAKE, woke) : `${woke[0].toUpperCase()}${woke.slice(1)}.`;
       if (found.failed.length && !result.includes('Could not check')) result += ` ${failedText(found.failed)}`;

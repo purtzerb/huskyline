@@ -7,7 +7,7 @@ import {basename, join, relative, resolve, sep} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {mask} from './mask.mjs';
-import {DATA_DIR, git, HOME, OWNER, program, run} from './util.mjs';
+import {DATA_DIR, git, HOME, OWNER, program, run, WORK_MOUNT} from './util.mjs';
 
 const GUARD = fileURLToPath(new URL('gemini-guard.mjs', import.meta.url));
 export const GEMINI_DIR = join(DATA_DIR, 'gemini');
@@ -60,7 +60,7 @@ export const agyLimits = report => {
 
 // Nothing of this shell's environment goes along: keys live there, and a Gemini API key would be billed.
 const env = () => Object.fromEntries(['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'TERM'].flatMap(k => (process.env[k] ? [[k, process.env[k]]] : [])));
-const AGY = process.env.HUSKYLINE_AGY ?? program('agy');
+const AGY = program('agy');
 
 /** The account's limits right now. Asking costs no tokens. */
 export const readLimits = async (agy = AGY) => {
@@ -146,10 +146,13 @@ const TOOL_CACHES = new Set(['mongodb-binaries', 'node', 'prisma', 'puppeteer', 
  * allow rule, so the parents of those folders cannot be closed as a whole. A `read_file` deny stops writing too (tried
  * on the real sandbox). What is made while the job runs stays open.
  */
-export const closedAround = async (kept, roots = [join(HOME, '.cache'), '/private/tmp']) => {
+export const closedAround = async (kept, roots = [join(HOME, '.cache'), '/private/tmp', ...(WORK_MOUNT ? [WORK_MOUNT] : [])]) => {
   const inside = (path, folder) => path === folder || path.startsWith(folder + sep);
-  const walk = async (folder, open) => (await Promise.all((await readdir(folder).catch(() => [])).map(async name => {
+  const walk = async (folder, open) => (await Promise.all((await readdir(folder, {withFileTypes: true}).catch(() => [])).map(async entry => {
+    const {name} = entry;
     const path = join(folder, name);
+    // One that leads to another place in here is closed there. Closing the link as well could take the job's own folder away.
+    if (entry.isSymbolicLink() && (await realpath(path).then(real => roots.some(r => real !== r && inside(real, r)), () => false))) return [];
     if (open.has(name) || kept.some(k => inside(path, k))) return [];
     return kept.some(k => inside(k, path)) ? walk(path, new Set()) : [path];
   }))).flat();

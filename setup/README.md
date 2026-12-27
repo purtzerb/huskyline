@@ -19,9 +19,9 @@ You can stop at any point. The same line in another chat picks up where you left
 
 ## What you need
 
-- A Mac with macOS. **Not Windows and not Linux, yet:** omp and Tern run there, Huskyline does not.
+- A Mac with macOS 13 or newer. **Not Windows and not Linux, yet:** omp and Tern run there, Huskyline does not.
   Huskyline was made on a large one (128 GB); it also allows for smaller ones, but that has only been tried by simulating one.
-- An hour or two in which you can answer now and then. Nobody has measured it on a new Mac yet. The downloads and the sign-ins take most of it.
+- An hour or two in which you can answer now and then. Nobody has measured it on a new Mac yet. Huskyline itself takes seconds; Apple's tools, Homebrew, Node and your sign-ins take most of it.
 - A plan for one AI model. **One is enough to begin.**
 
 ## What it costs

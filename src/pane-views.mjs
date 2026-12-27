@@ -29,7 +29,7 @@ const slimMachine = ({at, title, forYou, handled, now, uses, limits, fsevents, h
 
 /** Of what is live now the pane says only which part, since when, and what could not be read. */
 const slimTrain = all => ({...all, projects: all.projects.map(p => ({
-  name: p.name, parts: p.parts.map(({name, live, problem}) => ({name, ...(live && {live: {at: live.at}}), ...(problem && {problem})})), stores: p.stores.map(({name, version, problem}) => ({name, version, problem})),
+  name: p.name, parts: p.parts.map(({name, live, problem}) => ({name, ...(live && {live: {at: live.at}}), ...(problem && {problem})})), stores: p.stores.map(({name, version, problem}) => ({name, version, problem})), ...(p.path && {path: p.path}),
 }))});
 
 /** `sources` has how each is read; what is not named here is read anew each time somebody looks, as it only takes a file. */

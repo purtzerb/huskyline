@@ -37,6 +37,24 @@ local PARTS = {
 	train = { "running", "coming", "entries", "projects", "names", "missing" },
 }
 
+--- What only the owner's pane asks for. A list that is missing is an empty one: the server is of another version for a moment.
+local LISTS = {
+	["/first/view"] = { "work", "offers", "screens" },
+	["/owner/sources"] = { "sources" },
+	["/owner/shows"] = { "shows" },
+	["/owner/talk-list"] = { "talks" },
+	["/ready/list"] = { "items" },
+}
+
+local function filled(path: string, value: any): any
+	for _, name in if type(value) == "table" then LISTS[path] or {} else {} do
+		if type(value[name]) ~= "table" then
+			value[name] = {}
+		end
+	end
+	return value
+end
+
 local function readable(method: string, value: any): boolean
 	local parts = PARTS[method]
 	if not parts then
@@ -96,7 +114,7 @@ local function post(path: string, body: any, headers: { [string]: string }, time
 		end
 		local ok, value = pcall(tern.json.decode, res.body)
 		if res.status == 200 and ok then
-			done(value, nil, false, false, res.headers)
+			done(filled(path, value), nil, false, false, res.headers)
 		else
 			done(nil, if ok and type(value) == "table" and value.error then tostring(value.error) else `Huskyline answered with error {res.status}.`, true)
 		end
@@ -164,7 +182,7 @@ function server.as_owner(path: string, body: any, done, timeout: number?, how: s
 	end
 	post(path, body, headers, timeout, function(...)
 		-- These change nothing that a pane shows from an answer it was given before.
-		if not string.match(path, "^/ready/") and not string.match(path, "^/owner/") then
+		if not string.match(path, "^/ready/") and not string.match(path, "^/owner/") and not string.match(path, "^/chat%-window/") then
 			forget()
 		end
 		done(...)

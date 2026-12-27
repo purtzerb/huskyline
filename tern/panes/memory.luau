@@ -15,7 +15,7 @@ local MOST_PLACES = 2
 --- So much of the story stands in sight.
 local NEWEST = 6
 
-local memory = { id = "memory", label = "Memory", title = "Memory", every = 300_000 }
+local memory = { id = "memory", behind = "system", label = "Memory", title = "Memory", under = "Memory", every = 300_000 }
 
 function memory.new(saved)
 	return { part = saved and saved.part or "person", open = saved and saved.open, from = saved and saved.from, shown = {}, lists = {}, busy = {}, data = {} }
@@ -71,6 +71,17 @@ function memory.load(vs, h, done)
 		done(nil)
 	end, TIMEOUT_MS)
 	read_page(vs, h)
+end
+
+--- `id` is "kind:id". Only the lists they opened are here, so a page may be there and not be known yet.
+function memory.known(vs, id: string)
+	local kind, page = string.match(id, "^(%a+):(.*)$")
+	for _, p in vs.lists[kind] or {} do
+		if tostring(p.id) == page then
+			return { title = p.name, line = p.line }
+		end
+	end
+	return { title = "A page of your memory", line = "Tap to open it" }
 end
 
 --- `id` is "kind:id", as the line on top finds a page.
@@ -169,7 +180,7 @@ local function page_view(vs, h): { any }
 	if not page then
 		return { back, if vs.trouble then words.plain(vs.trouble) else ui.node("skeleton", { key = "wait", shape = "rows", rows = 5 }) }
 	end
-	local nodes = { back, h.heading(page.name, if #page.aka > 0 then `also {table.concat(page.aka, ", ")}` else nil, { h.refresh() }) }
+	local nodes = { back, h.heading(page.name, if #page.aka > 0 then `also {table.concat(page.aka, ", ")}` else nil) }
 	if page.who and page.who ~= "" then
 		table.insert(nodes, words.muted(page.who))
 	end
@@ -285,7 +296,7 @@ function memory.view(vs, h): { any }
 	else
 		local topics = vs.part == "topic"
 		local list = if topics then vs.tree else vs.lists[vs.part]
-		nodes = { h.head("Memory", nil, { h.refresh() }), ui.node("col", { key = "find", role = "huskyline.stay" }, { h.field("find-memory", { one = true, icon = "search", placeholder = "Find a name" }) }) }
+		nodes = { h.head("Memory"), ui.node("col", { key = "find", role = "huskyline.stay" }, { h.field("find-memory", { one = true, icon = "search", placeholder = "Find a name" }) }) }
 		if not list then
 			table.insert(nodes, if vs.problem then words.plain(vs.problem) else ui.node("skeleton", { key = "wait", shape = "rows", rows = 5 }))
 		else

@@ -3,7 +3,7 @@
 local ui = tern.ui
 local words = require("./words")
 
-local project = { id = "project", label = "New project", title = "New project", icon = "plus" }
+local project = { id = "project", behind = "todos", label = "New project", title = "New project", icon = "plus" }
 
 function project.new()
 	return { data = {} }

@@ -7,14 +7,14 @@ local pictures = require("./pictures")
 local words = require("./words")
 
 local ALL = "All"
-local WAY = { "Spark", "Talk", "Go", "Being built", "Live" }
+local WAY = { "Spark", "Talk", "Go", "Being built", "Out" }
 local ACTS = { yes = "Go", more = "Tell me more", later = "Later", no = "No thanks" }
 local SPARK = "This gives me another idea"
 local ALONG = "What you wrote goes along"
 local BEGIN = { "What if ", "It annoys me that ", "People would love " }
 --- What is over, folded away.
 local FOLDED = { { "later", "Later" }, { "no", "No thanks" } }
-local PLACES = { { "", "All" }, { "talk", "Undecided" }, { "built", "Being built" }, { "live", "Live" } }
+local PLACES = { { "", "All" }, { "talk", "Undecided" }, { "built", "Being built" }, { "live", "Finished" } }
 local PLACE = { new = "talk", talking = "talk", yes = "built", trying = "built", live = "live" }
 local RANK = { new = 2, talking = 3, yes = 4, trying = 4, live = 5, later = 6, no = 7 }
 --- Back from an idea the wall stands as they left it, also when what they read there would have moved it.
@@ -460,10 +460,6 @@ local function top(vs, h): any
 		ui.button("", { key = "none", icon = "x", variant = "quiet", title = "Show all again", aria = "Show all again", actions = { click = "finding=" } }),
 	} else {
 		ui.button(`{label} ▾`, { key = "show", aria = `Shown: {label}. Choose others`, on = vs.project ~= "" or vs.place ~= "", actions = { click = "more=show" } }),
-		ui.node("row", { key = "end", gap = "sm" }, {
-			h.raising("finding", "on", nil, "", { icon = "search", title = "Find an idea", aria = "Find an idea" }),
-			h.refresh(),
-		}),
 	})
 end
 
@@ -484,7 +480,7 @@ function ideas.scrolled(vs, at: number, whole)
 end
 
 local function overview(vs, h): { any }
-	local nodes = { h.head("Ideas", nil, { h.refresh() }) }
+	local nodes = { h.head("Ideas") }
 	if #vs.data.ideas == 0 then
 		table.insert(nodes, nothing(h))
 		return nodes
@@ -638,7 +634,7 @@ local function talk(vs, h, one): any
 			key = t.id, side = if you then "end" else "start", author = if you then "You" else "Lead", time = words.when(t.at), continued = before == t.by, status = if new then "New" else nil,
 		}, {
 			-- A tap on what was said offers to make an idea of it.
-			ui.node("col", { key = "said", role = "huskyline.said", gap = "xs", actions = { click = `message={t.id}` } }, words.nodes(if t.about then words.muted(`About: {t.about.label}`) else nil, if you then words.plain(t.text) else ui.node("md", { key = "text", text = t.text }))),
+			ui.node("col", { key = "said", role = "huskyline.said", gap = "xs", actions = { click = `message={t.id}` } }, words.nodes(if t.about then words.muted(`About: {t.about.label}`) else nil, if you then words.plain(t.text) else h.said(t.text))),
 		}))
 		if one.asked == t.id and vs.notyet ~= t.id then
 			table.insert(nodes, ui.node("row", { key = `ask-{t.id}`, gap = "sm", wrap = true }, {
@@ -764,7 +760,7 @@ local function document(vs, h, one): { any }
 	end
 	for i, r in one.requests do
 		add(ui.node("card", { key = `r{i}`, min = { w = 1 }, actions = { click = `request={r.id}` } }, { ui.node("row", { key = "in", gap = "sm", align = "center" }, {
-			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0 }, words.nodes(ui.text({ ui.span(`{r.project}: `, "muted"), ui.span(r.label, "strong"), ui.span(if r.live then ", live" else "", "success") }), if r.line ~= "" then words.muted(r.line) else nil)),
+			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0 }, words.nodes(ui.text({ ui.span(`{r.project}: `, "muted"), ui.span(r.label, "strong"), ui.span(if r.way and r.way.line ~= "" then ` · {r.way.line}` else "", "muted") }), if r.line ~= "" then words.muted(r.line) else nil)),
 			ui.node("icon", { name = "arrow-right", tone = "muted" }),
 		}) }))
 	end
@@ -1147,7 +1143,11 @@ function ideas.tap(vs, h, verb: string, arg: string)
 		table.insert(all, name)
 		send(vs, h, "projects", { id = id, projects = all })
 	elseif verb == "film" then
-		send(vs, h, "open", { id = arg, pane = h.pane() })
+		for _, file in vs.one and vs.one.files or {} do
+			if file.id == arg then
+				h.sheet({ id = `show:{arg}`, title = file.label or vs.one.title, files = { file }, look = "/ideas/look", open = "/ideas/open" })
+			end
+		end
 	elseif verb == "draw" and vs.drawn then
 		local drawn = vs.drawn
 		send(vs, h, "draw", { id = arg, file = drawn.file, mime = drawn.mime, data = drawn.data }, function()
@@ -1321,6 +1321,17 @@ function ideas.act(vs, h, act: string, value: string)
 			h.open(e.link)
 		end
 	end
+end
+
+--- From the search on top: only the ideas that say it stay on the wall.
+function ideas.find(vs, h, text: string)
+	vs.finding, vs.open, vs.through = true, nil, nil
+	h.type("find-idea", text)
+end
+
+function ideas.known(vs, id: string)
+	local one = find(vs, id)
+	return one and { title = one.title, line = if one.turn and one.turn ~= "" then one.turn else one.label, new = one.answered or (one.unread or 0) > 0 }
 end
 
 function ideas.pick(vs, h, id: string)

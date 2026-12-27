@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {NAMES, runningReleases} from './release.mjs';
-import {DATA_DIR, HOME, program, run, SETTINGS} from './util.mjs';
+import {DATA_DIR, HOME, program, run, SETTINGS, clockAt} from './util.mjs';
 import {clean} from './watch.mjs';
 
 /**
@@ -199,7 +199,7 @@ const takeFirstCrashes = (before, rows, start, now) => {
 /** How long something could not be read; a longer silence between two tries starts it anew. */
 const downSince = (down, now) => ({...(down && now - down.last < UNTRIED ? down : {since: now}), last: now});
 
-const clock = at => new Date(at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const clock = at => `${new Date(at).toLocaleDateString('en-US', {month: 'short', day: 'numeric'})}, ${clockAt(at)}`;
 
 const firstCrashOf = ({area, org}, crash) => ({
   key: `sentry-first:${area}:${crash.ids[0]}`,

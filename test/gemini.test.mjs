@@ -174,6 +174,16 @@ test('what lies around a job in the shared cache and temp folders is closed, the
   const cache = join(w.root, 'cache');
   for (const f of ['tasks/mine', 'tasks/theirs', 'data', 'prisma']) await mkdir(join(cache, f), {recursive: true});
   assert.deepEqual((await closedAround([join(cache, 'tasks/mine')], [cache])).sort(), [join(cache, 'data'), join(cache, 'tasks/theirs')]);
+
+  // Folders that lie on another volume, with links there and back.
+  const volume = join(w.root, 'volume');
+  for (const f of ['rooms/mine', 'rooms/theirs']) await mkdir(join(volume, f), {recursive: true});
+  await mkdir(join(cache, 'rooms.main/old'), {recursive: true});
+  await symlink(join(volume, 'rooms'), join(cache, 'rooms'));
+  await symlink(join(cache, 'rooms.main/old'), join(volume, 'rooms/old'));
+  const around = async kept => (await closedAround([kept], [cache, volume])).filter(p => p.includes('rooms')).sort();
+  assert.deepEqual(await around(join(volume, 'rooms/mine')), [join(cache, 'rooms.main'), join(volume, 'rooms/theirs')]);
+  assert.deepEqual(await around(join(cache, 'rooms.main/old')), [join(volume, 'rooms')]);
 });
 
 test('the hook refuses paths that only look as if they were inside the folder', async () => {

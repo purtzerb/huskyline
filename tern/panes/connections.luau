@@ -24,7 +24,7 @@ local function copy_of(from: any): any
 	return to
 end
 
-local connections = { id = "first", label = "Connections", title = "Connections" }
+local connections = { id = "first", behind = "system", label = "Connections", title = "Connections" }
 
 function connections.new()
 	return { out = {} }
@@ -251,10 +251,10 @@ local SHOW: { [string]: (vs: any, h: any, value: any) -> { any } } = {
 	end,
 	quiet = function(vs, h, value)
 		if not vs.edit then
-			return { words.plain(`From {value.from} to {value.to}`, "strong"), words.muted("During these hours nothing interrupts you, unless something is broken for your customers.") }
+			return { words.plain(`From {words.oclock(value.from)} to {words.oclock(value.to)}`, "strong"), words.muted("During these hours nothing interrupts you, unless something is broken for your customers.") }
 		end
 		return { ui.node("row", { key = "hours", gap = "sm", align = "center" }, {
-			words.plain("From"), h.field("first-from", { one = true, placeholder = "22:00", grow = 1 }), words.plain("to"), h.field("first-to", { one = true, placeholder = "08:00", grow = 1 }),
+			words.plain("From"), h.field("first-from", { one = true, placeholder = "10:00 PM", grow = 1 }), words.plain("to"), h.field("first-to", { one = true, placeholder = "8:00 AM", grow = 1 }),
 		}) }
 	end,
 	todos = function(vs, _, value)
@@ -334,7 +334,7 @@ end
 
 function connections.view(vs, h): { any }
 	local data = vs.data
-	local nodes = { h.head("Connections", nil, { h.refresh() }) }
+	local nodes = { h.head("Connections") }
 	if vs.trouble then
 		table.insert(nodes, words.plain(vs.trouble, "warning"))
 	end
@@ -382,7 +382,7 @@ local function changed(vs, h, screen): (any?, string?)
 		if not vs.edit then
 			return value
 		end
-		local quiet = { from = h.typed("first-from"), to = h.typed("first-to") }
+		local quiet = { from = words.time24(h.typed("first-from")), to = words.time24(h.typed("first-to")) }
 		for _, at in quiet do
 			local hour, minute = string.match(at, "^(%d%d?):(%d%d)$")
 			if not hour or tonumber(hour) :: number > 23 or tonumber(minute) :: number > 59 then
@@ -551,8 +551,8 @@ function connections.act(vs, h, verb: string, arg: string)
 		vs.edit = open or nil
 		local screen = screen_of(vs)
 		if open and screen and screen.id == "quiet" then
-			h.type("first-from", value_of(screen).from)
-			h.type("first-to", value_of(screen).to)
+			h.type("first-from", words.oclock(value_of(screen).from))
+			h.type("first-to", words.oclock(value_of(screen).to))
 		elseif open and screen and screen.id == "projects" then
 			for _, p in value_of(screen) do
 				h.type(`first-name-{p.id}`, p.name)

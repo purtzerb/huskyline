@@ -9,6 +9,7 @@ import {projectFolders} from './chat-folders.mjs';
 import {isPrivateWork} from './private.mjs';
 import {createOffers} from './offers.mjs';
 import {createRecords} from './records.mjs';
+import {createThings} from './things.mjs';
 import {createReadThrough} from './recall-read.mjs';
 import {createLookup, noteFolders} from './recall-source.mjs';
 import {createSaid, searched} from './said.mjs';
@@ -118,6 +119,7 @@ export const createRecall = ({now = Date.now, folder = DATA_DIR, root = PRIVATE,
     return [
       ...sold.map(l => ({kind: l.over ? 'price before' : 'offer', title: l.group, text: `${l.project}, ${l.group}: ${l.text}`, body: `${l.project} ${l.group} ${l.text} ${l.ask}`, at: l.at, where: l.over ? 'no longer so' : `read from ${l.from.join(', ')}, all: ${WB} offers`})),
       ...decisions.map(d => ({kind: 'decision', title: d.title, text: `${d.project}: ${d.title}: ${d.what} Why: ${d.why}${d.replacedBy ? ' (replaced by a later one)' : ''}`, at: Date.parse(`${d.date}T12:00:00`), where: d.id})),
+      ...createThings({folder}).list().flatMap(t => t.decided.map(d => ({kind: 'decision', title: t.title, text: `${t.title}: ${d.text} ${OWNER}: “${d.words}”`, at: d.at, where: `${t.id}, all: ${WB} thing '{"id":"${t.id}"}'`}))),
       ...needs.map(i => ({kind: 'need', title: i.question, text: `${i.source?.type === 'inbox' ? 'From a message: ' : ''}${i.question} ${i.background ?? ''} (${i.status}${i.answer?.words ? `, ${OWNER}: ${i.answer.words}` : ''})`, at: i.updatedAt ?? i.askedAt, where: i.id})),
       ...todos.flatMap(l => l.items.map(i => ({kind: 'todo', title: '', text: `${l.name}: ${i.text}${i.done ? ' (ticked off)' : ''}`, at: null, where: short(l.file)}))),
     ];

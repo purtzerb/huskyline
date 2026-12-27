@@ -147,7 +147,7 @@ test('a yes that did not come out of Tern only marks an approval ready, and the 
   over();
   await listen('lead-1', inbox);
   await needs.tick();
-  assert.match((await takeMessages('lead-1', inbox))[0], /\nThis is not permission to deploy\. Ask Kim to confirm in this chat\.$/);
+  assert.match((await takeMessages('lead-1', inbox))[0].text, /\nThis is not permission to deploy\. Ask Kim to confirm in this chat\.$/);
   await assert.rejects(needs.close({id, reason: 'done'}, 'Another chat'), /Only the lead/);
   await needs.close({id, reason: 'He confirmed and it is live'}, 'Lead', {isLead: true});
   assert.deepEqual((await needs.list()).ready, []);
@@ -186,7 +186,7 @@ test('a yes with a condition is not a plain yes, and a no is not said to cover a
   over();
   await listen('lead-1', inbox);
   await needs.tick();
-  const no = (await takeMessages('lead-1', inbox)).find(m => m.includes(other.id));
+  const no = (await takeMessages('lead-1', inbox)).find(m => m.text.includes(other.id)).text;
   assert.doesNotMatch(no, /covers exactly/);
 });
 
@@ -256,7 +256,7 @@ test('an answer given while the lead is closed is kept and delivered once when i
   assert.equal((await restarted.list()).undelivered, 1);
   await listen('lead-1', inbox);
   await restarted.tick();
-  const [message, ...more] = await takeMessages('lead-1', inbox);
+  const [{text: message}, ...more] = await takeMessages('lead-1', inbox);
   assert.equal(more.length, 0);
   assert.match(message, /^Kim's own answer, given on the Needs page\.\n/);
   assert.match(message, new RegExp(`Item ${id} \\(Walnut, question, version 1\\)`));

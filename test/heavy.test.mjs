@@ -1,7 +1,7 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -114,6 +114,26 @@ test('a real job is measured, and what it leaves running ends with it while othe
   assert.equal(isUp(Number(readFileSync(started, 'utf8'))), false);
   assert.equal(isUp(other.pid), true);
   assert.deepEqual(await listQueue(folder), []);
+});
+
+test('tests and builds put their temporary files on the volume for work, a release does not, and a setting of their own wins', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'heavy-temp-'));
+  const tempOf = async (kind, ...own) => {
+    const out = join(folder, 'out');
+    await runHeavy({
+      kind, what: 'where', command: [...own, '/bin/sh', '-c', `printf %s "$TMPDIR" > ${out}`], folder, cwd: folder, env: {PATH: '/usr/bin:/bin', TMPDIR: '/usual'},
+      releases: async () => [], say: () => {}, every: 5, temp: async () => '/volume/tmp', room: async () => ({free: 60, ncpu: 18, busy: 0, critical: false, outside: [], biggest: ''}),
+    });
+    return readFileSync(out, 'utf8');
+  };
+  assert.deepEqual([await tempOf('suite'), await tempOf('build'), await tempOf('release'), await tempOf('suite', 'TMPDIR=/mine')], ['/volume/tmp', '/volume/tmp', '/usual', '/mine']);
+
+  // A build that a release starts belongs to the release.
+  mkdirSync(join(folder, 'heavy'), {recursive: true});
+  writeFileSync(join(folder, 'heavy/5-5.json'), JSON.stringify({name: '5-5.json', pid: process.pid, kind: 'release', what: 'release', at: Date.now(), startedAt: Date.now()}));
+  const out = join(folder, 'nested');
+  await runHeavy({kind: 'build', what: 'part', command: ['/bin/sh', '-c', `printf %s "$TMPDIR" > ${out}`], folder, cwd: folder, env: {PATH: '/usr/bin:/bin', TMPDIR: '/usual', HUSKYLINE_HEAVY_SLOT: '5-5'}, temp: async () => '/volume/tmp'});
+  assert.equal(readFileSync(out, 'utf8'), '/usual');
 });
 
 test('a daemon another build may use, and a server an app is connected to, are left', async () => {

@@ -4,6 +4,8 @@
 
 **One lead. A whole team pulling.**
 
+**For a Mac.** Windows and Linux: not yet. A trial version for Windows 11, inside Ubuntu (WSL2), is being made. Until then omp and Tern run on Windows without Huskyline.
+
 One person, many coding agents, one place to see what they do and what they need from you. It runs on your Mac and nowhere else.
 
 ![A lead chat, the agents by project and the Needs page, drawn with made-up data](docs/diagrams/screen.svg)
@@ -11,8 +13,10 @@ One person, many coding agents, one place to see what they do and what they need
 Think of a sled dog team: the lead chat is the lead dog, and the agents pull on one line behind it. You talk to one **lead chat**. It starts **task chats**, each with its own copies of your code. What only you can decide comes to one
 **Needs** page, which also works on your phone.
 
+- **Chat:** the lead chat inside Huskyline, on the Mac and the phone, with photos and files.
 - **Requests:** everything you asked for, in your order, with how far along each one is and its result.
 - **Ideas:** what nobody has decided yet, yours and the lead's, each a small document with drawings and doubts. Nothing is built before you say "Go".
+- **Subjects:** what goes on for months, each with a talk of its own. Requests, questions, releases and pictures have one too.
 - **Work and Agents:** who is working on what right now, what waits, and what got finished today.
 - **Releases:** what your users already have, what is on its way, and what changed.
 - **Permissions:** for each project, what may go live without asking you. It starts at "ask first". One command, `huskyline trustSetup`, puts a check in front of every push that holds agents to it.
@@ -47,11 +51,15 @@ More: [how it works](docs/how-it-works.md).
 
 | | Needed? | Without it |
 |---|---|---|
-| macOS | yes | It does not run on Windows or Linux: it reads the Keychain, `ps` and `lsof` as macOS provides them, and the setup stops there. |
+| A Mac with macOS 13 or newer | yes | It does not run on Windows or Linux: it reads the Keychain, `ps` and `lsof` as macOS provides them, and the setup stops there. |
 | Node 22.13 or newer, git | yes | There are no npm packages to install. |
 | [omp](https://omp.sh) | for the lead and task chats | You still get the pages, todo lists, code copies, the queue and your Claude chats. |
 | [Tern](https://stencil.so/tern) | to open chats and panes, and to start at login | You open chats yourself and start the server with `huskyline up`. |
+| A plan or key for one AI model, signed in to omp | for the lead and task chats | [What it costs](setup/README.md#what-it-costs): one is enough to begin. |
 | [Claude Code](https://claude.com/claude-code) | no | Its chats are not listed. The map check and reading messages need it too. |
+
+**How long it takes.** Measured on December 27, 2026, on one fast Mac (M5 Max) with a fast line: loading omp and Tern took under half a minute, installing and starting Huskyline 2 seconds, the lead's first answer 10 seconds.
+Not measured is what a new Mac needs before: Apple's command line tools, Homebrew, Node, and your own sign-ins. Those take most of the time.
 
 The lead has to be an omp chat today: only omp can take a message while it waits. Claude Code chats are listed, get the start page and
 can be messaged.
@@ -63,7 +71,7 @@ can be messaged.
 - Huskyline never pushes your code, releases, or messages anybody. Agents can, with the rights you give them in omp or Claude Code:
   Huskyline adds rules and a few guards, **not a cage**.
 - It has no server of its own and collects nothing. What goes out, and to whom, is listed in [safety](docs/safety.md).
-- What costs money, needs another program or deletes something is **off** until you turn it on: [settings](docs/settings.md).
+- What costs money, needs another program, or deletes or moves something is **off** until you turn it on: [settings](docs/settings.md).
 
 ## Honest limits
 

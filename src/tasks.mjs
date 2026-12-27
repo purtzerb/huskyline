@@ -5,7 +5,7 @@ import {ternSessions} from './chats.mjs';
 import {prepareDemos} from './demos.mjs';
 import {besideLead, LEAD_FOLDER} from './lead.mjs';
 import {readList} from './todos.mjs';
-import {listNamed, git, OWNER, OWNER_WORDS, run, TERN, WB} from './util.mjs';
+import {askTern, git, inShell, listNamed, openTab, OWNER, OWNER_WORDS, run, WB} from './util.mjs';
 
 const SMALL_WORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'when', 'into', 'should', 'have', 'are', 'was', 'not', 'question']);
 
@@ -301,15 +301,16 @@ export const startTask = async (items, settings, {open = openTask, pane = false,
   return {folder, copies: made.map(({as, base, branch}) => ({as, base, branch}))};
 };
 
+const START = 'omp "Read TASK.md, then start on it."';
 /** A tab, or a pane beside the lead chat when asked and there is room. Splitting from here leaves the keyboard where it is. */
 const openTask = async (folder, pane, beside = LEAD_FOLDER) => {
-  const launch = ['--cwd', folder, '--keep-open', '--', '/bin/zsh', '-lic', 'omp "Read TASK.md, then start on it."'];
+  const launch = ['--cwd', folder, '--keep-open', ...inShell(START)];
   const spot = pane && besideLead(await ternSessions(), beside);
   if (spot) {
-    const split = await run(TERN, ['split', String(spot.block), spot.dir, ...launch]).then(() => true, error => console.error(`No pane beside the lead: ${error.message}`));
+    const split = await askTern(['split', String(spot.block), spot.dir, ...launch]).then(() => true, error => console.error(`No pane beside the lead: ${error.message}`));
     if (split) return;
   }
-  await run(TERN, ['new', 'tab', ...launch]);
+  await openTab(folder, START);
 };
 
 /** Copying takes a while, so it runs on its own and the page asks how far it is. */

@@ -6,7 +6,7 @@ import {flat} from './memory-store.mjs';
 import {mask} from './mask.mjs';
 import {wordsIn} from './names.mjs';
 import {isPrivateWork} from './private.mjs';
-import {expand, git, HOME, inBatches} from './util.mjs';
+import {expand, git, HOME, inBatches, realPlaces} from './util.mjs';
 
 /** What a line of `recall` rests on, whole, and what the live code itself says: for whoever is not sure yet. */
 
@@ -48,8 +48,8 @@ export const createLookup = ({memory, said, records, areas, folders, sources = c
     if (/^dec-/.test(ref)) return JSON.stringify(await records.decisions({id: ref}), null, 1);
     if (/^(?:report:|~|\/)/.test(ref)) {
       const path = await realpath(expand(ref.replace(/^report:/, '').split('#')[0]));
-      const known = await Promise.all(folders().map(f => realpath(f).catch(() => null)));
-      if (!path.endsWith('.md') || !known.some(f => f && path.startsWith(`${f}/`))) throw new Error('Only reports, notes and the map are opened here');
+      const known = await realPlaces(folders());
+      if (!path.endsWith('.md') || !known.some(f => path.startsWith(`${f}/`))) throw new Error('Only reports, notes and the map are opened here');
       return shown(await readFile(path, 'utf8'));
     }
     throw new Error('Give in "open" what stands in brackets at the end of a line of `recall`, or its #');

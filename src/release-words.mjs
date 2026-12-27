@@ -2,8 +2,8 @@
 
 const LISTED = 12;
 /** Kinds of commit nobody outside notices. */
-const INNER = /^(?:chore|test|tests|ci|docs|review|refactor|style|build)$/;
-const KINDS = /^(feat|fix|perf|revert|chore|tests?|ci|docs|review|refactor|style|build)(?:\([^)]*\))?!?:\s*/i;
+export const INNER = /^(?:chore|test|tests|ci|docs|review|refactor|style|build)$/;
+export const KINDS = /^(feat|fix|perf|revert|chore|tests?|ci|docs|review|refactor|style|build)(?:\([^)]*\))?!?:\s*/i;
 const REPAIRS = /^(?:fix(?:es|ed)?|correct(?:s|ed)?|repair(?:s|ed)?|stop(?:s|ped)?|no longer)\b|\b(?:no longer|again)\b/i;
 const ADDS = /^(?:add(?:s|ed)?|new|let)\b/i;
 

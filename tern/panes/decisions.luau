@@ -5,7 +5,7 @@ local rows = require("./rows")
 local naming = require("./name")
 local words = require("./words")
 
-local decisions = { id = "decisions", label = "Decisions", title = "Decisions", every = 300_000 }
+local decisions = { id = "decisions", behind = "system", label = "Decisions", title = "Decisions", under = "Memory", every = 300_000 }
 
 function decisions.new()
 	return { data = nil }
@@ -35,7 +35,7 @@ function decisions.view(vs, h): { any }
 			table.insert(if d.replacedBy then old else cards, card)
 		end
 	end
-	local nodes = { h.head("Decisions", nil, { h.refresh() }), h.field("find-decision", { one = true, icon = "search", placeholder = "Find a decision" }), rows.group(h, "holds", "Still in effect", cards, "None found.") }
+	local nodes = { h.head("Decisions"), h.field("find-decision", { one = true, icon = "search", placeholder = "Find a decision" }), rows.group(h, "holds", "Still in effect", cards, "None found.") }
 	if #old > 0 then
 		table.insert(nodes, h.fold("decisions-old", `Replaced · {#old}`, { ui.node("col", { key = "list", gap = "sm" }, old) }))
 	end

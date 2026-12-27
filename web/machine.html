@@ -78,8 +78,8 @@ const post = async method => {
   return value;
 };
 const size = bytes => (bytes >= GB ? `${(bytes / GB).toFixed(bytes >= 10 * GB ? 0 : 1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
-const clock = at => new Date(at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
-const day = at => new Date(at).toLocaleDateString('en-US', {weekday: 'short', hour: '2-digit', hourCycle: 'h23', minute: '2-digit'});
+const clock = at => new Date(at).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+const day = at => new Date(at).toLocaleDateString('en-US', {weekday: 'short', hour: 'numeric', minute: '2-digit'});
 
 /** Folds that were opened stay open when the page reads again. */
 const opened = new Set();

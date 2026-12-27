@@ -76,7 +76,7 @@ local function morning(vs, h, results, running: number): any
 	for i, r in results do
 		list[i] = result(vs, h, r)
 	end
-	if running > 0 then
+	if (running or 0) > 0 then
 		table.insert(list, words.muted(`{words.count(running, "job is", "jobs are")} still being worked on.`))
 	end
 	return ui.node("card", { key = "results", icon = "check", head = `Night shift: {words.count(#results, "result")}`, gap = "lg" }, list)

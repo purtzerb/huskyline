@@ -60,7 +60,7 @@ export const followChecks = () => {
 // --- Load that outlives its command ---
 
 const LOAD = 'Not started: this starts load in the background with no end of its own. If the command is cut off by its time limit, the `kill` at its end never runs. '
-  + 'On Dec 23, 48 such processes ran on for up to 28 minutes and broke the timing of other tests. Give each one its own limit, `timeout 120 node -e …`, and check at the end that `pgrep -f` finds none.';
+  + 'Such processes run on for a long time and break the timing of other tests. Give each one its own limit, `timeout 120 node -e …`, and check at the end that `pgrep -f` finds none.';
 const BUSY = /for\s*\(\s*;\s*;\s*\)\s*(?:;|\{\s*\})|while\s*\(\s*(?:1|true)\s*\)\s*(?:;|\{\s*\})|while\s+(?:True|1)\s*:\s*pass\b|\bloop\s*(?:\{\s*\}|do\s*;?\s*end)/;
 const plain = word => word.map(p => p.text ?? '').join('');
 

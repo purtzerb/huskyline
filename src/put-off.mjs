@@ -1,3 +1,4 @@
+import {clockAt} from './util.mjs';
 import {SMALL, wordsIn} from './names.mjs';
 import {likeness} from './sync-read.mjs';
 
@@ -36,15 +37,14 @@ export const nextWeek = (days, now) => {
   return null;
 };
 
-const clock = at => new Date(at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
-const isStart = at => clock(at) === '08:00';
+const isStart = at => clockAt(at) === '8:00 AM';
 /** For chats: "Mon, Dec 28, 08:00". */
-export const whenBack = at => `${new Date(at).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}, ${clock(at)}`;
+export const whenBack = at => `${new Date(at).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}, ${clockAt(at)}`;
 /** For the owner: "Monday", "Monday 15:00", "18:00" today, "Jan 23" when it is further away. */
 export const dayBack = (at, now) => {
-  if (new Date(at).toDateString() === new Date(now).toDateString()) return clock(at);
+  if (new Date(at).toDateString() === new Date(now).toDateString()) return clockAt(at);
   const day = new Date(at).toLocaleDateString('en-US', at - now < 7 * DAY ? {weekday: 'long'} : {month: 'short', day: 'numeric'});
-  return isStart(at) ? day : `${day} ${clock(at)}`;
+  return isStart(at) ? day : `${day} ${clockAt(at)}`;
 };
 
 // ── What belongs together ────────────────────────────────────────────────────────────────────────────────────────────

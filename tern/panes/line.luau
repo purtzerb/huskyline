@@ -1,11 +1,13 @@
--- The line on top of every tab. Enter only looks for what they wrote, in all of their things. Telling the lead or adding a todo
--- takes a tap, and the lead's answer comes back right here.
+-- Behind the magnifying glass on top of every page. Enter only looks for what they wrote, in all of their things. Telling the lead or
+-- adding a todo takes a tap, and the lead's answer comes back above the page.
 
 local ui = tern.ui
+local naming = require("./name")
 local rows = require("./rows")
 local words = require("./words")
 
 local TIMEOUT_MS = 30_000
+local MOST_IDEAS = 6
 
 local line = {}
 
@@ -35,7 +37,6 @@ end
 function line.find(vs, h)
 	local text = h.typed("line")
 	if text == "" then
-		line.close(vs)
 		return
 	end
 	h.stop_typing()
@@ -54,33 +55,18 @@ function line.find(vs, h)
 end
 
 function line.close(vs)
+	vs.open = nil
 	vs.text, vs.found, vs.problem = nil, nil, nil
 end
 
---- What stands above the tabs. `buttons` are those of the whole pane.
-function line.top(vs, h, buttons: { any }): { any }
-	local typed = h.typed("line")
-	-- While they write, the words have the whole width, and the buttons stand below.
-	local writes = typed ~= "" or vs.text ~= nil
-	local nodes = { ui.node("col", { key = "top", gap = "sm" }, words.nodes(
-		ui.node("row", { key = "line", gap = "sm", align = "center" }, {
-			-- A field alone keeps its width and would push the buttons off a phone.
-			ui.node("col", { key = "in", grow = 1, basis = 0, min = { w = 0.2 } }, {
-				h.write("line", { key = "write", verb = "line", arg = "tell:", placeholder = "Find, or tell the lead", title = "Give to the lead", tap = true, beside = true }),
-			}),
-			table.unpack(if writes then {} else buttons),
-		}),
-		if writes then ui.node("row", { key = "line-do", gap = "sm", align = "center", wrap = true }, words.nodes(
-			if vs.text and typed == vs.text then nil else ui.button("Find", { key = "find", icon = "search", disabled = typed == "", actions = { click = "line=find:" } }),
-			if vs.text then ui.button("Close", { key = "close", icon = "x", variant = "quiet", actions = { click = "line=close:" } }) else nil,
-			table.unpack(buttons)
-		)) else nil
-	)) }
+--- What they told the lead and what came back, above the page.
+function line.asks(vs, h): { any }
+	local nodes = {}
 	for _, ask in vs.asks do
 		table.insert(nodes, ui.node("card", { key = `ask-{ask.id}`, min = { w = 1 } }, { ui.node("row", { key = "in", gap = "sm", align = "start" }, {
 			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0 }, {
-				words.muted(`You: {ask.text}`),
-				if ask.answer then words.plain(ask.answer) elseif ask.lost then words.plain("The lead chat was closed before it read this.") else ui.node("shimmer", { key = "waits", text = "The lead has it" }),
+				words.muted(if ask.title then `You, about “{ask.title}”: {ask.text}` else `You: {ask.text}`),
+				if ask.answer then h.said(ask.answer, true) elseif ask.lost then words.plain("The lead chat was closed before it read this.") else ui.node("shimmer", { key = "waits", text = "The lead has it" }),
 			}),
 			ui.button("", { key = "away", icon = "x", size = "sm", variant = "quiet", title = "Put away", busy = vs.busy[ask.id], actions = { click = h.tap("line", `away:{ask.id}`) } }),
 		}) }))
@@ -88,12 +74,19 @@ function line.top(vs, h, buttons: { any }): { any }
 	return nodes
 end
 
---- What was found, in place of the tab until they close it. Nil while nothing is looked for.
+--- The field and what was found, in place of the page until they close it. Nil while nothing is looked for.
 function line.results(vs, h): { any }?
-	if not vs.text then
+	if not vs.open then
 		return nil
 	end
 	local nodes = {}
+	local field = ui.node("row", { key = "find", role = "huskyline.stay", gap = "sm", align = "center" }, {
+		ui.node("col", { key = "in", grow = 1, basis = 0 }, { h.write("line", { key = "write", verb = "line", arg = "find:", placeholder = "Find something", aria = "Find something, or tell the lead", title = "Find", icon = "search" }) }),
+		ui.button("Close", { key = "close", icon = "x", variant = "quiet", actions = { click = "line=close:" } }),
+	})
+	if not vs.text then
+		return { field, words.muted("People, work, todos, chats, and what was said. Or write it for the lead, or as a todo.") }
+	end
 	local found = vs.found
 	if vs.problem then
 		table.insert(nodes, words.plain(vs.problem))
@@ -113,6 +106,15 @@ function line.results(vs, h): { any }?
 		local known = found.memory
 		group("pages", "You know", known.pages, function(key, p)
 			return to(key, p.name, p.line, `memory:{p.kind}:{p.id}`)
+		end)
+		local ideas = {}
+		for _, idea in (h.state("ideas").data or { ideas = {} }).ideas do
+			if naming.finds(`{idea.title} {idea.brief or ""}`, string.lower(vs.text)) and #ideas < MOST_IDEAS then
+				table.insert(ideas, idea)
+			end
+		end
+		group("ideas", "Ideas", ideas, function(key, idea)
+			return to(key, idea.title, idea.label, `ideas:{idea.id}`)
 		end)
 		group("needs", "Needs you", found.needs, function(key, n)
 			return to(key, n.text, n.project, `needs:{n.id}`)
@@ -139,14 +141,15 @@ function line.results(vs, h): { any }?
 			table.insert(nodes, words.muted(`Your memory was not searched: {known.problem}`))
 		end
 	end
-	local add = {}
+	local add = if h.at() == "ideas" then { ui.button("Only in Ideas", { key = "here", icon = "search", actions = { click = "line=ideas:" } }) } else {}
 	for i, area in if found then found.areas else {} do
-		add[i] = ui.button(`Todo for {area}`, { key = `add{i}`, icon = "plus", busy = vs.busy.add, actions = { click = h.tap("line", `add:{area}`) } })
+		table.insert(add, ui.button(`Todo for {area}`, { key = `add{i}`, icon = "plus", busy = vs.busy.add, actions = { click = h.tap("line", `add:{area}`) } }))
 	end
 	table.insert(nodes, 1, ui.node("col", { key = "say", gap = "sm" }, {
 		words.plain(`“{vs.text}”`, "strong"),
-		ui.node("row", { key = "do", gap = "sm", wrap = true }, words.nodes(if h.typed("line") == vs.text then ui.button("Give to the lead", { key = "tell", variant = "primary", icon = "send", actions = { click = h.tap("line", "tell:") } }) else nil, table.unpack(add))),
+		ui.node("row", { key = "do", gap = "sm", wrap = true }, words.nodes(ui.button("Give to the lead", { key = "tell", variant = "primary", icon = "send", actions = { click = h.tap("line", "tell:") } }), table.unpack(add))),
 	}))
+	table.insert(nodes, 1, field)
 	return nodes
 end
 
@@ -164,7 +167,11 @@ end
 function line.tap(vs, h, arg: string)
 	local verb, id = string.match(arg, "^(%a+):(.*)$")
 	local text = vs.text
-	if verb == "tell" then
+	if verb == "find" then
+		line.find(vs, h)
+	elseif verb == "tell" and text then
+		-- What was looked for, whatever stands in the field by now.
+		h.type("line", text)
 		h.post("line", "/owner/tell", function(said)
 			-- The same words sent again, after no answer came, are the same message.
 			if not vs.sending or vs.sending.text ~= said then
@@ -173,9 +180,9 @@ function line.tap(vs, h, arg: string)
 			return { id = vs.sending.id, text = said }
 		end, function()
 			vs.sending = nil
+			line.close(vs)
 			line.load(vs, h)
 		end)
-		line.close(vs)
 	elseif verb == "add" and text and not vs.busy.add then
 		vs.busy.add = true
 		h.ask("todoAdd", { area = id, text = text }, function(added, problem)
@@ -207,11 +214,17 @@ end
 
 function line.act(vs, h, arg: string)
 	local verb, rest = string.match(arg, "^(%a+):(.*)$")
-	if verb == "find" then
-		line.find(vs, h)
+	if verb == "open" then
+		vs.open = true
+		h.start_typing("line", "all.find.in.write.row.field-line")
 	elseif verb == "close" then
 		line.close(vs)
 		h.clear("line")
+	elseif verb == "ideas" and vs.text then
+		local text = vs.text
+		line.close(vs)
+		h.clear("line")
+		h.seek("ideas", text)
 	elseif verb == "go" then
 		local at, id = string.match(rest, "^([^:]+):(.*)$")
 		if at then

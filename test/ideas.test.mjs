@@ -134,7 +134,7 @@ test('a yes makes exactly one request in each project, each lead hears of its ow
   assert.deepEqual([card.stage, card.requests.map(r => r.project).sort()], ['trying', ['Cards', 'Pets']]);
   for (const r of wishes) await s.w.work.requestSet({id: r.id, untie: (await s.w.work.items()).map(i => i.id), result: {text: 'People found 12 quiet paths'}});
   await s.later(1);
-  assert.deepEqual([(await s.cards())[0].stage, (await s.cards())[0].label], ['live', 'Done']);
+  assert.deepEqual([(await s.cards())[0].stage, (await s.cards())[0].label], ['live', 'Finished']);
   // Two weeks later the numbers are asked for, once, and praise without a number is none.
   s.out.length = 0;
   await s.later(15 * 1440);
@@ -197,19 +197,16 @@ test('the lead brings few ideas of its own, has read what was decided, and says 
   await assert.rejects(s.idea({title: 'Cat cinema', projects: ['Pets'], ...OWN, pattern: 'against'}), /One of every three/);
   await s.idea({title: 'Cat cinema', projects: ['Pets'], ...OWN});
   await s.idea({title: 'Bird library', projects: ['Pets'], ...OWN});
-  await assert.rejects(s.idea({title: 'Fish theatre', projects: ['Pets'], ...OWN}), /At most 3 ideas of your own in a week/);
   assert.equal((await s.cards()).find(c => c.title === 'Dog radio').against, true);
   // What they said themselves is never limited, and has to be what they typed.
   s.w.mainChat.kim('what if fish had a theatre');
   await assert.rejects(s.idea({title: 'Fish theatre', words: 'I want a theatre'}), /as it was written/);
   assert.equal((await s.cards()).length, 3);
   await s.idea({title: 'Fish theatre', words: 'what if fish had a theatre', projects: ['Pets']});
-  for (const title of ['Snail race', 'Hamster hotel', 'Goat yoga', 'Turtle taxi']) {
-    s.w.minute += 7.1 * 1440;
-    await s.idea({title, projects: ['Pets'], ...OWN});
-  }
-  s.w.minute += 7.1 * 1440;
-  await assert.rejects(s.idea({title: 'Parrot school', projects: ['Pets'], ...OWN}), /7 ideas of yours wait/);
+  for (const title of ['Snail race', 'Hamster hotel']) await s.idea({title, projects: ['Pets'], ...OWN});
+  await assert.rejects(s.idea({title: 'Parrot school', projects: ['Pets'], ...OWN}), /5 ideas of yours wait/);
+  await s.i.taps.no({id: (await s.cards()).find(c => c.title === 'Snail race').id});
+  await s.idea({title: 'Parrot school', projects: ['Pets'], ...OWN});
   await s.i.taps.correct({text: 'I like ads when they are funny'});
   await s.later(HOLD);
   assert.ok(s.out.some(([, m]) => m.includes('I like ads when they are funny')));
@@ -342,7 +339,7 @@ test('what they put off or turned down only they bring back, and a new question 
   await assert.rejects(s.say({id, text: 'And more.'}), /answered that once/);
 });
 
-test('joined ideas stay to be found: no circles, no lost question, and they count in the week', async t => {
+test('joined ideas stay to be found: no circles, no lost question', async t => {
   const s = await start(t);
   const ids = [];
   for (const title of ['Dog radio', 'Cat cinema', 'Bird library']) ids.push((await s.idea({title, projects: ['Pets'], ...OWN})).id);
@@ -351,7 +348,6 @@ test('joined ideas stay to be found: no circles, no lost question, and they coun
   await assert.rejects(s.idea({id: ids[1], joins: ids[2]}), /goes on in/);
   await assert.rejects(s.idea({id: ids[2], joins: ids[1]}), /goes on in/);
   assert.deepEqual((await s.i.waiting()).map(i => i.id), [ids[1]]);
-  await assert.rejects(s.idea({title: 'Fish theatre', projects: ['Pets'], ...OWN}), /At most 3/);
   assert.equal((await s.i.taps.add({text: 'a cat cinema'})).id, ids[0], 'said again it goes to where it went on');
 });
 
@@ -556,12 +552,12 @@ test('drawings and words that could do harm are refused; their pictures stay, an
   for (const bad of ['<b onclick="x">', '![x](https://example.com/x.png)', '```svg\n<svg viewBox="0 0 1 1"><script>1</script></svg>\n```', '```svg\n<svg viewBox="0 0 1 1"><image href="https://example.com"/></svg>\n```', '```svg\n<svg viewBox="0 0 1 1"><rect/onload="x"/></svg>\n```', '```svg\n<svg viewBox="0 0 1 1"><svg:script>1</svg:script></svg>\n```', '```mermaid\nflowchart TD']) await assert.rejects(s.idea({id, sections: {how: bad}}), undefined, bad);
   await assert.rejects(s.idea({id, cover: 'words'}), /drawing/);
   await s.idea({id, sections: {how: '**Tap** a park.\n\n```svg\n<svg viewBox="0 0 10 10"><rect width="4" height="4" fill="var(--c1)"/></svg>\n```'}});
-  writeFileSync(join(s.w.root, 'map.png'), 'picture');
+  writeFileSync(join(s.w.root, 'map.png'), Buffer.from('\x89PNG\r\n\x1a\npicture', 'latin1'));
   await s.idea({id, files: [{file: join(s.w.root, 'map.png'), label: 'The map', section: 'how'}]});
   s.w.minute += 60 * 1440;
   const [file] = (await s.i.one({id})).files;
   assert.deepEqual([file.label, file.section, file.kind], ['The map', 'how', 'picture'], 'also after 60 days');
-  await s.i.taps.draw({id, file: file.id, mime: 'image/png', data: Buffer.from('drawn').toString('base64')});
+  await s.i.taps.draw({id, file: file.id, mime: 'image/png', data: Buffer.from('\x89PNG\r\n\x1a\ndrawn', 'latin1').toString('base64')});
   const one = await s.i.one({id});
   assert.deepEqual([one.files.length, one.files[1].by, one.talk.at(-1).about.label], [2, 'owner', 'The map, with your marks']);
   await assert.rejects(s.i.taps.draw({id, file: file.id, mime: 'text/html', data: 'eA=='}), /no drawing/);

@@ -54,7 +54,7 @@ test('a waiting message is handed over once, in order, and a closed chat is not 
   writeFileSync(join(inbox, 'c/2.txt'), 'second');
   writeFileSync(join(inbox, 'c/1.txt'), 'first');
   writeFileSync(join(inbox, 'c/3'), 'still being written');
-  assert.deepEqual(await takeMessages('c', inbox), ['first', 'second']);
+  assert.deepEqual((await takeMessages('c', inbox)).map(m => m.text), ['first', 'second']);
   assert.deepEqual(await takeMessages('c', inbox), []);
   await stopListening('c', inbox);
   assert.equal(await isListening('c', inbox), false);

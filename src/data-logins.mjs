@@ -78,11 +78,12 @@ export const safeError = error => {
 };
 
 /** Runs `work` on one of the two databases, whatever database the string itself names, and always closes. */
-export const withDatabase = async (uri, target, work) => {
+/** `quick` is for small reads in the background: the connection gives up by itself, and the copies of the database answer first. */
+export const withDatabase = async (uri, target, work, {quick = false} = {}) => {
   let client;
   try {
     const {MongoClient} = mongo();
-    client = new MongoClient(uri, {appName: 'huskyline-data', maxPoolSize: 2, serverSelectionTimeoutMS: 10_000, readPreference: 'primary', readConcern: {level: 'majority'}, writeConcern: {w: 'majority'}});
+    client = new MongoClient(uri, {appName: 'huskyline-data', maxPoolSize: 2, serverSelectionTimeoutMS: 10_000, readPreference: 'primary', readConcern: {level: 'majority'}, writeConcern: {w: 'majority'}, ...(quick && {maxPoolSize: 1, connectTimeoutMS: 10_000, socketTimeoutMS: 12_000, readPreference: 'secondaryPreferred'})});
     await client.connect();
     return await work(client.db(DATABASES[target]), client);
   } catch (error) {

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {open, readdir} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {listChats, openChat} from './chats.mjs';
-import {DATA_DIR, HOME, OWNER, PRIVATE, run, TERN} from './util.mjs';
+import {DATA_DIR, HOME, openTab, OWNER, PRIVATE} from './util.mjs';
 
 /**
  * A lead chat is whichever omp chat works in a lead's folder; the AGENTS.md there holds its job description. The main lead is
@@ -119,6 +119,6 @@ export const openLead = async (lead = MAIN, {first = 'Tell me where everything s
   const chats = (await listChats()).filter(c => leadOf(c)?.id === lead.id);
   const known = chats.find(c => c.live) ?? chats[0];
   if (known) return openChat(known.id);
-  await run(TERN, ['new', 'tab', '--cwd', lead.folder, '--keep-open', '--', '/bin/zsh', '-lic', `omp ${JSON.stringify(first)}`]);
+  await openTab(lead.folder, `omp ${JSON.stringify(first)}`);
   return {opened: `Opened a new ${isMain(lead) ? '' : `${lead.name} `}lead chat in Tern`};
 };

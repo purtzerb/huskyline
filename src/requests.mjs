@@ -3,7 +3,9 @@ import {covers, isMain, MAIN, outside} from './lead.mjs';
 import {maskOnce} from './mask.mjs';
 import {isKey} from './private.mjs';
 import {dayBack} from './put-off.mjs';
-import {OWNER} from './util.mjs';
+import {inBatches, OWNER} from './util.mjs';
+import {COUNTS_FOR, within} from './evidence.mjs';
+import {clock, PLACES, WAYS} from './way.mjs';
 
 /**
  * What the owner asked for, in their words, and how far each is. They are the top of the work list, and are kept beside it because
@@ -13,6 +15,7 @@ import {OWNER} from './util.mjs';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+const RESTS = 3 * DAY;
 /** How pressing work is whose requests they all put off: nothing starts for it. */
 export const PUT_OFF = 9;
 /** What fits no project. Nothing is guessed to avoid it. */
@@ -37,7 +40,7 @@ export const looksLikeWish = text => {
 const SETTLES = 10_000;
 const DONE_SHOWN = 60;
 const OPEN_STATES = new Set(['waiting', 'built', 'checked', 'needs']);
-export const STATES = {waiting: 'Waiting', built: 'Being built', checked: 'Being checked', needs: 'Needs you', look: 'Ready to look at', done: 'Done', not: 'Not doing'};
+export const STATES = {waiting: 'Waiting', built: 'Being built', checked: 'Being checked', needs: 'Needs you', look: 'Ready to look at', done: 'Finished', not: 'Not doing'};
 
 export const flat = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
 /** Words as they are compared: how quotes and apostrophes were typed makes no difference. */
@@ -67,7 +70,7 @@ const ofBatch = batch => ({
 const waitsFor = ({why = '', wait}) => {
   if (why.startsWith(`${OWNER} has answered`)) return 'You have answered; the lead goes on from there';
   if (/^Waits until .* is through/.test(why)) return 'It goes on when the release that runs is through';
-  if (/ is used up/.test(why)) return `It goes on when there is room in the AI plan again${why.match(/ until \d\d:\d\d/)?.[0].replace(' until', ', at') ?? ''}`;
+  if (/ is used up/.test(why)) return `It goes on when there is room in the AI plan again${why.match(/ until \d+:\d\d [AP]M/)?.[0].replace(' until', ', at') ?? ''}`;
   if (/^Memory or disk/.test(why)) return 'It starts when the Mac has room again';
   if (/^(?:It comes after|Comes after|It was to come after)/.test(why)) return 'It comes after something else that is being built first';
   // The lead's own sentence for it.
@@ -75,16 +78,35 @@ const waitsFor = ({why = '', wait}) => {
 };
 const NEXT = {next: 'Built and checked; it goes live with the next release', checked: 'Built and checked; it goes in next', unchecked: 'Built; a second look comes next', shown: 'Finished; the lead shows you next what came of it'};
 
+/** What people can use already is that, also while more is added to it. */
+const usable = way => ['some', 'everyone'].includes(way?.key);
+
 /**
  * Where a request stands: {state, line, need}. `work` is all that was ordered for it, `needs` its open questions and `batch`
  * the batch that does it. What was over before they sent it back says nothing any more. `line` says what comes next or what it
- * waits for: the lead's own sentence, else one of ours, and nothing when there is none.
+ * waits for: the lead's own sentence, else one of ours, and nothing when there is none. `way` is what was found about how far its code
+ * really is (way.mjs): nothing is finished that is not out, or that is out and switched off. Only from `way` may anything be called live.
  */
 export const standing = (r, given = {}) => {
-  const found = facts(r, given);
-  return r.now && ['waiting', 'built', 'checked'].includes(found.state) ? {...found, line: r.now} : found;
+  const {way, work = []} = given;
+  let found = facts(r, given);
+  if (way && ['done', 'look'].includes(found.state) && (way.key === 'built' || way.partly)) found = {state: 'checked'};
+  if (usable(way) && ['built', 'checked'].includes(found.state) && (way.more || work.some(i => i.state === 'running'))) {
+    const adds = work.some(i => i.state === 'running') ? 'An improvement is being built' : 'An improvement is built, and not out yet';
+    return {...found, line: [adds, r.now].filter(Boolean).join('. ')};
+  }
+  return r.now && ['waiting', 'built', 'checked'].includes(found.state) ? {...found, line: r.now} : {...found, ...(r.byHand && !found.line && {line: r.now})};
 };
-const facts = (r, {work = [], needs = [], batch, batchLive, ownRepo} = {}) => {
+/** How far it is in a few words, the same on every page. */
+export const labelOf = (state, way, {seen = false, now = Date.now()} = {}) => {
+  if (state === 'built' && usable(way)) return WAYS[way.key];
+  if (!['checked', 'done'].includes(state) && !(state === 'look' && seen)) return STATES[state];
+  if (!way) return state === 'checked' ? STATES.checked : STATES.done;
+  return way.key === 'unknown' ? `Not checked ${way.since ? `since ${clock(way.since, now)}` : 'yet'}` : WAYS[way.key];
+};
+/** The code a piece of work brought, or nothing. */
+const codeOf = i => (i.state !== 'dropped' && i.kind !== 'release' && i.reached !== 'gone' && i.branch !== 'none' && (i.commit || i.branch) ? {repo: i.repo, commit: i.commit, branch: i.branch} : null);
+const facts = (r, {work = [], needs = [], batch, batchLive, way} = {}) => {
   if (r.closed) return {state: r.closed.state, line: r.closed.why};
   const asks = needs.find(n => !n.snoozed);
   if (asks) return {state: 'needs', line: asks.question, need: asks.id};
@@ -110,20 +132,20 @@ const facts = (r, {work = [], needs = [], batch, batchLive, ownRepo} = {}) => {
   const code = tied.filter(i => i.kind !== 'release' && i.reached !== 'gone' && (i.reached || i.landed || (i.branch && i.branch !== 'none')));
   const reached = i => i.reached ?? (i.landed === 'joined' ? 'open' : i.landed);
   const allLive = (code.length > 0 || released) && code.every(i => reached(i) === 'live');
-  // Something of Huskyline's own goes out to nobody but them.
-  const out = Boolean(batchLive) || (allLive && (released || code.some(i => !ownRepo || i.repo !== ownRepo)));
   const pending = i => (i.branch && i.branch !== 'none' && i.reached !== 'gone' ? reached(i) !== 'live' : !i.unused);
-  const notLive = (open && pending(open) ? open : null) ?? code.find(i => !i.closed && reached(i) !== 'live');
+  // What people have is said by where the code is, and not by the branches it came from.
+  const settled = usable(way) && !way.more;
+  const notLive = settled ? null : (open && pending(open) ? open : null) ?? code.find(i => !i.closed && reached(i) !== 'live');
   const next = notLive && (reached(notLive) === 'next' ? NEXT.next : notLive.state === 'ready' || notLive.state === 'done' ? NEXT.checked : NEXT.unchecked);
   if (r.result) {
     const shows = Boolean(r.result.picture || r.result.link);
     if (notLive) return shows && !(r.seenAt >= r.result.at) ? {state: 'look', line: `${sentence(r.result.text)} Not live yet`} : {state: 'checked', line: next};
-    return {state: shows ? 'look' : 'done', line: r.result.text, live: out};
+    return {state: shows ? 'look' : 'done', line: r.result.text};
   }
   if (notLive) return {state: 'checked', line: next};
   if (open) return {state: 'checked', line: NEXT.shown};
   if (!tied.length && !batch) return {state: 'waiting', line: r.later ? 'Put off for later' : 'It gets its turn after those above it'};
-  if (batchLive || allLive) return {state: 'done', live: out};
+  if (batchLive || allLive || settled) return {state: 'done'};
   return {state: 'checked', line: NEXT.shown};
 };
 
@@ -132,9 +154,9 @@ export const inHisOrder = (a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a
 
 /**
  * `state` gives what is stored of the requests, `items` the work list. `asks` are the owner's messages in the lead chats, `projects` the names there are, `send`
- * tells one lead something and gives null when no chat of it is open.
+ * tells one lead something and gives null when no chat of it is open. `ways` finds how far the code of a request is.
  */
-export const createRequests = ({state, items, asks, projects, leadFor, send, batches = async () => [], ownRepo, branchLive = async () => false, plain = text => text, now = Date.now}) => {
+export const createRequests = ({state, items, asks, projects, leadFor, send, batches = async () => [], ways, branchLive = async () => false, plain = text => text, now = Date.now}) => {
   const all = () => (state().requests ??= {});
   const heard = () => (state().heard ??= {});
   const get = id => {
@@ -170,11 +192,48 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
   };
 
   let known = {needs: [], batches: [], live: new Set()};
+  /** The code of a request, by the piece of work that brought it. That of work the list has forgotten stays with the request. */
+  const codeIn = r => Object.fromEntries([...(r.work ?? []).flatMap(w => {
+    const item = items()[w];
+    if (!item) return r.code?.[w] ? [[w, r.code[w]]] : [];
+    const its = !(r.backAt && ['done', 'ready', 'review'].includes(item.state) && (item.ended?.at ?? item.stateAt ?? item.at) < r.backAt) && codeOf(item);
+    return its ? [[w, its]] : [];
+  }), ...(r.batch ? [['batch', {branch: `task/${r.batch}`}]] : [])]);
+  /** What was found of its way, as long as it counts. Before anything was found that is said as well: code alone is never finished. After that it is only known when it was last looked at. */
+  const wayOf = r => (!ways || !Object.keys(codeIn(r)).length ? undefined : !r.way ? {key: 'unknown', line: '', steps: []} : within(r.way.at, COUNTS_FOR + (rests(r) ? DAY : 0), now()) ? r.way : {key: 'unknown', since: r.way.at, line: 'How far it is could not be looked at since then', steps: []});
+  /** Finished some days ago, everybody has it, and no switch can take it back: looked at once a day. */
+  const rests = r => Boolean(r.final) && !OPEN_STATES.has(r.final.state) && r.way?.key === 'everyone' && !r.way.keys?.length && now() - Math.max(r.at, r.backAt ?? 0, r.finishedAt ?? now()) > RESTS;
+  let measuring = null;
+  /** Looks how far the code of each request is. Its commits stay with the request, as the work list forgets them. */
+  const measure = () => (measuring ??= inBatches(Object.values(all()).filter(r => !r.closed), 2, async r => {
+    const code = codeIn(r);
+    // What was found of a piece of code the last time stays with it, as long as it is the same one.
+    const told = c => c && `${c.repo ?? ''} ${c.commit ?? ''} ${c.branch ?? ''}`;
+    const same = Object.keys(code).length === Object.keys(r.code ?? {}).length && Object.entries(code).every(([w, c]) => told(c) === told(r.code[w]));
+    for (const [w, c] of Object.entries(code)) if (told(c) === told(r.code?.[w]) || (!c.commit && c.branch === r.code?.[w]?.branch)) code[w] = {...c, ...(r.code[w].known && {known: r.code[w].known})};
+    r.code = code;
+    if (!Object.keys(code).length) return void delete r.way;
+    // A minute old is new enough, unless there is other code.
+    if (same && r.way && within(r.way.lookedAt, rests(r) ? DAY : MINUTE, now())) return;
+    try {
+      const way = await ways.of({code: Object.values(code), switches: r.switches, places: r.places});
+      // What was not finished is not so because a switch could not be read.
+      if (way) {
+        const {found, ...rest} = way;
+        Object.keys(code).forEach((w, i) => found?.[i] && (code[w].known = found[i]));
+        // `at` is that of the oldest thing it rests on, and never when it was put together.
+        r.way = {...rest, ...(way.key === 'unknown' && r.way?.partly && {partly: true}), lookedAt: now()};
+      } else delete r.way;
+    } catch (error) {
+      // What was found before stays, with its time, and stops counting after a while.
+      console.error(`States: how far ${r.id} is could not be looked at: ${error.message}`);
+    }
+  }).finally(() => (measuring = null)));
   const stands = r => {
     const batch = r.batch && known.batches.find(b => b.name === r.batch);
-    const found = standing(r, {work: tiedTo(r.id), needs: known.needs.filter(n => r.needs?.includes(n.id)), batch, batchLive: known.live.has(r.batch), ownRepo});
+    const found = standing(r, {work: tiedTo(r.id), needs: known.needs.filter(n => r.needs?.includes(n.id)), batch, batchLive: known.live.has(r.batch), way: wayOf(r)});
     // The work of a finished one is forgotten after a while, and what it came to is not.
-    if (r.final && !OPEN_STATES.has(r.final.state) && !tiedTo(r.id).length && !r.closed && !batch) return r.final;
+    if (r.final && !OPEN_STATES.has(r.final.state) && !tiedTo(r.id).length && !r.closed && !batch && !wayOf(r)?.partly) return r.final;
     return found;
   };
   const inLine = project => Object.values(all()).filter(r => r.project === project && OPEN_STATES.has(stands(r).state)).sort(inHisOrder);
@@ -242,7 +301,11 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
   };
 
   /** The lead writes down what they asked for, joins a further word to it, or says that a message asks for nothing. */
-  const record = ({message, messages, title, project, words, joins, none, result, waits, now: line, state: to, why, seen, untie, ...ties}, asker, session) => {
+  const noHidden = given => {
+    if (given.hidden !== undefined) throw new Error('"hidden" is gone: Huskyline reads the switches itself. Name them with "switches":["…"] when it finds the wrong ones, and say what it waits for in "now"');
+  };
+  const record = ({message, messages, title, project, words, joins, none, result, waits, switches, places, now: line, state: to, why, seen, untie, ...ties}, asker, session) => {
+    noHidden(ties);
     if (none !== undefined) {
       const why = flat(none);
       if (!why) throw new Error('Say in "none" what the message was: answered at once, an answer to a question, or talk');
@@ -271,11 +334,12 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     const r = {id: newId(), title: named, project: where, words: said, at: said[0].at};
     all()[r.id] = r;
     link(r, ties);
-    if ([result, waits, line, to, seen, untie].some(v => v !== undefined)) return change({id: r.id, result, waits, now: line, state: to, why, seen, untie}, asker);
+    if ([result, waits, switches, places, line, to, seen, untie].some(v => v !== undefined)) return change({id: r.id, result, waits, switches, places, now: line, state: to, why, seen, untie}, asker);
     return {id: r.id, title: r.title, project: r.project, next: `Write (${r.id}) into every order for it, so that its state follows by itself`};
   };
 
-  const change = ({id, title, project, state: to, why, result, waits, now: line, untie, seen, ...ties}, asker) => {
+  const change = ({id, title, project, state: to, why, result, waits, switches, places, now: line, untie, seen, ...ties}, asker) => {
+    noHidden(ties);
     const r = allowed(asker, get(id));
     const before = r.result;
     if (title !== undefined) r.title = titleOf(title);
@@ -299,14 +363,28 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
       if (waits.link !== undefined && !/^https:\/\/\S+$/.test(waits.link)) throw new Error('A "link" begins with https://');
       r.waits = {text: cut(maskOnce(text), 300), ...(waits.link && {link: waits.link})};
     }
+    // Named by the lead where what the code tells is not right: [] for none, null to go by the code again.
+    if (switches !== undefined) {
+      if (switches !== null && !(Array.isArray(switches) && switches.every(s => /^[\w.-]{1,80}$/.test(s)))) throw new Error('"switches" is a list of the switches it stands behind, as they are called in the code. [] for none, null to find them in its code');
+      if (switches) r.switches = [...new Set(switches)];
+      else delete r.switches;
+      delete r.way;
+    }
+    if (places !== undefined) {
+      if (places !== null && !(Array.isArray(places) && places.length && places.every(p => PLACES.includes(p)))) throw new Error(`"places" is a list of where it has to be for people to have it: ${PLACES.join(', ')}. null for all its code goes to`);
+      if (places) r.places = [...new Set(places)];
+      else delete r.places;
+      delete r.way;
+    }
     // What comes next, in the lead's words. No stage of an agent takes its place; "" when it no longer holds.
     if (line !== undefined) {
+      delete r.byHand;
       if (flat(line).length > 160) throw new Error('Keep "now" under 160 characters: what comes next, and what it waits for');
       r.now = flat(maskOnce(line)) || undefined;
     }
     if (result !== undefined) {
       delete r.waits;
-      if (line === undefined) delete r.now;
+      if (line === undefined && !r.byHand) delete r.now;
       const text = flat(result?.text);
       if (!text) throw new Error('Say in "result" what came of it: {"text":"One plain sentence", "link" or "picture" when there is something to see}');
       if (result.link !== undefined && !/^https:\/\/\S+$/.test(result.link)) throw new Error('A "link" begins with https://');
@@ -329,7 +407,7 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
       r.finishedAt ??= now();
       r.seenAt = now();
     }
-    return {id, title: r.title, project: r.project, state: STATES[stands(r).state], line: plain(stands(r).line ?? '')};
+    return {id, title: r.title, project: r.project, state: STATES[stands(r).state], line: plain(stands(r).line ?? ''), ...(wayOf(r) && {way: labelOf('checked', wayOf(r), {now: now()})})};
   };
 
   /** Ties what the leads ordered to what they asked: by the number in the order, by the message it followed, or by the work before it. */
@@ -339,6 +417,9 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     for (const r of Object.values(all())) for (const w of r.words) if (w.message) byMessage.set(w.message, [...new Set([...(byMessage.get(w.message) ?? []), r])]);
     for (const item of Object.values(items()).sort((a, b) => a.at - b.at)) {
       const named = requestsIn(`${item.context ?? ''}\n${(item.parts ?? []).map(p => p.text).join('\n')}\n${item.wait?.text ?? ''}\n${JSON.stringify(item.wait?.order ?? '')}`).filter(id => all()[id]);
+      // An order that names several, to one whose own work is another project's, speaks about them and is not work on them.
+      const own = named.length > 1 && Object.values(items()).filter(i => i.agentId && i.agentId === item.agentId && i.at < item.at).sort((a, b) => a.at - b.at)[0]?.requests?.map(id => all()[id]).filter(Boolean);
+      if (own?.length && !own.some(r => named.includes(r.id) || r.project === all()[named[0]].project)) named.length = 0;
       for (const id of named) if (!item.requests?.includes(id) && !all()[id].off?.includes(item.id)) tieTo(item, id);
       if (item.requests || named.length) continue;
       const only = byMessage.get(item.ask);
@@ -415,19 +496,30 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     for (const name of wanted) if (await branchLive(`task/${name}`).catch(() => false)) live.add(name);
     known = {needs, batches: started, live};
     for (const r of Object.values(all())) {
-      const {state: at, line, live} = stands(r);
-      if (OPEN_STATES.has(at)) {
-        delete r.final;
-        delete r.finishedAt;
-      } else if (r.final?.state !== at || r.final.line !== line) {
-        r.final = {state: at, line, ...(live && {live})};
-        r.finishedAt ??= now();
-      }
+      // Written by hand before the switches were read. No word of it goes.
+      if (r.hidden) r.byHand = true;
+      if (r.hidden && !r.now?.includes(r.hidden)) r.now = r.now && !r.hidden.includes(r.now) ? `${sentence(r.now)} ${r.hidden}` : r.hidden;
+      delete r.hidden;
     }
+    settle();
     const old = now() - 3 * DAY;
     for (const [id, h] of Object.entries(heard())) if (h.at < old) delete heard()[id];
     for (const [id, at] of Object.entries(state().remindedOf ?? {})) if (at < old) delete state().remindedOf[id];
     await flush();
+  };
+  /** Notes what is over, and since when. Whether something with code is over is not known before that was looked at. */
+  const settle = () => {
+    for (const r of Object.values(all())) {
+      if (ways && !r.way && Object.keys(codeIn(r)).length) continue;
+      const {state: at, line} = stands(r);
+      if (OPEN_STATES.has(at)) {
+        delete r.final;
+        delete r.finishedAt;
+      } else if (r.final?.state !== at || r.final.line !== line) {
+        r.final = {state: at, line};
+        r.finishedAt ??= now();
+      }
+    }
   };
 
   /** For the owner, in plain words: every request with its place, those that are over last. */
@@ -436,11 +528,12 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     const now_ = new Map(mine.map(r => [r, stands(r)]));
     const places = new Map(Object.values(Object.groupBy(mine.filter(r => OPEN_STATES.has(now_.get(r).state) && !r.later), r => r.project)).flatMap(line => line.map((r, i) => [r, i + 1])));
     const row = r => {
-      const {state: at, line = '', need, live} = now_.get(r);
+      const {state: at, line = '', need} = now_.get(r);
+      const way = wayOf(r);
       const over = !OPEN_STATES.has(at);
       const place = places.get(r);
       return {
-        id: r.id, title: r.title, project: r.project, state: at, ...(r.idea && {idea: r.idea}), label: at === 'look' && r.seenAt >= (r.finishedAt ?? 0) ? STATES.done : STATES[at], line: sentence(cut(plain(line), 220)), ...(need && {need}), ...(live && {live: true}), ...(place && {place}), at: r.at, since: r.finishedAt ?? r.at,
+        id: r.id, title: r.title, project: r.project, state: at, ...(r.idea && {idea: r.idea}), label: labelOf(at, way, {seen: r.seenAt >= (r.finishedAt ?? 0), now: now()}), line: sentence(cut(plain(line), 220)), ...(need && {need}), ...(way && {way: {key: way.key, label: labelOf('checked', way, {now: now()}), line: sentence(way.line), steps: way.steps.map(({place, state, text}) => ({place, state, text}))}}), ...(usable(way) && {live: true}), ...(place && {place}), at: r.at, since: r.finishedAt ?? r.at,
         urgent: Boolean(r.urgent), later: Boolean(r.later), unseen: over && !(r.seenAt >= (r.finishedAt ?? 0)), over,
         words: r.words.map(w => ({at: w.at, text: w.text})), ...((r.result ?? r.waits) && {result: r.result ?? r.waits}),
         steps: tiedTo(r.id).filter(i => i.state !== 'dropped').sort((a, b) => a.at - b.at).slice(-12).map(i => ({text: sentence(cut(plain(i.what), 160)), state: i.state === 'done' ? 'done' : sentence(cut(plain(i.why), 120)), at: i.stateAt ?? i.at, work: i.id})),
@@ -458,9 +551,34 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     const {open} = view(asker);
     const missed = unheard().filter(a => !asker || isMain(asker) || a.lead.id === asker.id);
     return [
-      ...(open.length ? ['', `## What ${OWNER} asked for, in their order`, ...open.slice(0, 40).map(r => `- ${r.id} ${r.project}: ${sentence(r.title)}${r.urgent ? ' URGENT.' : ''}${r.later ? ' Later.' : ''} ${r.label}${r.unseen ? ', they have not looked yet' : ''}. ${r.line}`), ...(open.length > 40 ? [`- and ${open.length - 40} more`] : [])] : []),
+      ...(open.length ? ['', `## What ${OWNER} asked for, in their order`, ...open.slice(0, 40).map(r => `- ${r.id} ${r.project}: ${sentence(r.title)}${r.urgent ? ' URGENT.' : ''}${r.later ? ' Later.' : ''} ${r.label}${r.unseen ? ', they have not looked yet' : ''}. ${r.way?.line ?? ''} ${r.line}`.trim()), ...(open.length > 40 ? [`- and ${open.length - 40} more`] : [])] : []),
       ...(missed.length ? ['', `## Messages of ${OWNER} without a request or an answer`, ...missed.map(a => `- ${a.id}: ${excerpt(a)}`)] : []),
     ];
+  };
+
+  /**
+   * Where what is written does not agree with what was found, for the lead: [{id, project, title, why}]. `stores` says what each project's stores give, as
+   * [{project, name, live, next}], and `notes` are other texts that speak of releases, as [{project, title, text}].
+   */
+  const disagreements = ({stores = [], notes = []} = {}) => {
+    const out = /\b(?:is|are|now|it's) (?:now )?(?:live|out|available|switched on)\b|\blive (?:on|in|since|for)\b/i;
+    const waits = /\bwait(?:s|ing)? (?:only )?for (?:apple|google)\b|\b(?:in|with) (?:apple|google)(?:'s)?(?: \w+)? review\b|\bstill in (?:apple|google)\b/i;
+    const stale = (project, text) => waits.test(text) && stores.some(s => s.project === project) && !stores.some(s => s.project === project && s.next);
+    const found = [];
+    for (const r of Object.values(all()).filter(x => !x.closed)) {
+      const way = wayOf(r);
+      const at = stands(r);
+      const add = why => found.push({id: r.id, project: r.project, title: r.title, why});
+      const said = [r.now, r.result?.text, r.waits?.text].filter(Boolean).join(' ');
+      if (stale(r.project, `${said} ${tiedTo(r.id).filter(i => i.state === 'waiting').map(i => i.why).join(' ')}`)) add('it speaks of waiting for a store, and no version waits there');
+      if (way?.key === 'unknown') add(`it is not known how far it is: ${way.line}`);
+      else if (out.test(said) && !/\bswitched off\b|\bnobody\b|\bfor (?:app )?version\b/i.test(said) && ['built', 'off'].includes(way?.key)) add(`its text says it is out, but: ${WAYS[way.key]}. ${way.line}`);
+      else if (r.result && out.test(r.result.text) && !way && ways) add('its text says it is live, and no code is tied to it that could show it');
+      if (at.state === 'waiting' && ['some', 'everyone', 'off'].includes(way?.key) && !r.waits) add(`it stands as waiting, but its code is out: ${way.line}`);
+      if (r.switches && way?.steps.some(s => s.text === 'No such switch on live')) add('one of the switches you named is not on live');
+    }
+    for (const n of notes) if (stale(n.project, n.text)) found.push({id: n.title, project: n.project, title: n.title, why: 'it speaks of waiting for a store, and no version waits there'});
+    return found;
   };
 
   const typed = (text, most = 2000) => {
@@ -597,5 +715,5 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
 
   const requested = () => Object.values(all()).flatMap(r => tiedTo(r.id).filter(i => i.state !== 'dropped' && i.repo && i.commit).map(i => ({id: r.id, title: r.title, project: r.project, repo: i.repo, commit: i.commit})));
 
-  return {record, change, tie, look, forgotten, view, quoted, ofIdeas, requested, lines, taps, add, stop, pressing, placeOf};
+  return {disagreements, measure, settle, measures: Boolean(ways), record, change, tie, look, forgotten, view, quoted, ofIdeas, requested, lines, taps, add, stop, pressing, placeOf};
 };

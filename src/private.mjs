@@ -77,9 +77,19 @@ const ASKS_LOGIN = /\b(?:send|give|share|text|tell|need|have|forgot|remind|what(
 
 /** Mail breaks its lines anywhere, so a value may stand on the next one. */
 const joined = text => text.replace(/(\S)[ \t]*\n[ \t]*(?=\S)/g, '$1 ');
-const isSecret = text => [text, joined(text)].some(t => [...SECRETS, ...NUMBERS, ...MONEY].some(p => p.test(t)) || passwordIn(t) === 'given');
+/** Names that only look like a password, such as a town called "Otter Pass" (`notPasswords` in the settings). With a colon after one, it stays suspicious. */
+const NAMES = (SETTINGS.notPasswords ?? []).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+const NO_PASSWORD = NAMES.length ? new RegExp(String.raw`\b(?:${NAMES.join('|')})\b(?!\s*[:=])`, 'g') : null;
+const withoutNames = text => (NO_PASSWORD ? text.replace(NO_PASSWORD, 'there') : text);
+const isSecret = said => {
+  const text = withoutNames(said);
+  return [text, joined(text)].some(t => [...SECRETS, ...NUMBERS, ...MONEY].some(p => p.test(t)) || passwordIn(t) === 'given');
+};
 /** What not even the owner's own memory keeps: whatever opens or identifies something. `isHealth` is told apart, as the memory decides on it by itself. */
-export const isKey = text => [text, joined(text)].some(t => [...SECRETS, ...NUMBERS].some(p => p.test(t))) || Boolean(passwordIn(text));
+export const isKey = said => {
+  const text = withoutNames(said);
+  return [text, joined(text)].some(t => [...SECRETS, ...NUMBERS].some(p => p.test(t))) || Boolean(passwordIn(text));
+};
 export const isMoney = text => MONEY.some(p => p.test(text));
 export const isHealth = text => HEALTH.test(text);
 /** Only when a name or "my" stands beside it: for the name of a topic, where "Vet clinics" is everyday work. */

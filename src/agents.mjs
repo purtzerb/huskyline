@@ -10,7 +10,7 @@ import {runningReleases} from './release.mjs';
 import {LONG_JOB, makerOf, plainModel, readSession} from './session.mjs';
 import {readTasks} from './tasks.mjs';
 import {linesOf} from './files.mjs';
-import {DATA_DIR, expand, HOME, inBatches, loadConfig, OWNER, program, run, SETTINGS} from './util.mjs';
+import {DATA_DIR, expand, HOME, inBatches, loadConfig, OWNER, program, run, SETTINGS, usualName} from './util.mjs';
 
 const OMP = program('omp');
 /** No activity for this long while it says it is running: for a chat of its own, which nobody waits for. */
@@ -80,7 +80,7 @@ export const projectOf = (areas, names, text) => {
     if (named) return named;
   }
   const count = new Map();
-  for (const [token] of text.matchAll(/(?:~|\/Users\/[^\s/`'"]+)\/[^\s`'",)]+/g)) {
+  for (const [token] of text.matchAll(/(?:~|\/(?:Users|Volumes)\/[^\s/`'"]+)\/[^\s`'",)]+/g)) {
     const path = token.replace(/^~/, HOME);
     const area = areas.find(a => a.folders.some(f => path === f || path.startsWith(`${f}/`)))?.name ?? (/huskyline/i.test(path) ? 'Huskyline' : null);
     if (area) count.set(area, (count.get(area) ?? 0) + 1);
@@ -454,8 +454,8 @@ export const createAgents = ({
     const byFolder = new Map(leadChats().map(l => [l.folder, l]));
     const leads = main.filter(s => byFolder.has(s.cwd));
     const tasks = (await Promise.all(all.map(async a => (await readTasks(a.tasks)).map(t => ({...t, area: a.name}))))).flat();
-    const chatOf = new Map(main.map(s => [s.cwd, s]));
-    const ids = [...leads, ...tasks.flatMap(t => chatOf.get(t.folder) ?? [])].map(s => s.id);
+    const chatOf = new Map(main.map(s => [usualName(s.cwd), s]));
+    const ids = [...leads, ...tasks.flatMap(t => chatOf.get(usualName(t.folder)) ?? [])].map(s => s.id);
     const open = ids.length ? await held(ids) : new Set();
     const time = now();
     const found = new Map();
@@ -527,7 +527,7 @@ export const createAgents = ({
 
     // A batch that waits on the owner is listed whoever started it.
     for (const task of tasks.filter(t => startedBatches.has(t.name) || t.stage === `waiting on ${OWNER}`)) {
-      const session = chatOf.get(task.folder);
+      const session = chatOf.get(usualName(task.folder));
       const reader = session && (await read(session.file));
       const s = reader?.state;
       // Its own agents may be busy while it waits for them.

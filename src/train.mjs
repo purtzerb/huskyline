@@ -11,7 +11,7 @@ import {postHogVerdict, sentryVerdict, WATCHED} from './release-watch.mjs';
 import {releaseTarget} from './sentry-watch.mjs';
 import {appStore, playStore} from './stores.mjs';
 import {createTimeline, newer} from './timeline.mjs';
-import {DATA_DIR, inBatches, loadConfig, ROOT, run} from './util.mjs';
+import {DATA_DIR, inBatches, loadConfig, ROOT, run, clockAt} from './util.mjs';
 import {clean, listDeploys} from './watch.mjs';
 
 /**
@@ -80,7 +80,7 @@ const middle = values => values.toSorted((a, b) => a - b)[Math.floor(values.leng
  */
 export const createTrain = ({
   folder = DATA_DIR, areas = loadConfig, tasks = async () => [], ended = async () => [], queue = async () => [], postHogWatch, asks = async () => false, needs = async () => [], approvals = async () => [], requested = async () => [], naming = async () => [], sentences = createSentences({folder}), kamal = async () => [], deployments = listDeploys, ownRepo = ROOT, runningCommit = async () => null,
-  processes = () => run('ps', ['-Aww', '-o', 'pid=,ppid=,etime=,command=']), releases = runningReleases, stores = {apple: appStore, play: playStore}, sentry = sentryVerdict, postHog = postHogVerdict, now = Date.now,
+  processes = () => run('ps', ['-Aww', '-o', 'pid=,ppid=,etime=,command=']), releases = runningReleases, stores = {apple: appStore, play: playStore}, ways, sentry = sentryVerdict, postHog = postHogVerdict, now = Date.now,
 } = {}) => {
   const file = join(folder, FILE);
   const planned = createPlans({folder, projects: () => [...areas().map(a => a.name), 'Huskyline'], now,
@@ -139,7 +139,7 @@ export const createTrain = ({
     } catch (error) {
       console.error(`Releases: ${part.name} could not be watched: ${clean(error.message)}`);
       if (known?.verdict.state === 'bad') return known.verdict;
-      return {state: 'unknown', text: `${known ? `Not checked since ${new Date(known.at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}; until then there were no new errors.` : 'Not checked yet.'}`};
+      return {state: 'unknown', text: `${known ? `Not checked since ${clockAt(known.at)}; until then there were no new errors.` : 'Not checked yet.'}`};
     }
   };
 
@@ -158,7 +158,7 @@ export const createTrain = ({
       staging: gist(staged), built: gist(built.changes),
       ...(staged.length && {oldest: staged.at(-1).at}),
       ...(verdict && {watch: verdict}),
-      ...(part.back && {back: `${part.back}${live?.before ? ` That was the one from ${new Date(live.before.at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}.` : ''}`}),
+      ...(part.back && {back: `${part.back}${live?.before ? ` That was the one from ${new Date(live.before.at).toLocaleDateString('en-US', {month: 'short', day: 'numeric'})}, ${clockAt(live.before.at)}.` : ''}`}),
     };
   };
 
@@ -186,14 +186,15 @@ export const createTrain = ({
     return Promise.all(areas().filter(a => a.branches?.length).map(async area => {
       const all = [...area.branches, ...(area.workers ?? []).map(w => ({...w, worker: true}))];
       const app = area.branches[0];
-      const [parts, shops] = await Promise.all([
+      const [parts, shops, path] = await Promise.all([
         inBatches(all, 3, part => orProblem(part.say ?? part.name, partOf(area, part, underWay))),
         Promise.all([
           ...(area.stores?.apple ? [orStore('App Store', 'ios', storeOf(area, app, 'App Store', 'ios', () => stores.apple(area.stores.apple)))] : []),
           ...(area.stores?.play ? [orStore('Google Play', 'android', storeOf(area, app, 'Google Play', 'android', () => stores.play(area.stores.play)))] : []),
         ]),
+        ways?.releases(area).catch(error => (console.error(`Releases: ${area.name}: ${clean(error.message)}`), null)),
       ]);
-      return {name: area.name, ask: (await asks(area.name)) ? 'It needs your yes first.' : null, parts, stores: shops};
+      return {name: area.name, ask: (await asks(area.name)) ? 'It needs your yes first.' : null, parts, stores: shops, ...(path && {path})};
     }));
   };
 
@@ -328,12 +329,22 @@ export const createTrain = ({
     return out.sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0)).map(({order, next, ...o}) => o);
   };
 
+  /** Whether a release needs older versions shut out: only the lead can say so, and what it would do to people is counted. */
+  const minimumOf = (entry, minimums, path) => {
+    const js = e => Number(e?.body?.match(/^js-version: (\d+)$/m)?.[1]) || null;
+    const said = entry.events.flatMap(e => [minimums[e.to], minimums[e.id]]).find(Boolean);
+    const its = Math.max(...entry.events.map(e => js(e) ?? 0));
+    const now_ = (path?.minimum ?? []).map(m => `${m.phone}: ${m.is === 'not known' ? 'the oldest version let in is not known' : `${m.is} is the oldest version let in`}. ${m.says}`);
+    if (said === 'none') return ['Older versions may stay: nothing has to be raised for it.'];
+    return [said ? `It needs the oldest version let in raised to ${said}.` : `Nobody has said yet whether older versions may stay${its ? ` (its number for the server is ${its})` : ''}.`, ...now_];
+  };
+
   const own = {name: 'Huskyline', repo: ownRepo};
   const starting = runningCommit().catch(() => null);
   let known = null;
   let reading = null;
   const read = async () => {
-    const [list, book, {plans, titles}, open] = await Promise.all([projects(), keep(), planned.read(), needs()]);
+    const [list, book, {plans, titles, minimums}, open] = await Promise.all([projects(), keep(), planned.read(), needs()]);
     const areaOf = name => areas().find(a => a.name === name);
     const found = await Promise.all(list.map(p => timeline.ofArea(areaOf(p.name), {runs: book.runs, failed: book.failed ?? [], stores: p.stores, titles})));
     const lost = [];
@@ -349,7 +360,7 @@ export const createTrain = ({
     }
     // What went wrong, or could not be looked at, is not among what nobody notices.
     for (const e of entries) if (['bad', 'unknown'].includes(e.watch?.state)) delete e.quiet;
-    return {at: now(), projects: list, entries, coming: await comingUp(list, plans, open), missing: [...found.flatMap(f => f.missing), ...lost]};
+    return {at: now(), projects: list, entries, minimums, coming: await comingUp(list, plans, open), missing: [...found.flatMap(f => f.missing), ...lost]};
   };
   const refresh = () => (reading ??= read().then(all => (known = all), error => {
     if (!known) throw error;
@@ -395,7 +406,7 @@ export const createTrain = ({
       const liveRefs = new Set(project?.parts.map(p => p.liveRef));
       const apps = area?.stores ?? {};
       return {
-        id, watch: entry.watch,
+        id, watch: entry.watch, ...(entry.events.some(e => e.part.tags && e.part === area?.branches?.[0] && area?.stores) && {minimum: minimumOf(entry, all.minimums, project?.path)}),
         ...(await timeline.detail(entry, {
           area, newest: e => liveRefs.has(e.to), ask: project?.ask, asked: (await requested()).filter(r => r.project === entry.project || r.project === 'Misc'), approvals: (await approvals()).filter(n => n.project === entry.project),
           stores: {...(apps.apple && {ios: `https://apps.apple.com/app/id${apps.apple}`}), ...(apps.play && {android: `https://play.google.com/store/apps/details?id=${apps.play}`})},

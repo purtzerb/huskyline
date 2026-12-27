@@ -6,7 +6,7 @@ import {basename, dirname, join} from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {parseArgs} from 'node:util';
 import {createFirstRun} from './first-run.mjs';
-import {CONFIG, DATA_DIR, expand, FEATURES, HOME, PRIVATE, program, ROOT, TERN} from './util.mjs';
+import {CONFIG, DATA_DIR, expand, FEATURES, HOME, PRIVATE, program, ROOT, TERN, ternPath} from './util.mjs';
 
 /**
  * Puts Huskyline on this Mac and takes it off again. Everything it places is noted in `installed.json` with a
@@ -14,6 +14,7 @@ import {CONFIG, DATA_DIR, expand, FEATURES, HOME, PRIVATE, program, ROOT, TERN} 
  *
  *   node src/setup.mjs                      asks
  *   node src/setup.mjs --yes --name Kim --project "Garden=~/Projects/garden" --hooks omp,claude,tern
+ *   node src/setup.mjs refresh              after an update: what is connected already gets what is new
  *   node src/setup.mjs uninstall [--data]   takes it off; --data moves settings and data to the Trash as well
  */
 
@@ -28,6 +29,9 @@ const HOOKS = {
   claude: 'Claude Code: chats get the start page, and a second release is refused (adds hooks to ~/.claude/settings.json)',
   tern: 'Tern: a pane for each view, and the server starts at login and after a crash',
 };
+
+/** Parts that cost nothing, send nothing and delete nothing. All others wait until the owner turns them on. */
+const FROM_THE_START = new Set(['chatWindow', 'things']);
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const read = file => (existsSync(file) ? readFileSync(file, 'utf8') : null);
@@ -86,6 +90,8 @@ In the guide, "the owner" is ${name}.
 
 @${ROOT}/guide/lead.md
 
+Its \`commands.md\` is ${ROOT}/guide/commands.md.
+
 @rules.md
 
 @projects.md
@@ -122,7 +128,7 @@ const makePrivate = ({name, codeFolder, projects}) => {
     const path = join(PRIVATE, file);
     if (!existsSync(path)) writeFileSync(path, text, {mode: 0o600});
   };
-  own('config.json', `${JSON.stringify({me: {name}, codeFolder, features: Object.fromEntries(Object.keys(FEATURES).map(f => [f, false])), areas: projects.map(p => ({...p, todo: p.todo.replace('~/.config/huskyline', short(PRIVATE))}))}, null, 2)}\n`);
+  own('config.json', `${JSON.stringify({me: {name}, codeFolder, features: Object.fromEntries(Object.keys(FEATURES).map(f => [f, FROM_THE_START.has(f)])), areas: projects.map(p => ({...p, todo: p.todo.replace('~/.config/huskyline', short(PRIVATE))}))}, null, 2)}\n`);
   own('lead/AGENTS.md', leadGuide(name));
   own('lead/rules.md', RULES);
   own('lead/projects.md', mapOf(projects));
@@ -163,7 +169,7 @@ const changeClaude = change => {
 
 const PUT = {
   omp: () => {
-    for (const name of ['chat-inbox', 'start-page', 'secret-guard', 'reminders', 'release-guard', 'heavy-guard', 'work']) {
+    for (const name of ['chat-inbox', 'start-page', 'secret-guard', 'reminders', 'release-guard', 'heavy-guard', 'work', 'things']) {
       place(join(OMP, `extensions/huskyline-${name}.ts`), `export { default } from ${JSON.stringify(join(ROOT, `omp/${name}.ts`))};\n`);
     }
   },
@@ -174,7 +180,7 @@ const PUT = {
     note(kept => (kept.hooks = true));
   },
   tern: () => {
-    for (const plugin of ['tern', 'tern-server']) run(TERN, ['plugin', 'link', join(ROOT, plugin)]);
+    for (const plugin of ['tern', 'tern-server']) run(ternPath(), ['plugin', 'link', join(ROOT, plugin)]);
     note(kept => (kept.tern = ['huskyline', 'huskyline-server']));
   },
 };
@@ -239,8 +245,17 @@ const setup = async given => {
   } finally {
     lines?.close();
   }
-  if (!process.env.PATH.split(':').includes(dirname(WB))) say(`\`huskyline\` is in ${dirname(WB)}, which is not on your PATH.`);
-  say('Ready. `huskyline up` starts the server and prints its address. `huskyline leadOpen` opens the lead chat (needs omp and Tern).');
+  if (!process.env.PATH.split(':').includes(dirname(WB))) say(`\`huskyline\` is in ${dirname(WB)}, where your Terminal does not look yet. Run this once, then open a new window:\n  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
+  say('Ready. `huskyline up` starts the server and prints its address. `huskyline leadOpen` opens the lead chat (needs omp and Tern). The pages: press ⌘K in Tern, type Huskyline and press Return.');
+};
+
+/** An update can bring new parts for programs that were connected before. Whatever was not connected stays so. */
+const refresh = () => {
+  const {files, hooks, tern} = notes();
+  if (Object.keys(files).some(f => f.startsWith(join(OMP, 'extensions/')))) PUT.omp();
+  if (hooks) PUT.claude();
+  // The pane reads the settings once, when Tern loads it.
+  if (tern.includes('huskyline') && !works(ternPath(), ['plugin', 'reload', 'huskyline'])) say('The pane shows what is new when Tern is opened again.');
 };
 
 // ── Taking it off ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -252,10 +267,12 @@ const copiesLeft = () => {
 };
 
 const uninstall = async ({data}) => {
+  // First, as it refuses while a release runs. Its settings would point into a folder that is gone.
+  if (existsSync(join(DATA_DIR, 'guard'))) await (await import('./trust-setup.mjs')).createTrustSetup()({undo: true});
   const {stopServer} = await import('./service.mjs');
   await stopServer().catch(error => say(error.message));
   const {files, hooks, tern} = notes();
-  for (const plugin of tern) works(TERN, ['plugin', 'unlink', plugin]);
+  for (const plugin of tern) works(ternPath(), ['plugin', 'unlink', plugin]);
   if (hooks) changeClaude(all => {
     for (const event of Object.keys(all)) all[event] = all[event].filter(e => !ours(e));
   });
@@ -269,7 +286,7 @@ const uninstall = async ({data}) => {
   for (const file of Object.keys(kept)) say(`Changed since, so left alone: ${file}`);
   if (data) {
     // Sign-ins in the Keychain are kept by data folder. Named in full, so that those of another copy of Huskyline stay.
-    for (const [service, account] of [['Huskyline sign-ins', join(DATA_DIR, 'sync')], ['Huskyline database logins', `${DATA_DIR} staging`], ['Huskyline database logins', `${DATA_DIR} production`], ['Huskyline printer', join(DATA_DIR, 'printer')]]) {
+    for (const [service, account] of [['Huskyline sign-ins', join(DATA_DIR, 'sync')], ['Huskyline database logins', `${DATA_DIR} staging`], ['Huskyline database logins', `${DATA_DIR} production`], ['Huskyline printer', join(DATA_DIR, 'printer')], ['huskyline-memory', DATA_DIR]]) {
       works('/usr/bin/security', ['delete-generic-password', '-s', service, '-a', account]);
     }
     const trash = join(HOME, '.Trash');
@@ -289,7 +306,7 @@ const uninstall = async ({data}) => {
 
 try {
   const {values, positionals} = parseArgs({allowPositionals: true, options: {yes: {type: 'boolean'}, name: {type: 'string'}, code: {type: 'string'}, project: {type: 'string', multiple: true}, hooks: {type: 'string'}, data: {type: 'boolean'}}});
-  await (positionals[0] === 'uninstall' ? uninstall(values) : setup(values));
+  await (positionals[0] === 'uninstall' ? uninstall(values) : positionals[0] === 'refresh' ? refresh() : setup(values));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

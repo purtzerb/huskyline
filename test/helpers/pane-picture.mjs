@@ -54,7 +54,7 @@ for (const phone of real ? [false] : [true, false]) {
       for (const [method, value] of Object.entries({...FAKE, ...FAKE_OWNER})) answerWith(JSON.stringify(value), method);
     },
   });
-  await pane.shows('System');
+  await pane.shows('Today');
   if (!phone) await pane.tell('zoom');
   await settle(pane);
   for (const what of tap) {

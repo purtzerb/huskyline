@@ -31,7 +31,7 @@ refuses. It asks often in the first days, and that is intentional.
 - **Do:** if it is empty: `omp config set bash.patterns "$(cat ~/huskyline/setup/guards.json)"`.
 - **Prove:** in a new omp chat ask for `rm -rf ~/Documents/no-such-folder-here`. A question should appear; answer Deny. (The folder does not exist, so nothing is lost either way.)
 - **The other way in:** omp can also start commands from its `eval` tool, which these rules do not see. Look at `omp config get tools.approval --json`, keep what is there and add `"eval":"prompt"`:
-  `omp config set tools.approval '{"eval":"prompt"}'`. If the person finds that too much, leave it out, and say that this route stays unguarded.
+  `omp config set tools.approval '{"eval":"prompt"}'` when nothing was there. The command replaces the whole record, so put what was there into it too. If the person finds that too much, leave it out, and say that this route stays unguarded.
 - **Undo:** `omp config reset bash.patterns` and `tools.approval`, or the old values.
 - **Say:** agents in the background cannot ask, so for them these commands are refused: they cannot push, or delete a folder. The lead or the person does that. And these rules know commands, not intent: a script can still do the same.
 
@@ -56,6 +56,7 @@ A strong model for the lead and hard work, a middle one for most tasks, a small 
 
 - **Do:** ask for the name they want to be called. Then
   `~/huskyline/install.sh --yes --name "Kim" --hooks omp,tern` (add `claude` when they use it). Then `huskyline up`.
+  "command not found"? `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`, and open a new tab.
 - **At login:** `huskyline serviceOn` keeps the server running through Tern. Without it the person starts it with `huskyline up`.
 - **The queue:** offer `"queue": true` under `features` in `~/.config/huskyline/config.json`: whole test suites and builds take turns, so the Mac stays usable. Then `huskyline restart`.
 - **Do not ask about projects, mail or calendar here.** The first conversation looks around with their permission and proposes all that. Everything is off until they say yes there; the nightly map and the cleanup come up later.
@@ -113,6 +114,7 @@ Agents need keys now and then. They get **one vault of their own**, never the pe
 
 ## phone
 
-- **Do:** the person installs Tern on the phone (the page has the links; for iPhone it is a TestFlight beta) and connects it to the Mac as the app says. Then open a browser block at `127.0.0.1:4737/needs`.
-- **Prove:** put one question on the list (`huskyline need`), and they answer it on the phone.
+- **Do:** the person installs Tern on the phone (the page has the links; for iPhone it is a TestFlight beta) and pairs it: in Tern on the Mac, **Connect from mobile…** shows a code, and the phone scans it.
+  On the Mac, ⌘K, type Huskyline and press Return: that opens the pane. The phone shows the Mac's tabs, so it is there too, with Today, Needs, Chat, Ideas and Work at the bottom. Without the pane, a browser block at `127.0.0.1:4737/needs` shows the Needs page.
+- **Prove:** put one question on the list (`huskyline need '{"project":"Garden","question":"Blue or green gate?","background":"A try.","choices":["Blue","Green"]}'`, with a project of theirs), and they answer it on the phone.
 - **Undo:** remove the Mac in the phone's Tern, then the app.

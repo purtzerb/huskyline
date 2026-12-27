@@ -17,13 +17,47 @@
       "visits": 3,
       "what": "Ideas from you and the lead, each with its story, drawings and what speaks against it. They grow as you talk about them.",
       "can": "Like one, say what you think, add your own. Only “Go” starts work.",
-      "example": "You write “a map of quiet walks”. Minutes later it has a drawing, a first step and a doubt."
+      "example": "You write “a map of quiet walks”. Minutes later it has a drawing, a first step and a doubt.",
+      "states": [
+        "Being built: somebody works on it.",
+        "Built, not out yet: finished, and nobody can get it.",
+        "Out, switched off: it is in the app or on the server, and hidden from everybody.",
+        "Out, nobody seen with it yet: people can get it, and none of the active ones is known to have it.",
+        "Live for some: a part of the people has it. The line says which, and how many.",
+        "Live for everyone: at least 9 of 10 active people have it, on iPhone and on Android each.",
+        "Finished: it is no program, and it is done.",
+        "Not checked: how it really is could not be read, or was last read over an hour ago.",
+        "No releases are known here: nothing on this Mac says what goes out there."
+      ]
+    },
+    "chat": {
+      "line": "The lead chat itself, as it runs in omp.",
+      "what": "What you and the lead say to each other. What it does in between is folded into one line.",
+      "can": "Write to it and read along. A release, or anything else that needs your yes, needs that yes typed in omp.",
+      "example": "You write “Make the photos larger”, and its answer appears here while you do something else."
+    },
+    "subjects": {
+      "line": "What goes on for months, each with a talk of its own.",
+      "what": "A place for each big thing: what runs now, what was decided, and what belongs to it.",
+      "can": "Write in one, and it stays there. The main chat hears a sentence when it matters. A name makes a new one.",
+      "example": "You ask in Marketing which ad does best, and find the answer there next month."
     },
     "requests": {
       "line": "What you asked for, and how far along it is. What is undecided is on Ideas.",
       "what": "Everything you asked the lead for, by project, in your words and in your order.",
       "can": "Tap one to see what was done. Move it to the top, put it off, make it urgent, or say it is not what you meant.",
-      "example": "“Bigger photos” is number 3. You move it to the top, and the next free agent takes it."
+      "example": "“Bigger photos” is number 3. You move it to the top, and the next free agent takes it.",
+      "states": [
+        "Being built: somebody works on it.",
+        "Built, not out yet: finished, and nobody can get it.",
+        "Out, switched off: it is in the app or on the server, and hidden from everybody.",
+        "Out, nobody seen with it yet: people can get it, and none of the active ones is known to have it.",
+        "Live for some: a part of the people has it. The line says which, and how many.",
+        "Live for everyone: at least 9 of 10 active people have it, on iPhone and on Android each.",
+        "Finished: it is no program, and it is done.",
+        "Not checked: how it really is could not be read, or was last read over an hour ago.",
+        "No releases are known here: nothing on this Mac says what goes out there."
+      ]
     },
     "jobs": {
       "line": "What is being worked on, and what waits.",
@@ -47,7 +81,18 @@
       "line": "What people already have, and what is on its way to them.",
       "what": "One timeline across all projects: what comes next, what is going out now, and what went out before.",
       "can": "Tap one to see what changed, how it was tested, how it has done since, and how to go back.",
-      "example": "The app has had the new map since yesterday, with no trouble so far. The next version waits for Apple."
+      "example": "The app has had the new map since yesterday, with no trouble so far. The next version waits for Apple.",
+      "states": [
+        "Being built: somebody works on it.",
+        "Built, not out yet: finished, and nobody can get it.",
+        "Out, switched off: it is in the app or on the server, and hidden from everybody.",
+        "Out, nobody seen with it yet: people can get it, and none of the active ones is known to have it.",
+        "Live for some: a part of the people has it. The line says which, and how many.",
+        "Live for everyone: at least 9 of 10 active people have it, on iPhone and on Android each.",
+        "Finished: it is no program, and it is done.",
+        "Not checked: how it really is could not be read, or was last read over an hour ago.",
+        "No releases are known here: nothing on this Mac says what goes out there."
+      ]
     },
     "chats": {
       "line": "Your conversations with Claude and omp, so you can go back to one.",
@@ -90,6 +135,12 @@
       "what": "Every agent keeps to these, so you only have to say something once.",
       "can": "Tap one to read the reason. To change one, tell the lead.",
       "example": "“No reminders on weekends”, because the clinics are closed then."
+    },
+    "system": {
+      "line": "What runs behind the scenes. You seldom need it.",
+      "what": "Your Mac, the routines, the AI plans, what may be done without you, what is connected, and the memory.",
+      "can": "Tap one to open it. Whatever needs you says so here, and the gear has a dot.",
+      "example": "The gear has a dot. You tap it, see “1 for you” at the Mac, and shut down a forgotten simulator."
     },
     "machine": {
       "line": "Whether your Mac has room for more work.",

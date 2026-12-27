@@ -1,4 +1,4 @@
-import './setup.mjs';
+import {ternAsked} from './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, utimesSync, writeFileSync} from 'node:fs';
@@ -273,14 +273,12 @@ test('a failed copy leaves no branch or entry behind, and never deletes a branch
   assert.equal(git(repo, 'branch', '--list', 'task/*', '--format=%(refname:short)'), `task/${taskName(ITEM)}`);
 });
 
-test('a batch whose chat did not open keeps its copies and can be started again', async t => {
+test('a batch whose chat did not open keeps its copies and can be started again', async () => {
   const {settings} = setup();
-  const socket = process.env.TERN_DAEMON_SOCKET;
-  // No Tern answers here, so opening a chat fails as it does when Tern is broken.
-  process.env.TERN_DAEMON_SOCKET = '/nonexistent/tern.sock';
-  t.after(() => (socket === undefined ? delete process.env.TERN_DAEMON_SOCKET : (process.env.TERN_DAEMON_SOCKET = socket)));
+  // What stands in for Tern in every test says no, as Tern does when it is broken.
   await assert.rejects(startTask([ITEM], settings), /chat did not open/);
   await assert.rejects(startTask([ITEM], settings), /chat did not open/);
+  assert.deepEqual(ternAsked().map(a => a.split(' ').slice(0, 2).join(' ')), ['new tab', 'new tab']);
   const [task] = await readTasks(settings.folder);
   assert.equal(task.unopened, true);
   writeFileSync(join(task.folder, 'app/started.txt'), 'kept');

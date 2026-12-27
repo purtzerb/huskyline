@@ -4,7 +4,7 @@ local ui = tern.ui
 local rows = require("./rows")
 local words = require("./words")
 
-local permissions = { id = "permissions", label = "Permissions", title = "Permissions", every = 30_000 }
+local permissions = { id = "permissions", behind = "system", label = "Permissions", title = "Permissions", every = 30_000 }
 
 local LEVELS = { { "prepare", "Only prepare" }, { "ask", "Ask me" }, { "trust", "By yourself" } }
 
@@ -20,7 +20,7 @@ function permissions.load(vs, h, done)
 end
 
 function permissions.view(vs, h): { any }
-	local nodes = { h.head("Permissions", nil, { h.refresh() }) }
+	local nodes = { h.head("Permissions") }
 	for i, p in vs.data.projects do
 		local buttons = {}
 		for n, level in LEVELS do

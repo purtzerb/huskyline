@@ -36,7 +36,8 @@ const flat = text => String(text ?? '').replace(/\s+/g, ' ').trim();
 const wordsOf = html => flat(html.replace(/<(script|style|svg|head)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&'));
 
 /** One question to a program that speaks MCP and holds its login itself. */
-const askProgram = ({command: [program, ...args], tool, sql}) => new Promise((done, fail) => {
+/** Asks one tool of a program that speaks MCP. */
+export const askProgram = ({command: [program, ...args], tool, sql, arguments: given = {sql}}) => new Promise((done, fail) => {
   const child = spawn(program, args.map(expand), {stdio: ['pipe', 'pipe', 'ignore']});
   const end = (work, value) => {
     clearTimeout(late);
@@ -57,7 +58,7 @@ const askProgram = ({command: [program, ...args], tool, sql}) => new Promise((do
     }
     if (answer.id === 1) {
       send({method: 'notifications/initialized'});
-      send({id: 2, method: 'tools/call', params: {name: tool, arguments: {sql}}});
+      send({id: 2, method: 'tools/call', params: {name: tool, arguments: given}});
     } else if (answer.id === 2) {
       const text = answer.result?.content?.map(c => c.text ?? '').join('') ?? '';
       if (answer.error || answer.result?.isError || !text.trim()) end(fail, new Error('The database refused or failed'));

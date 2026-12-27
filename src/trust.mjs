@@ -1,5 +1,5 @@
 import {createHash, randomUUID, verify} from 'node:crypto';
-import {existsSync} from 'node:fs';
+import {closeSync, existsSync, openSync, readSync, realpathSync} from 'node:fs';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
@@ -43,9 +43,31 @@ export const whoRuns = (env = process.env) => {
   if (env.CLAUDE_CODE_SESSION_ID) return {agent: 'Claude', id: env.CLAUDE_CODE_SESSION_ID, main: true};
   return ompChat(env.PI_SESSION_FILE) ?? (env.PI_SESSION_ID ? {agent: 'omp', id: env.PI_SESSION_ID, main: false} : null);
 };
+/**
+ * A chat of omp's by its own file. Which chat that is, the file says itself, at the place where it really lies: a link or a copy under
+ * another name is nobody's. Whoever may set the environment can still name another chat's file; that it was typed there stays true.
+ */
 export const ompChat = file => {
-  const [, folder, id, below] = /^(.*_([\da-f-]{36}))(?:\.jsonl|(\/.*))$/.exec(file ?? '') ?? [];
-  return id ? {agent: 'omp', id, main: !below, file: `${folder}.jsonl`} : null;
+  const real = path => (path && existsSync(path) ? realpathSync(path) : path);
+  const [, folder, id, below] = /^(.*_([\da-f-]{36}))(?:\.jsonl|(\/.*))$/.exec(real(file) ?? '') ?? [];
+  if (!id) return null;
+  const whole = `${folder}.jsonl`;
+  // A chat that has just begun has no file yet, and nobody has typed anything in it.
+  if (existsSync(whole) && (real(whole) !== whole || idIn(whole) !== id)) return null;
+  return {agent: 'omp', id, main: !below, file: whole};
+};
+const HEAD = 64 * 1024;
+const idIn = file => {
+  const handle = openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(HEAD);
+    const line = buffer.toString('utf8', 0, readSync(handle, buffer, 0, HEAD, 0)).split('\n').find(l => l.startsWith('{"type":"session"'));
+    return line && JSON.parse(line).id;
+  } catch {
+    return undefined;
+  } finally {
+    closeSync(handle);
+  }
 };
 
 export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.now, turns = readTurns, leadBy = leadById, ships = () => createShips({areas: areas()}), needs = () => readJsonFile(join(folder, 'needs.json'), {items: []})} = {}) => {

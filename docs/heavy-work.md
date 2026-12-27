@@ -11,7 +11,7 @@ huskyline heavy '{"kind":"suite","what":"api tests"}' -- npm test
 Kinds: `build`, `suite`, `server`, `release`. The command waits for its turn, runs in your own shell with your folder and environment, and ends with the command's own exit code.
 `huskyline heavy` alone lists who is waiting and who is running.
 
-- A job starts when what it took in its last five runs fits into the memory, disk and cores that are free. How many are already running does not matter. A job that is new
+- A job starts when what it took in its last five runs fits into the memory, disk and cores that are free. For the disk that is what macOS can free when it is needed, as deleted files stay in Time Machine's hourly snapshots for a day; with less than 12 GB free at the moment nothing begins. How many are already running does not matter. A job that is new
   here is treated as a typical one of its kind; the numbers were found on a Mac with 128 GB and 18 cores, and a smaller Mac gets its share of them.
 - A smaller job may pass a larger one that waits, for ten minutes. With nothing else running, a job starts after 15 minutes even if memory looks short, so nothing
   hangs forever.

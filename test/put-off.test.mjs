@@ -47,7 +47,7 @@ test('the week-end it failed: neither the lead, a look, a due day, a reminder no
   w.now = at('25T13:57');
   await w.needs.snooze({id, until: '2026-12-28'}, LEAD);
   w.now += 8_000;
-  await assert.rejects(w.needs.snooze({id, until: '2026-12-26'}, LEAD), /Kim put this off until Mon, Dec 28, 08:00\. Only their own word/);
+  await assert.rejects(w.needs.snooze({id, until: '2026-12-26'}, LEAD), /Kim put this off until Mon, Dec 28, 8:00 AM\. Only their own word/);
   await assert.rejects(w.needs.snooze({id}, LEAD), /Only their own word/);
 
   w.now = at('25T16:00');
@@ -144,7 +144,7 @@ test('a whole project until Monday: what is there, what comes in and its reminde
 
   w.now += 60_000;
   const added = await w.needs.add({...KEY, question: 'Call the new customer back', urgency: 'urgent'});
-  assert.match(added.putOff.note, /Kim put ORB off until Mon, Dec 28, 08:00/);
+  assert.match(added.putOff.note, /Kim put ORB off until Mon, Dec 28, 8:00 AM/);
   await w.routines.remindMe({text: 'Look at the ORB contract', at: '2026-12-26T10:00', words: ''}, LEAD);
   await assert.rejects(w.needs.add({...KEY, question: 'x', production: true}), /urgency is "urgent"/);
   const fault = await w.needs.add({...KEY, question: 'Nobody can pay in the shop', urgency: 'urgent', production: true});
@@ -189,7 +189,7 @@ test('each lead reads that its project is put off, and only of its own', async t
   const focus = createFocus({areas: () => [], needs: w.needs.list, chats: async () => []});
   const run = async () => ({waiting: [], tasks: [], starting: [], chats: []});
   const now = async projects => (await focus.call({id: 'l', name: 'L', projects, folder: '/l'}, 'now', run, {})).needsOwner;
-  assert.match((await now(['ORB'])).putOff[0], /Kim put ORB off until Mon, Dec 28, 08:00: do not mention any of it before/);
+  assert.match((await now(['ORB'])).putOff[0], /Kim put ORB off until Mon, Dec 28, 8:00 AM: do not mention any of it before/);
   assert.equal((await now(['Walnut'])).putOff, undefined);
   const {sections} = await needsCheck(w.needs.list)({now: w.now, settings: {urgentAfter: 60}});
   assert.match(sections[0].lines[0], /do not mention any of it before/);

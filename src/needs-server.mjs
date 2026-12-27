@@ -7,7 +7,7 @@ import {createNeeds, Stale, UNDO_HOLD} from './needs.mjs';
 import {createOnce, tapperOf} from './tap-check.mjs';
 import {weekdaysOf} from './put-off.mjs';
 import {handedOver, sendToLead} from './talk.mjs';
-import {DATA_DIR, HOME, loadConfig, OWNER, ROOT, run, SETTINGS, TERN, shown, dressed} from './util.mjs';
+import {askTern, DATA_DIR, dressed, HOME, loadConfig, OWNER, ROOT, SETTINGS, shown} from './util.mjs';
 import {offered} from './offered.mjs';
 
 const EVERY = 15_000;
@@ -71,7 +71,7 @@ const workingProjects = areas => areas().map(({name, workDays, releases}) => {
 
 export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfig, confirm, workOf, sheet = 90_000}) => {
   // Off until the owner decides it: `"yesOnPage": "counts"` in the settings.
-  const needs = createNeeds({folder, workOf, yesCounts: () => SETTINGS.yesOnPage === 'counts', lead: {send: sendToLead, check: handedOver}, ownerOf, projects: () => [...workingProjects(areas), {name: 'Huskyline'}], notify: item => run(TERN, noticeCommand(item))});
+  const needs = createNeeds({folder, workOf, yesCounts: () => SETTINGS.yesOnPage === 'counts', lead: {send: sendToLead, check: handedOver}, ownerOf, projects: () => [...workingProjects(areas), {name: 'Huskyline'}], notify: item => askTern(noticeCommand(item))});
   let keyRead = null;
   const key = () => (keyRead ??= pageKey(folder).catch(error => {
     keyRead = null;

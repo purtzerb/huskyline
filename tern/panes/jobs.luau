@@ -10,7 +10,7 @@ local FIRST = 8
 --- What waits is not their to look after, so only the next ones are in sight.
 local FIRST_WAITING = 3
 
-local jobs = { id = "jobs", label = "Running", title = "Work" }
+local jobs = { id = "jobs", behind = "requests", label = "Running", title = "Work" }
 
 function jobs.new(saved)
 	return { part = saved and saved.part or "", open = saved and saved.open }
@@ -153,7 +153,7 @@ function jobs.view(vs, h): { any }
 	if vs.part == "done" then
 		local rest = data.more.done
 		nodes = words.nodes(
-			h.head("Done today", nil, { h.refresh() }),
+			h.head("Done today"),
 			part(vs, h, "done", "Done", data.done, "Nothing yet."),
 			if rest > 0 then words.muted(`and {words.count(rest, "smaller thing", "smaller things")}`) else nil
 		)
@@ -164,7 +164,7 @@ function jobs.view(vs, h): { any }
 			table.insert(if row.need then asked else yours, row)
 		end
 		nodes = words.nodes(
-			h.head("Work", `{#data.now} running{if #data.waiting > 0 then `, {#data.waiting} waiting` else ""}`, { h.refresh() }),
+			h.head("Work", `{#data.now} running{if #data.waiting > 0 then `, {#data.waiting} waiting` else ""}`),
 			if #asked > 0 then ui.node("card", { key = "needs", tone = "warning", icon = "bell", head = `{words.count(#asked, "question waits", "questions wait")} for you`, min = { w = 1 }, actions = { click = "need=" } }, { ui.button("Answer", { key = "answer", size = "sm", variant = "primary", actions = { click = "need=" } }) }) else nil,
 			part(vs, h, "you", "Needs you", yours),
 			part(vs, h, "now", "Now", data.now, if (data.more.now or 0) == 0 then "Nobody is working on anything." else nil),
@@ -174,6 +174,17 @@ function jobs.view(vs, h): { any }
 		)
 	end
 	return { ui.node("col", { key = "page", gap = "lg", max = { w = "110ch" } }, nodes) }
+end
+
+function jobs.known(vs, id: string)
+	for _, list in { vs.data.now, vs.data.waiting, vs.data.done } do
+		for _, one in list do
+			if one.id == id then
+				return { title = one.text, line = words.dots({ one.project, one.state }, 2) }
+			end
+		end
+	end
+	return nil
 end
 
 function jobs.pick(vs, h, id: string)

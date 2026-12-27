@@ -21,7 +21,7 @@ local WRONG = DAY
 local TONES = { "accent", "info", "muted", "success" }
 
 local STATES = {
-	live = { "Live", "" }, store = { "Waiting for the store", "info" }, refused = { "Refused by the store", "error" }, back = { "Pulled back", "warning" }, failed = { "Did not go out", "warning" }, going = { "Going out", "accent" }, unknown = { "Not known whether it is live", "" }, merged = { "Live after the next restart", "" },
+	live = { "Out", "" }, store = { "Waiting for the store", "info" }, refused = { "Refused by the store", "error" }, back = { "Pulled back", "warning" }, failed = { "Did not go out", "warning" }, going = { "Going out", "accent" }, unknown = { "Not known whether it is live", "" }, merged = { "Live after the next restart", "" },
 }
 
 local releases = { id = "releases", label = "Releases", title = "Releases", slow = true }
@@ -143,6 +143,7 @@ local function opened(vs, h, entry): { any }
 	end
 	local one = detail.one
 	local nodes = changes(h, entry.id, one.changed or one.inside or {})
+	table.insert(nodes, ui.node("row", { key = "talk" }, { h.talk_button(`release:{entry.id}`) }))
 	local function add(node)
 		if node then
 			table.insert(nodes, node)
@@ -186,6 +187,7 @@ local function opened(vs, h, entry): { any }
 		end
 		add(lines("back", "How to go back", list))
 	end
+	add(lines("minimum", "Do older versions have to go?", one.minimum or {}))
 	add(lines("holds", "What could hold it up", one.holds or {}))
 	if one.links and #one.links > 0 then
 		local buttons = {}
@@ -390,10 +392,23 @@ local function live_now(vs, h, data): any
 			for _, s in p.stores do
 				table.insert(list, `{s.name}: {if s.problem then "could not be read" elseif s.version then `version {s.version}` else "nothing yet"}`)
 			end
+			if p.path and p.path.reach then
+				table.insert(list, p.path.reach)
+			end
 			table.insert(nodes, lines(`p{i}`, p.name, list))
+			if p.path then
+				if #p.path.stores > 0 then
+					table.insert(nodes, words.way(p.path.stores))
+				end
+				local oldest = {}
+				for n, m in p.path.minimum or {} do
+					oldest[n] = if m.is == "not known" then `{m.phone}: not known. {m.says}.` else `{m.phone}: {m.is}. {m.says}.`
+				end
+				table.insert(nodes, lines(`oldest{i}`, "Oldest version the server lets in", oldest))
+			end
 		end
 	end
-	return if #nodes > 0 then h.fold("live-now", "What is live right now, part by part", { ui.node("col", { key = "parts", gap = "md" }, nodes) }) else nil
+	return if #nodes > 0 then h.fold("live-now", "What is out right now, part by part", { ui.node("col", { key = "parts", gap = "md" }, nodes) }) else nil
 end
 
 --- Draws one entry into the list. One that cannot be drawn is said in a line, and hides none of the others.
@@ -420,7 +435,7 @@ function releases.view(vs, h): { any }
 	for i, name in data.names do
 		table.insert(filter, ui.button(name, { key = `f{i}`, size = "sm", on = vs.project == name, actions = { click = `project={name}` } }))
 	end
-	local nodes = { h.head("Releases", nil, { h.refresh() }), ui.node("row", { key = "filter", gap = "xs", wrap = true }, filter) }
+	local nodes = { h.head("Releases"), ui.node("row", { key = "filter", gap = "xs", wrap = true }, filter) }
 	if now - (data.readAt or now) > OLD_S * 1000 then
 		table.insert(nodes, words.muted(`Read at {words.clock(data.readAt)}, and not again since then.`))
 	end
@@ -515,6 +530,7 @@ function releases.view(vs, h): { any }
 	if live then
 		table.insert(nodes, live)
 	end
+	table.insert(nodes, h.links({}))
 	return { ui.node("col", { key = "page", gap = "lg", max = { w = "110ch" } }, nodes) }
 end
 
@@ -532,7 +548,21 @@ function releases.lines(data, h): (any, any)
 			table.insert(went, rows.row(`w{#went}`, e.title, "", words.dots({ words.when(e.at), e.project, names(e) }, 3), { ui.button("Show", { key = "show", size = "sm", variant = "quiet", actions = { click = `go=releases:{e.id}` } }) }))
 		end
 	end
-	return rows.group(h, "coming", "Coming up next", soon), rows.group(h, "live", "Went live", went)
+	return rows.group(h, "coming", "Coming up next", soon), rows.group(h, "live", "Went out", went)
+end
+
+function releases.known(vs, id: string)
+	for _, one in vs.data.entries do
+		if one.id == id and one.title then
+			return { title = one.title, line = words.dots({ one.project, words.when(one.at), if one.state ~= "live" then STATES[one.state][1] else nil }, 3), tone = if one.state ~= "live" and STATES[one.state][2] ~= "" then STATES[one.state][2] else nil }
+		end
+	end
+	for _, one in vs.data.coming do
+		if one.id == id then
+			return { title = one.title, line = words.dots({ one.project, one.waits }, 2) }
+		end
+	end
+	return nil
 end
 
 function releases.pick(vs, h, id: string)

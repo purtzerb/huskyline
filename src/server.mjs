@@ -14,6 +14,7 @@ import {createAlerts} from './alerts.mjs';
 import {createContradictions, inWords} from './contradictions.mjs';
 import {createGoogleAdmin} from './google-admin.mjs';
 import {makeBrief, shippedSince, shipping} from './brief.mjs';
+import {createChatWindow} from './chat-window.mjs';
 import {archiveChat, listChats, openChat} from './chats.mjs';
 import {createSeen, listCopies, removeCopy, reposOf} from './copies.mjs';
 import {createDateNight} from './date-night.mjs';
@@ -27,6 +28,8 @@ import {allLeads, covers, isMain, leadById, leadNamed, limitsOf, leadOf, MAIN, o
 import {createLeads, ownerOf} from './leads.mjs';
 import {listDemos} from './demos.mjs';
 import {createFixes, sharedOut} from './findings.mjs';
+import {createEvidence} from './evidence.mjs';
+import {readJsonFile} from './files.mjs';
 import {codeVersion, health} from './health.mjs';
 import {listQueue} from './heavy.mjs';
 import {lastRestart, restartDue} from './fsevents.mjs';
@@ -74,18 +77,25 @@ import {pickWork, readTasks, startInBackground, taskStates} from './tasks.mjs';
 import {ownRecords} from './settled-look.mjs';
 import {keyOf, syncMethods, syncSettings} from './sync.mjs';
 import {handedOver, isListening, readChat, sendToLead, tell} from './talk.mjs';
+import {clearBuilds} from './tidy-builds.mjs';
+import {clearTemp} from './tidy-temp.mjs';
 import {autoTidy, lastTidy, planTidy, saveTidy, tidyDaily, tidyNamed} from './tidy.mjs';
 import {add, change, isOpen, readList, startList} from './todos.mjs';
 import {clearPictures, liveMethods} from './live.mjs';
 import {clearAsked, KEPT} from './recall-asked.mjs';
 import {createViews} from './views.mjs';
 import {askAll, ignoredAlert, problemRows, slackSource, watchedSources} from './watch.mjs';
-import {BASE_URL, APP_NAME, DATA_DIR, dressed, feature, git, listNamed, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, storedName, TASKS, withOwnList} from './util.mjs';
+import {BASE_URL, APP_NAME, DATA_DIR, dressed, expand, feature, git, listNamed, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, storedName, TASKS, withOwnList} from './util.mjs';
 import {dropIdleWatches, freeWatchman} from './watchman.mjs';
+import {foldersAway, lookAtWorkDisk, pruneLinks, workTemp} from './work-disk.mjs';
 import {createDaemonSweep} from './daemons.mjs';
 import {createThen} from './then.mjs';
+import {createSubjects} from './subjects.mjs';
+import {createTalks} from './talks.mjs';
 import {tapsFor} from './taps.mjs';
+import {createThings} from './things.mjs';
 import {createTrain} from './train.mjs';
+import {createWaysApart} from './way-apart.mjs';
 import {thenParts} from './then-parts.mjs';
 import {createWork} from './work.mjs';
 import {allOffered} from './offered.mjs';
@@ -204,7 +214,20 @@ const removeNamed = async path => removeCopy(path, repos(), await chats());
 let tidying = null;
 const tidy = () => (tidying ??= (async () => {
   if (!feature('cleanup')) return null;
+  // Work on a volume that is away looks as if it were gone.
+  if (foldersAway().length) throw new Error('the volume for agents\' work is not there');
   const result = await autoTidy({areas: areas(), repos: repos(), chats, archiveChat});
+  if (SETTINGS.tidyTemp) {
+    result.temp = await clearTemp();
+    const folder = await workTemp();
+    if (folder) result.workTemp = await clearTemp({folder, all: true});
+  }
+  if (SETTINGS.workDisk) result.links = await pruneLinks();
+  if (SETTINGS.tidyBuilds) {
+    const {removed, problems} = await clearBuilds({roots: SETTINGS.tidyBuilds.map(expand)});
+    result.builds = removed.length;
+    result.problems.push(...problems);
+  }
   await saveTidy(LAST_TIDY, result);
   return result;
 })().finally(() => (tidying = null)));
@@ -227,7 +250,11 @@ const allNeeds = async () => {
 const clock = createJobWatch();
 // A copy started to try something out tells the real lead nothing.
 const ledger = createLedger();
-const jobs = createWork({choose: order => advice.choose(order), needs: allNeeds, batches: tasks, typed: () => owner.asks(), tellLead: async (...message) => (scheduled ? sendToLead(...message) : null)});
+/** How far everything really is, read by itself: git, the switches, the stores and which versions people run. */
+const evidence = createEvidence({areas});
+const startedAt = git(ROOT, ['rev-parse', 'HEAD']).then(c => c.trim(), () => null);
+const ways = createWaysApart({areas, evidence, own: {name: 'Huskyline', repo: ROOT}, running: () => startedAt});
+const jobs = createWork({ways, choose: order => advice.choose(order), needs: allNeeds, batches: tasks, typed: async () => [...(await owner.asks()), ...((await chatWindow?.asks()) ?? []), ...talks.asks()], tellLead: async (...message) => (scheduled ? sendToLead(...message) : null)});
 /** Agents that stand still are told to go on by the program of their lead's chat, which asks for it. */
 const nudges = createNudges({agents: async () => (await agents.list()).agents, waits: a => jobs.waits(a)});
 const aiPlans = createAiPlans({agents: async () => (await agents.list()).agents, lowered: ledger.lowered});
@@ -285,19 +312,89 @@ const machine = createMachine({areas, onUrgent: () => routines.soon('machine').c
 const machineWeb = machineService({machine});
 const memoryView = createMemoryView({memory, recall: createRecall({memory, records})});
 const showable = () => [TASKS, ...areas().flatMap(a => [...a.folders, ...a.repos, ...(a.demos ? [a.demos] : [])])];
-const shows = createShows({folders: showable});
+/** What goes on for months, with a talk of its own. What belongs to one stays as long as it does. */
+const subjects = createSubjects({lastSaid: key => talks.lastAt(key)});
+/** What was decided about each thing, in one record for all chats. */
+const things = createThings();
+const shows = createShows({folders: showable, stays: subjects.holding, decided: () => new Set(things.list().filter(t => t.decided.length).map(t => t.id))});
 /** Pictures and films of ideas stay as long as the idea. */
 const ideaFiles = createShows({folder: join(DATA_DIR, 'ideas'), folders: showable, keep: Infinity, path: '/idea'});
+/** What is said on a thing stays there: its messages reach the lead without filling the chat. */
+const quietly = {send: async (text, more) => (scheduled ? sendToLead(text, {...more, quiet: true}) : null), check: handedOver};
 const ideas = createIdeas({
   folder: DATA_DIR, projects: () => [...areas().map(a => a.name), 'Huskyline'], said: jobs.said, levelOf: async project => (await trust.standing(project)).level,
-  lead: {send: async (...message) => (scheduled ? sendToLead(...message) : null), check: handedOver}, requests: {make: jobs.requestAdd, stand: jobs.ideaRequests, stop: jobs.requestStop},
-  files: {...ideaFiles, open: request => ideaFiles.toggle(request, browser, BASE_URL)},
+  lead: quietly, requests: {make: jobs.requestAdd, stand: jobs.ideaRequests, stop: jobs.requestStop},
+  files: {...ideaFiles, look: request => ideaFiles.look(request, BASE_URL), open: request => ideaFiles.toggle(request, browser, BASE_URL)},
 });
-const ideasWeb = tapsFor('/ideas/', ideas.taps);
+/** A thing by its key, as its own page has it. */
+const LISTED = {
+  request: async id => {
+    const {open, done} = await jobs.requests();
+    const r = [...open, ...done].find(one => one.id === id);
+    return r && {title: r.title, project: r.project, line: [r.label, r.way?.line || r.line].filter(Boolean).join(' · ')};
+  },
+  need: async id => {
+    const n = (await allNeeds()).find(one => one.id === id);
+    return n && {title: n.question, project: n.project, line: n.background ?? ''};
+  },
+  /** By its list and its words, as the pane names it. */
+  todo: async id => {
+    const [area, ...text] = id.split('|');
+    const item = (await todos()).find(l => l.area === area)?.items.find(i => i.text === text.join('|'));
+    return item && {title: item.text, project: area, line: item.done ? 'Done' : ''};
+  },
+  release: async id => {
+    const {entries, coming} = await train.view();
+    const e = [...entries, ...coming].find(one => one.id === id);
+    return e && {title: e.title ?? 'A release', project: e.project, line: e.waits ?? ''};
+  },
+  subject: id => subjects.named(id),
+  show: async id => {
+    const {title, request, project} = await shows.named(id).catch(() => ideaFiles.named(id));
+    return {title, project, line: request ? `It belongs to ${request}` : ''};
+  },
+};
+/** An open talk asks for it every few seconds, and some of these lists take long to put together. */
+const NAMED_FOR = 20_000;
+const namedAt = new Map();
+const named = async key => {
+  const before = namedAt.get(key);
+  if (before && Date.now() - before.at < NAMED_FOR) return before.found;
+  const kind = key.slice(0, key.indexOf(':'));
+  const found = Object.hasOwn(LISTED, kind) && (await LISTED[kind](key.slice(kind.length + 1)));
+  if (!found) throw new Error(`There is no ${key}`);
+  for (const [old, {at}] of namedAt) if (Date.now() - at > NAMED_FOR) namedAt.delete(old);
+  namedAt.set(key, {at: Date.now(), found});
+  return found;
+};
+const talks = createTalks({things, ideas, lead: quietly, named});
+const ideasWeb = tapsFor('/ideas/', {
+  ...ideas.taps,
+  say: async request => {
+    const done = await ideas.taps.say(request);
+    talks.heard(`idea:${request.id}`, '', request.text);
+    return done;
+  },
+});
+/** The lead chat on the Chat page. While it is off nothing of it is there. */
+const chatWindow = feature('chatWindow') ? createChatWindow({browser}) : null;
 const owner = ownerService({
+  talks: {...talks.taps, ...subjects.taps},
   shows: {
     list: shows.list,
+    look: request => shows.look(request, BASE_URL),
+    offer: async request => ({text: (await shows.offer(request)).text || (await ideaFiles.offer(request)).text}),
     open: request => shows.toggle(request, browser, BASE_URL),
+    judge: async ({id, how, message}) => {
+      if (how === 'good') await talks.judge(`show:${id}`, message);
+      await shows.judge({id, how});
+      return {id};
+    },
+    back: async ({id, message}) => {
+      if (message) await talks.unjudge(`show:${id}`, message);
+      await shows.back({id});
+      return {id};
+    },
   },
   todos: () => todos(), needs: needs.list, work: () => METHODS.workView(), chats, decisions: records.decisions, senderOf: needs.senderOf,
   memory: async () => {
@@ -326,6 +423,11 @@ const sentryWatch = createSentryWatch({source: () => areas().flatMap(a => (a.sen
 /** What is wrong in production and in Sentry's staging, of one check or of all. */
 const inProduction = check => askAll(watchedSources(areas(), {alerts, sentryWatch, postHogWatch}).filter(s => !check || s.check === check));
 
+/** What is written about a state and does not agree with what was found. */
+const disagreements = async () => jobs.disagreements({
+  stores: areas().flatMap(a => ['apple', 'play'].flatMap(kind => (evidence.get(a, kind)?.counts ? [{project: a.name, name: kind, ...evidence.get(a, kind).value}] : []))),
+  notes: Object.entries(await readJsonFile(join(DATA_DIR, 'handover.json'), {})).map(([project, n]) => ({project, title: `Handover for ${project}`, text: n.text ?? ''})),
+});
 const routines = createRoutines({
   checks: {
     needs: {run: needsCheck(needs.fresh)},
@@ -333,12 +435,12 @@ const routines = createRoutines({
     agents: {run: agentsCheck(() => agents.list({all: true}), nudges.handled)},
     releases: {run: releasesCheck(releasing)},
     machine: {run: machineCheck(machine.findings)},
-    facts: {run: factsCheck({find: contradictions.find, overtaken: startPage.overtaken})},
+    facts: {run: factsCheck({find: contradictions.find, overtaken: startPage.overtaken, states: disagreements})},
     health: {run: healthCheck(async () => health({server: {state: 'up', version: VERSION}, chats: await chats()}))},
     crashes: {online: true, run: productionCheck(() => inProduction('crashes'))},
     errors: {online: true, run: productionCheck(() => inProduction('errors'))},
     alerts: {online: true, run: productionCheck(() => inProduction('alerts'))},
-    brief: {online: true, run: briefCheck(hours => METHODS.brief({hours}))},
+    brief: {online: true, run: briefCheck(hours => METHODS.brief({hours}), shows.unopened)},
     inbox: {run: inboxCheck(inboxSync)},
     sync: {start: inboxSync.start},
   },
@@ -352,8 +454,9 @@ const routines = createRoutines({
 
 /** Where every change stands on its way to the people. */
 const train = createTrain({
+  ways,
   tasks, ended: routines.ended, queue: listQueue, postHogWatch, asks: async project => (await trust.standing(project)).level !== 'trust',
-  needs: async () => (await needs.list()).open, approvals: async () => (({history, doing, doneToday}) => [...doing, ...doneToday, ...history])(await needs.list()), requested: () => jobs.requested(), naming: id => jobs.naming(id), kamal: alerts.deploys, runningCommit: async () => (await git(ROOT, ['rev-parse', 'HEAD'])).trim(),
+  needs: async () => (await needs.list()).open, approvals: async () => (({history, doing, doneToday}) => [...doing, ...doneToday, ...history])(await needs.list()), requested: () => jobs.requested(), naming: id => jobs.naming(id), kamal: alerts.deploys, runningCommit: () => startedAt,
 });
 /** The calendars as they are now, for the owner's own pane, which alone gets to see what is made of them. */
 const calendars = liveMethods({readSettings: syncSettings, folder: join(DATA_DIR, 'sync'), leadBy: async () => MAIN});
@@ -552,7 +655,7 @@ const METHODS = {
   buttons: () => allOffered(),
   /** `data` tells one user's server from another's, as every user of a Mac sees the same ports. */
   version: () => ({version: VERSION, startedAt: STARTED, pid: process.pid, data: DATA_DIR}),
-  now: async () => ({...(await now()), needsOwner: await needs.summary(), ...(await ideas.waiting().then(list => list.length && {ideasWaitForYourAnswer: list}, error => ({ideasWaitForYourAnswer: `Could not be read: ${error.message}`}))), work: await jobs.counts().catch(error => ({problem: error.message}))}),
+  now: async () => ({...(await now()), needsOwner: await needs.summary(), ...(await ideas.waiting().then(list => list.length && {ideasWaitForYourAnswer: list}, error => ({ideasWaitForYourAnswer: `Could not be read: ${error.message}`}))), ...(talks.waiting().length && {talksWaitForYourAnswer: talks.waiting()}), work: await jobs.counts().catch(error => ({problem: error.message}))}),
   map: async () => ({...(await checkMap(areas())), ...(await mapNight.status())}),
   mapStatus: mapNight.status,
   mapNote: request => addNote(request, {
@@ -595,6 +698,14 @@ const METHODS = {
   requests: async ({from} = {}) => jobs.requests(from ? await limitsOf(from) : undefined),
   /** Ideas: written, answered and moved by a lead; the owner's own taps come with their key, see `ideasWeb`. */
   ...Object.fromEntries(Object.entries(ideas.methods).map(([name, run]) => [name, async (request = {}) => run(request, await asLead(request.from))])),
+  /** The lead's answer in the talk of a thing, whatever it is, and what was decided there. */
+  thingSay: async (request = {}) => {
+    const done = await talks.methods.thingSay(request, await asLead(request.from));
+    if (request.text) await subjects.mentioned(done.id, request.text);
+    return done;
+  },
+  /** Makes a subject, or writes what runs in it and what belongs to it. */
+  subject: mainOnly(subjects.write),
   /** All of them, or one in full with "id", also as it was in an older "version". */
   ideas: async ({from, ...given} = {}) => {
     const asker = from ? await limitsOf(from) : undefined;
@@ -748,7 +859,7 @@ const sendView = async (req, res, name) => {
   res.end(same ? undefined : text);
 };
 
-const focus = createFocus({areas, needs: needs.list, chats, ideas: ideas.waiting});
+const focus = createFocus({areas, needs: needs.list, chats, ideas: ideas.waiting, talks: talks.waiting});
 
 // Any web page can reach a local port, so only this tool's own page and local programs may talk to it. The port in
 // Host may be another one: Tern on a phone loads these pages through a port of its own and passes the bytes on unchanged.
@@ -784,10 +895,11 @@ const answer = async (req, res, json) => {
   if (await machineWeb(req, res, pathname, {json, readBody})) return;
   if (await routinesWeb.handle(req, res, pathname, {json, readBody})) return;
   if (await trustWeb.handle(req, res, pathname, {json, readBody})) return;
-  if (await shows.handle(req, res, pathname)) return;
-  if (await ideaFiles.handle(req, res, pathname)) return;
+  if (await shows.handle(req, res, pathname, {readBody})) return;
+  if (await ideaFiles.handle(req, res, pathname, {readBody})) return;
   if (await ideasWeb(req, res, pathname, {json, readBody})) return;
   if (await owner.handle(req, res, pathname, {json, readBody})) return;
+  if (await chatWindow?.handle(req, res, pathname, {json, readBody})) return;
   if (await nightWeb(req, res, pathname, {json, readBody})) return;
   if (await requestsWeb(req, res, pathname, {json, readBody})) return;
   if (await firstRun.handle(req, res, pathname, {json, readBody})) return;
@@ -834,6 +946,7 @@ server.on('error', error => {
 // Known before the first question, which would else wait behind all that begins with the server.
 await views.load();
 server.listen(PORT, '127.0.0.1', () => {
+  chatWindow?.warm().catch(error => console.error(`The Chat page: ${error.message}`));
   if (smoke) {
     // Whoever tries it may be ended at any moment. Then this one goes too, with its copy of the data.
     const parent = process.ppid;
@@ -847,12 +960,19 @@ server.listen(PORT, '127.0.0.1', () => {
   // A test server leaves the Mac's own watches alone.
   tidyDaily(LAST_TIDY, tidy, scheduled && feature('watchman') ? dropWatches : undefined);
   // More often than the rest of the tidying, as it has to see for how long a daemon has done nothing.
+  if (scheduled && SETTINGS.workDisk) {
+    const lookAtDisk = clock.watched('Work disk', () => lookAtWorkDisk());
+    lookAtDisk();
+    setInterval(lookAtDisk, 3_600_000);
+  }
   if (scheduled && feature('daemons')) setInterval(clock.watched('Daemons', () => endDaemons()), 5 * 60_000);
   if (scheduled && feature('daemons')) setInterval(clock.watched('Idle servers', () => endIdleServers()), 5 * 60_000);
   if (scheduled && feature('fsevents')) setInterval(clock.watched('fseventsd', () => freeFsevents()), 5 * 60_000);
   needs.start();
   backupDaily();
-  shows.clean().catch(error => console.error('What was shown long ago could not be deleted:', error.message));
+  const clearShown = clock.watched('What was shown', () => Promise.all([shows.clean(), ideaFiles.clean()]));
+  clearShown();
+  setInterval(clearShown, 24 * 3_600_000);
   const pictures = clock.watched('Pictures', () => Promise.all([clearPictures(), clearAsked(undefined, {olderThan: KEPT})]));
   pictures();
   setInterval(pictures, 3_600_000);
@@ -862,6 +982,9 @@ server.listen(PORT, '127.0.0.1', () => {
   // The copy of the guard that chats use goes with this version, where it was set up.
   if (scheduled && existsSync(guardFolder())) placeGuard().then(() => trust.tellGuard()).catch(error => console.error(`Permissions: ${error.message}`));
   if (scheduled) {
+    const look = clock.watched('States', () => evidence.refresh());
+    evidence.load().then(look);
+    setInterval(look, 60_000);
     // Measured first, so that the first routine does not call the Mac unmeasured.
     machine.start().finally(() => {
       startRoutines();
@@ -869,6 +992,7 @@ server.listen(PORT, '127.0.0.1', () => {
     });
     startWork();
     setInterval(clock.watched('Ideas', () => ideas.tick()), 15_000);
+    setInterval(clock.watched('Talks', () => talks.tick()), 15_000);
     setInterval(clock.watched('Night shift', () => night.tick()), 5 * 60_000);
     if (feature('map')) startMapNight();
     const grow = clock.watched('Memory', () => firstRun.memory.tick());

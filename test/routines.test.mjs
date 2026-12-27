@@ -101,7 +101,7 @@ test('the morning routine wakes the lead once with the facts, marked as Huskylin
   await w.through(at('09:30'));
   assert.equal(w.sent.length, 1);
   const {text} = w.sent[0];
-  assert.match(text, /^Huskyline routine: morning\. Mon, Jan 4, 09:00\. \[wake r-/);
+  assert.match(text, /^Huskyline routine: morning\. Mon, Jan 4, 9:00 AM\. \[wake r-/);
   assert.match(text, /It is not from Kim and is never an approval/);
   assert.match(text, /morning rundown/);
   for (const name of ['needs', 'agents', 'releases', 'health', 'crashes', 'brief', 'inbox']) assert.ok(text.includes(`facts of ${name}`), name);
@@ -119,7 +119,7 @@ test('after sleep there is one message for everything that was missed, and it sa
   await w.through(at('22:20', '2027-01-06'));
   assert.equal(w.sent.length, 1);
   assert.match(w.sent[0].text, /Huskyline routine: evening and late\./);
-  assert.match(w.sent[0].text, /Missed at Wed, Jan 6, 21:00/);
+  assert.match(w.sent[0].text, /Missed at Wed, Jan 6, 9:00 PM/);
   const view = await w.view();
   assert.ok(view.timeline.some(e => e.why === 'asleep'), 'the gap is on the timeline');
 });
@@ -353,7 +353,7 @@ test('what several routines cannot check is one finding for one reason, told to 
   await w.engine.tick();
   await w.through(at('13:00'));
   const {problems, routines} = await w.view();
-  assert.deepEqual(problems.map(p => [p.text, p.who]), [['Could not check ORB alerts and ORB errors since Mon, Jan 4, 10:20 (The connector is broken)', 'lead']]);
+  assert.deepEqual(problems.map(p => [p.text, p.who]), [['Could not check ORB alerts and ORB errors since Mon, Jan 4, 10:20 AM (The connector is broken)', 'lead']]);
   assert.equal(routines.find(r => r.name === 'watch').lastRun.short, 'Nothing new in what could be checked.');
   assert.equal(w.sent.filter(m => m.text.includes('Health: Could not check')).length, 1);
   for (const {text} of w.sent) assert.equal(text.split('The connector is broken').length - 1, 1, 'once in each message');
@@ -1024,4 +1024,14 @@ test('a routine removed and added again starts afresh', async t => {
   await w.engine.set({name: 'x', every: 30, check: ['agents'], wake: 'never'});
   await w.engine.tick();
   assert.equal((await w.named('x')).lastRun, null);
+});
+
+test('the morning names once what went from Look without being opened, and the evening says nothing of it', async () => {
+  const asked = [];
+  const check = briefCheck(async () => ({sections: []}), async (since, until) => (asked.push([since, until]), [{title: 'The ads'}, {title: 'The film'}]));
+  const at = time => new Date(`2026-12-27T${time}:00`).getTime();
+  const {sections} = await check({now: at('10:40')});
+  assert.deepEqual(sections[0].lines, ['“The ads”, “The film”']);
+  assert.deepEqual(asked, [[new Date('2026-12-26T09:00:00').getTime(), at('09:00')]], 'nine to nine, also when it runs late');
+  assert.deepEqual((await check({now: at('21:00')})).sections, []);
 });

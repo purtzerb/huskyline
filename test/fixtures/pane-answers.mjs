@@ -37,7 +37,11 @@ const train = {
     {id: 'Walnut:c', project: 'Walnut', at: NOW - 15 * DAY, title: 'The map opens where you are', more: 3, inner: 4, state: 'back', parts: [{name: 'App', at: NOW - 15 * DAY, state: 'back'}]},
   ],
   projects: [
-    {name: 'Walnut', parts: [{name: 'App', live: {at: NOW - 12 * MINUTE}}, {name: 'Website', live: {at: NOW - 20 * MINUTE}}], stores: [{name: 'App Store', version: '1.6.0'}, {name: 'Google Play', version: '1.6.1'}]},
+    {name: 'Walnut', parts: [{name: 'App', live: {at: NOW - 12 * MINUTE}}, {name: 'Website', live: {at: NOW - 20 * MINUTE}}], stores: [{name: 'App Store', version: '1.6.0'}, {name: 'Google Play', version: '1.6.1'}], path: {
+      reach: 'The newest app update reaches iPhone version 1.6.1, Android version 1.6.1. 6 of 40 active people have such a version (iPhone 2 of 25, Android 4 of 15)',
+      stores: [{place: 'App Store', state: 'done', text: '1.6.1 is out since Dec 25, 1:00 PM, for everybody'}, {place: 'Google Play', state: 'done', text: '1.6.1 is out since Dec 24. For which share of people is not known'}],
+      minimum: [{phone: 'iPhone', is: 'not known', could: '1.6.1', older: 23, says: 'Better wait: 23 of 25 active people run something older and would see only the update screen'}, {phone: 'Android', is: '1.5.3', could: '1.6.1', older: 11, says: 'Better wait: 11 of 15 active people run something older and would see only the update screen'}],
+    }},
     {name: 'ORB', parts: [{name: 'Admin and portal', live: {at: midnight - 11 * HOUR}}, {name: 'Plant catalog', problem: 'The repo could not be reached'}], stores: []},
   ],
 };
@@ -84,15 +88,24 @@ export const FAKE = {
   tasks: {},
   leads: {leads: [{id: 'main', name: 'Main', main: true, projects: [], notes: '', open: true, waits: 0}]},
   requests: {
-    projects: [{name: 'Walnut', open: 3}, {name: 'ORB', open: 1}, {name: 'Personal', open: 0}, {name: 'Misc', open: 1}],
+    projects: [{name: 'Walnut', open: 6}, {name: 'ORB', open: 1}, {name: 'Personal', open: 0}, {name: 'Misc', open: 1}],
     open: [
       {id: 'r-000001', title: 'The map opens faster', project: 'Walnut', state: 'built', label: 'Being built', line: 'Built; the test on both phones comes next.', place: 1, at: NOW - 3 * HOUR, since: NOW - 3 * HOUR, urgent: true, later: false, unseen: false, over: false, words: [{at: NOW - 3 * HOUR, text: 'the map takes forever to open, any way we can speed that up?'}, {at: NOW - HOUR, text: 'still slow on my phone'}], steps: [{text: 'Finding out why the map opens slowly.', state: 'done', at: NOW - 2 * HOUR, work: 'w-000009'}, {text: 'Making the map open faster.', state: 'It runs the tests.', at: NOW - HOUR, work: 'w-000001'}]},
       {id: 'r-000002', title: 'Larger pictures on the visit page', project: 'Walnut', state: 'look', label: 'Ready to look at', line: 'The pictures fill the page now.', at: NOW - 5 * HOUR, since: NOW - 20 * MINUTE, urgent: false, later: false, unseen: true, over: true, words: [{at: NOW - 5 * HOUR, text: 'make the pictures bigger on the visit page'}], result: {text: 'The pictures fill the page now.', link: 'https://example.com', at: NOW - 20 * MINUTE}, steps: []},
+      {id: 'r-000007', title: 'A map in winter colors', project: 'Walnut', state: 'checked', label: 'Out, switched off', line: 'It is switched on once you have seen the pictures.', place: 3, at: NOW - 9 * HOUR, since: NOW - 9 * HOUR, urgent: false, later: false, unseen: false, over: false, words: [{at: NOW - 9 * HOUR, text: 'the map in winter colors would be nice'}], steps: [],
+        way: {key: 'off', label: 'Out, switched off', line: 'Out since 4:30 PM, but nobody can use it yet.', steps: [
+          {place: 'Website', state: 'done', text: 'Out since 2:46 PM'}, {place: 'App, over the air', state: 'done', text: 'iPhone and Android since 4:30 PM, only for version 1.6.1'},
+          {place: 'App Store', state: 'wait', text: '1.6.0 is out since Dec 20, 9:00 AM, for everybody. 1.6.1 waits for Apple to review it; uploaded Dec 24, 5:00 PM; sent in Dec 24, 6:00 PM'},
+          {place: 'Google Play', state: 'done', text: '1.6.1 is out since Dec 24. For which share of people is not known'}, {place: 'Switch: winter map', state: 'off', text: 'Off for everybody'},
+          {place: 'People who have it', state: 'done', text: '6 of the 40 active in the last 14 days: iPhone 2 of 25 and Android 4 of 15'}, {place: 'Oldest version let in', state: 'unknown', text: 'Not checked since 3:10 PM'},
+        ]}},
+      {id: 'r-000008', title: 'The price stands on the first page', project: 'Walnut', state: 'done', label: 'Live for some', live: true, line: '', at: NOW - 8 * HOUR, since: NOW - 2 * HOUR, urgent: false, later: false, unseen: true, over: true, words: [{at: NOW - 8 * HOUR, text: 'show the price first'}], steps: [], way: {key: 'some', label: 'Live for some', line: '6 of 40 active people have it: they need app version 1.6.1.', steps: [{place: 'App, over the air', state: 'done', text: 'iPhone and Android since 12:36 PM, only for version 1.6.1'}]}},
+      {id: 'r-000009', title: 'A photo of each bed', project: 'Walnut', state: 'done', label: 'Not checked since 3:10 PM', line: '', at: NOW - 7 * HOUR, since: NOW - 3 * HOUR, urgent: false, later: false, unseen: true, over: true, words: [{at: NOW - 7 * HOUR, text: 'a photo of each bed'}], steps: [], way: {key: 'unknown', label: 'Not checked since 3:10 PM', line: 'It is out since 12:36 PM, but whether it is switched on was not checked.', steps: [{place: 'Switch: bed photo', state: 'unknown', text: 'Not checked since 3:10 PM'}]}},
       {id: 'r-000003', title: 'Reminders on weekends', project: 'Walnut', state: 'needs', label: 'Needs you', line: 'Should reminders for unpaid invoices go out on weekends too?', need: 'need-1a', place: 2, at: NOW - 6 * HOUR, since: NOW - 6 * HOUR, urgent: false, later: false, unseen: false, over: false, words: [{at: NOW - 6 * HOUR, text: 'people forget to pay, send a reminder'}], steps: []},
       {id: 'r-000004', title: 'Compare the two hosting offers', project: 'ORB', state: 'waiting', label: 'Waiting', line: 'It gets its turn after those above it.', place: 1, at: NOW - HOUR, since: NOW - HOUR, urgent: false, later: false, unseen: false, over: false, words: [{at: NOW - HOUR, text: 'which host is cheaper for us?'}], steps: []},
       {id: 'r-000005', title: 'A stand for the tablet', project: 'Misc', state: 'waiting', label: 'Waiting', line: 'Put off for later.', at: NOW - 2 * DAY, since: NOW - 2 * DAY, urgent: false, later: true, unseen: false, over: false, words: [{at: NOW - 2 * DAY, text: 'print me a stand some day'}], steps: []},
     ],
-    done: [{id: 'r-000006', title: 'A refund shows at once', project: 'Walnut', state: 'done', label: 'Done', live: true, line: '', at: NOW - DAY, since: NOW - 4 * HOUR, urgent: false, later: false, unseen: false, over: true, words: [{at: NOW - DAY, text: 'a refund has to show right away'}], steps: []}],
+    done: [{id: 'r-000006', title: 'A refund shows at once', project: 'Walnut', state: 'done', label: 'Live for everyone', live: true, way: {key: 'everyone', label: 'Live for everyone', line: 'Since 9:12 AM.', steps: [{place: 'Website', state: 'done', text: 'Out since 9:12 AM'}]}, line: '', at: NOW - DAY, since: NOW - 4 * HOUR, urgent: false, later: false, unseen: false, over: true, words: [{at: NOW - DAY, text: 'a refund has to show right away'}], steps: []}],
     more: 0,
   },
   workView: {
@@ -219,7 +232,9 @@ export const IDEA = {
 /** What only Kim's own pane may ask for, by its path. */
 export const FAKE_OWNER = {
   // Set up long ago.
-  '/owner/shows': {shows: []}, '/owner/show-open': {open: true},
+  '/owner/shows': {shows: []}, '/owner/show-judge': {id: ''}, '/owner/show-back': {id: ''}, '/owner/show-open': {open: true}, '/owner/show-look': {at: 'http://127.0.0.1:1/look/x/y'},
+  '/owner/subjects': {subjects: []}, '/owner/subject-add': {id: 'subject:garden'}, '/owner/talk-list': {talks: []}, '/owner/talk-say': {id: ''}, '/owner/talk-seen': {id: ''},
+  '/owner/talk': {id: 'request:r-000002', title: 'Larger pictures on the visit page', line: 'Being built', talk: [], earlier: 0, waits: false, held: false, seenAt: 0, stands: '', decided: [], open: []},
   '/first/view': {step: 'done', busy: null, work: [], offers: [], screens: []},
   '/owner/sources': {sources: [
     {key: 'mail:kim@walnut.example', kind: 'mail', name: 'Mail', who: 'kim@walnut.example', project: 'Walnut', on: true, okAt: NOW - 12 * MINUTE, late: false},

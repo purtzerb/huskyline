@@ -61,14 +61,25 @@ function about.sentence(at: string): any?
 	return if (kept("visits")[name] or 0) < KNOWN then ui.node("text", { key = "about", spans = { ui.span(text.line, "muted") } }) else nil
 end
 
---- The pop-up behind "?".
-function about.pop(at: string, title: string, h): any
+--- The pop-up behind "?". `more` is what the page itself has to offer there.
+function about.pop(at: string, title: string, h, more: any?): any
 	local text = about.of(at)
-	return h.pop("help", title, {
+	if not text then
+		return h.pop("help", title, { h.refresh() })
+	end
+	local states = {}
+	for i, line in text.states or {} do
+		local word, meaning = string.match(line, "^([^:]+):%s*(.+)$")
+		states[i] = ui.text({ ui.span(`{word}: `, "strong"), ui.span(meaning or "") })
+	end
+	return h.pop("help", title, words.nodes(
 		words.plain(text.what),
 		ui.node("col", { gap = "xs" }, { ui.text({ ui.span("What you can do", "muted strong") }), words.plain(text.can) }),
 		ui.node("col", { gap = "xs" }, { ui.text({ ui.span("Example", "muted strong") }), words.plain(text.example) }),
-	})
+		if text.states then ui.node("col", { gap = "xs" }, { ui.text({ ui.span("What the states mean", "muted strong") }), table.unpack(states) }) else nil,
+		more,
+		h.refresh()
+	))
 end
 
 return about

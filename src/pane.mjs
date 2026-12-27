@@ -1,12 +1,12 @@
 import {ternSessions} from './chats.mjs';
 import {LEAD_FOLDER} from './lead.mjs';
-import {BASE_URL, run, TERN} from './util.mjs';
+import {askTern, BASE_URL} from './util.mjs';
 
 export const PANE_URL = `${BASE_URL}/agents`;
 
 /** One step with Tern's browser blocks. */
 export const browser = async op => {
-  const out = JSON.parse(await run(TERN, ['browser', JSON.stringify(op)], {allowFailure: true, timeout: 10_000}) || '{}');
+  const out = JSON.parse(await askTern(['browser', JSON.stringify(op)], {allowFailure: true, timeout: 10_000}) || '{}');
   if (!out.ok) throw new Error(out.error?.message ?? 'Tern did not answer. Is it running?');
   return out.ok;
 };
@@ -15,7 +15,7 @@ export const browser = async op => {
 export const focusedBlock = sessions => sessions.find(s => s.shown)?.tabs.find(t => t.shown)?.blocks.find(b => b.focused)?.id;
 
 /** Opens the agents pane to the right of the lead chat and leaves the keyboard where it was. */
-export const openAgentsPane = async ({tern = {sessions: ternSessions, browser, focus: id => run(TERN, ['focus', String(id)])}} = {}) => {
+export const openAgentsPane = async ({tern = {sessions: ternSessions, browser, focus: id => askTern(['focus', String(id)])}} = {}) => {
   const {blocks = []} = await tern.browser({op: 'blocks'});
   if (blocks.some(b => b.url?.split('#')[0] === PANE_URL)) return {opened: 'The agents pane is already open'};
   const sessions = await tern.sessions();

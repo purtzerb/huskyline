@@ -6,7 +6,7 @@ local words = require("./words")
 
 local NAMED = 2
 
-local plans = { id = "plans", label = "AI plans", title = "AI plans" }
+local plans = { id = "plans", behind = "system", label = "AI plans", title = "AI plans" }
 
 function plans.new()
 	return { busy = false }
@@ -53,7 +53,7 @@ end
 
 function plans.view(vs, h): { any }
 	local data = vs.data
-	local nodes = { h.head("AI plans", nil, { h.refresh() }) }
+	local nodes = { h.head("AI plans") }
 	table.insert(nodes, words.plain(data.verdict.text, "strong"))
 	if data.using then
 		table.insert(nodes, words.plain(data.using))

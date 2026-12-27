@@ -10,6 +10,10 @@ local connections = require("./connections")
 local starts = require("./starts")
 local compose = require("./compose")
 local look_at = require("./look")
+local sheet = require("./sheet")
+local talk = require("./talk")
+local beside = require("./beside")
+local thing = require("./thing")
 local line = require("./line")
 local server = require("./server")
 local words = require("./words")
@@ -42,6 +46,8 @@ local REDRAW_MS = 60_000
 local TOUCHED_MS = 10_000
 --- From this many columns on, a list and what is picked in it stand side by side.
 local WIDE_COLS = 100
+--- From here on a talk has room for a narrow column beside it, as in half the window of a Mac.
+local SIDE_COLS = 84
 --- And from this many, about 1100 points, a page of short things has two columns.
 local BROAD_COLS = 138
 
@@ -51,6 +57,9 @@ local TIGHT_COLS = 40
 --- limit is only passed when the width is this many beyond it, and stays there this long.
 local LIMIT_GAP = 6
 local SETTLE_MS = 2_000
+
+--- More than ever stand above a page.
+local NEWS_MOST = 10
 
 local shell = {}
 local TABS = require("./views")
@@ -64,6 +73,8 @@ for _, tab in TABS do
 	end
 end
 
+local SYSTEM = TABS[#TABS]
+
 local instances = {}
 local is_visible: (number) -> boolean
 
@@ -76,10 +87,19 @@ local function running(pane: number): boolean
 	return false
 end
 
+--- Where they are: "view" or "view/part".
+local function place(s): string
+	local view = BY_ID[s.tab]
+	return if view.parts then `{s.tab}/{s.views[s.tab].part}` else s.tab
+end
+
+--- What stands below a tab: its views, and a view with parts as each of those.
 local function subs(s, tab): { any }
 	local list = {}
 	for _, view in tab.views do
-		if view.parts then
+		if view.behind and not tab.all then
+			continue
+		elseif view.parts then
 			for _, part in view.parts(s.views[view.id]) do
 				table.insert(list, { at = `{view.id}/{part.id}`, label = part.label, icon = part.icon })
 			end
@@ -88,6 +108,39 @@ local function subs(s, tab): { any }
 		end
 	end
 	return list
+end
+
+--- What stands on top of a tab: one word for each view, and in a second row the parts of the one they are on.
+local function sub_rows(s, tab): ({ any }, { any })
+	local first, second, words_of = {}, {}, {}
+	local here = BY_ID[s.tab]
+	for _, view in tab.views do
+		if view.behind then
+			continue
+		end
+		local word = view.under or view.label
+		local on = view == here or here.behind == view.id
+		if not words_of[word] then
+			words_of[word] = { at = view.id, label = word, on = false }
+			table.insert(first, words_of[word])
+		end
+		words_of[word].on = words_of[word].on or on
+	end
+	-- A page behind another stands with the ones that go by the same name.
+	local near, name = {}, here.under or here.label
+	for _, view in tab.views do
+		if (view.under or view.label) == name then
+			table.insert(near, view)
+		end
+	end
+	for _, sub in subs(s, if here.behind then { views = near, all = true } else tab) do
+		local view = BY_ID[string.match(sub.at, "^[%w%-]+") :: string]
+		if (view.under or view.label) == name then
+			sub.on = sub.at == place(s)
+			table.insert(second, sub)
+		end
+	end
+	return first, second
 end
 
 --- What the chosen one of them is called.
@@ -255,6 +308,14 @@ local function helpers(s, cx)
 		compose.changed(s, name)
 	end
 
+	--- Puts something where the cursor stands, as if it was pasted there.
+	function h.insert(name: string, text: string)
+		local f = s.fields[name] or field.new()
+		s.fields[name] = f
+		field.key(f, { name = "paste", text = text })
+		compose.changed(s, name)
+	end
+
 	--- Puts a text in a field that was there before they typed, so there is nothing to undo.
 	function h.fill(name: string, text: string)
 		s.fields[name] = field.new(text)
@@ -319,10 +380,14 @@ local function helpers(s, cx)
 		return compose.bubble(s, h, name, there)
 	end
 
-	--- To the end of the page, where the newest of a talk stands: once it is drawn.
+	--- To the end of the page, where the newest of a talk stands: once it is drawn. What lies over the page moves alone.
 	function h.to_end()
 		tern.timer(60, function()
-			if s.page and not s.closed then
+			if s.closed then
+				return
+			elseif s.sheet.thing then
+				cx:frame({ { "reveal", "layer.sheet.body.talk.end", "nearest" } })
+			elseif s.page then
 				cx:frame({ { "scroll", `main.{s.page}`, "end" } })
 			end
 		end)
@@ -386,6 +451,15 @@ local function helpers(s, cx)
 		cx:frame({ { "reveal", id, "start" } })
 	end
 
+	--- The page begins at this part of it, once it is drawn.
+	function h.start_at(key: string)
+		tern.timer(80, function()
+			if s.page and not s.closed then
+				h.reveal(`main.{s.page}.{key}`)
+			end
+		end)
+	end
+
 	--- A button that brings up a field to write in. A phone shows its keyboard only when a finger touches a field, so one that nobody
 	--- sees lies over the button (tern/pane.css); the click then goes to what holds both.
 	function h.raising(act: string, value: string, role: string?, label: string, opts): any
@@ -401,7 +475,7 @@ local function helpers(s, cx)
 	function h.start_typing(name: string, at: string)
 		h.render()
 		tern.timer(80, function()
-			local id = if string.sub(at, 1, 5) == "dock." then at else `main.{s.page}.{at}`
+			local id = if string.sub(at, 1, 5) == "dock." or string.sub(at, 1, 6) == "layer." then at else `main.{s.page}.{at}`
 			s.focus, s.focus_id = name, id
 			cx:frame({ { "focus", id } })
 			h.in_sight()
@@ -415,6 +489,18 @@ local function helpers(s, cx)
 			s.focus = nil
 			cx:frame({ { "focus", tern.json.null } })
 		end
+	end
+
+	--- The way to the pages behind this one, at its end: `{ { "jobs", "Running work" } }`.
+	function h.links(list: { { string } }): any
+		local buttons = {}
+		if TAB_OF[s.tab].id == "work" then
+			table.insert(list, { "system", "System and Memory", "gear" })
+		end
+		for i, one in list do
+			buttons[i] = ui.button(one[2], { key = `k{i}`, size = "sm", variant = "quiet", icon = one[3] or "arrow-right", actions = { click = `sub={one[1]}` } })
+		end
+		return ui.node("row", { key = "links", gap = "xs", wrap = true }, buttons)
 	end
 
 	--- The name of something, what is known about it, and its buttons.
@@ -437,6 +523,9 @@ local function helpers(s, cx)
 				if buttons then ui.node("row", { key = "end", gap = "sm" }, buttons) else nil
 			))
 		end
+		if told and not sentence and not buttons and (not meta or meta == "") then
+			return ui.node("col", { key = "named", hidden = true }, {})
+		end
 		local top = if told then h.heading("", meta, buttons) else h.heading(title, meta, buttons, tone)
 		return if sentence then ui.node("col", { key = "named", gap = "xs" }, { top, sentence }) else top
 	end
@@ -449,7 +538,7 @@ local function helpers(s, cx)
 
 	--- A window over the pane; on the phone it comes up from the bottom. Esc or a tap beside it closes it.
 	function h.pop(key: string, title: string, nodes: { any }): any
-		return ui.node("overlay", { key = key, head = { ui.span(title) }, modal = true, size = if h.wide then "sm" else 0.6, side = if h.wide then nil else "bottom", actions = { outside = "pop=" } }, {
+		return ui.node("overlay", { key = key, role = "huskyline.pop", head = { ui.span(title) }, modal = true, size = if h.wide then "sm" else 0.6, side = if h.wide then nil else "bottom", actions = { outside = "pop=" } }, {
 			ui.node("col", { key = "in", gap = "md" }, nodes),
 			ui.button("Close", { key = "close", variant = "quiet", actions = { click = "pop=" } }),
 		})
@@ -464,6 +553,119 @@ local function helpers(s, cx)
 		return s.look
 	end
 
+	--- Opens a thing over the page: `{ id = "kind:id", title, files = { { kind, file or blob, label } }, at }`, see `sheet.luau`.
+	function h.sheet(thing)
+		h.stop_typing()
+		s.pop = nil
+		local under = s.sheet.thing
+		if under and under.id ~= thing.id then
+			under.at = s.sheet.at
+			sheet.close(s.sheet, h)
+			table.insert(s.sheet.before, under)
+		end
+		sheet.open(s.sheet, h, thing)
+		h.render()
+	end
+
+	--- The card of a thing and its title.
+	local function card_of(id: string): (any?, string?)
+		local kind, rest = thing.of(id)
+		if not kind then
+			return nil
+		elseif not kind.view then
+			if not s.look.shape then
+				if not s.look.asked then
+					s.look.asked = true
+					look_at.load(s.look, h, h.render)
+				end
+				return if s.look.problem then nil else thing.waits(id)
+			end
+			local known, still = look_at.known(s.look, h, rest)
+			if not known then
+				return nil
+			end
+			return thing.card(id, known, h.tap("show", rest), still), known.title
+		end
+		local vs = s.views[kind.view]
+		if not vs.data then
+			-- Read ahead, but it may be needed before its turn. What could not be read is not there.
+			if not s.tried[kind.view] then
+				h.reload(kind.view)
+			end
+			return if s.problems[kind.view] then nil else thing.waits(id)
+		end
+		local known = BY_ID[kind.view].known(vs, rest)
+		if not known then
+			return nil
+		end
+		known.new = known.new or talk.new_in(s.sheet.talk, id)
+		return thing.card(id, known, `thing={id}`), known.title
+	end
+
+	--- The small card of a thing, for wherever it is named. Nil when it is gone, or is none.
+	function h.card(id: string): any?
+		return (card_of(id))
+	end
+
+	--- What the lead wrote, with each thing it names in it, as in [[request:r-000002]], by its title there and as a card below. `plain`
+	--- draws it without Markdown.
+	function h.said(text: string, plain: boolean?): any
+		local cards, titles = {}, {}
+		local shown = string.gsub(text, "%[%[(%l+:[^%[%]\n]+)%]%]", function(id)
+			if not thing.of(id) then
+				return nil
+			elseif titles[id] == nil then
+				local card, title = card_of(id)
+				table.insert(cards, card)
+				-- What is gone has a name no more, and its number says nothing to them.
+				titles[id] = title or (if card then "…" else "something that is gone")
+			end
+			return if plain then titles[id] else (string.gsub(titles[id], "[%p]", "\\%0"))
+		end)
+		local drawn = if plain then words.plain(shown) else words.markdown(shown)
+		return if #cards > 0 then ui.node("col", { key = "named", gap = "sm" }, { drawn, table.unpack(cards) }) else drawn
+	end
+
+	--- Opens what such a card names: over the page with its talk, or its page when there is no talk of it.
+	function h.open_thing(id: string)
+		local kind, rest = thing.of(id)
+		if not kind then
+			return
+		elseif not kind.view then
+			look_at.load(s.look, h, function()
+				if look_at.known(s.look, h, rest) then
+					look_at.tap(s.look, h, rest)
+				else
+					-- A picture of an idea, or one that is gone: its talk is still there.
+					h.sheet({ id = id, title = "", files = {} })
+				end
+			end)
+		elseif kind.talk then
+			local vs = s.views[kind.view]
+			if not vs.data then
+				h.reload(kind.view)
+			end
+			local known = vs.data and BY_ID[kind.view].known(vs, rest)
+			local above = BY_ID[kind.view].above
+			h.sheet({ id = id, title = known and known.title or "", files = {}, page = if kind.talk ~= "" then kind.talk else nil, above = above and function()
+				return above(vs, h, rest)
+			end })
+		else
+			h.go(kind.view, rest)
+		end
+	end
+
+	--- The way to the talk of a thing from where all else about it stands.
+	function h.talk_button(id: string): any
+		local new = talk.new_in(s.sheet.talk, id)
+		return ui.button(if new then "The lead answered" else "Talk about it", { key = "talk", size = "sm", icon = "message", variant = if new then "primary" else nil, actions = { click = `thing={id}` } })
+	end
+
+	--- The pictures that were read already.
+	function h.sheets()
+		return s.sheet
+	end
+
 	function h.show_pop(name: string)
 		s.pop = name
 	end
@@ -474,7 +676,7 @@ local function helpers(s, cx)
 
 	--- The button that reads a page again.
 	function h.refresh()
-		return ui.button("", { key = "refresh", icon = "repeat", title = "Refresh", busy = s.loading[s.tab] ~= nil and s.asked, actions = { click = "refresh" } })
+		return ui.button("Read it anew", { key = "refresh", icon = "repeat", busy = s.loading[s.tab] ~= nil and s.asked, actions = { click = "refresh" } })
 	end
 
 	--- Asks once more before `go` runs.
@@ -535,6 +737,11 @@ local function helpers(s, cx)
 		end
 	end
 
+	--- Looks for something in one view alone.
+	function h.seek(id: string, text: string)
+		BY_ID[id].find(s.views[id], h, text)
+	end
+
 	--- What another view knows, for a view that shows a card of it.
 	--- What was answered or allowed changes what empty tabs offer.
 	function h.starts_again()
@@ -552,7 +759,19 @@ local function helpers(s, cx)
 
 	--- How many things wait for the owner in another view.
 	function h.count(id: string): number
-		return BY_ID[id].count(s.views[id]) or 0
+		local view = BY_ID[id]
+		return view.count and view.count(s.views[id]) or 0
+	end
+
+	--- The views behind this one.
+	function h.behind(): { any }
+		local list = {}
+		for _, view in VIEWS do
+			if view.behind == s.tab then
+				table.insert(list, view)
+			end
+		end
+		return list
 	end
 
 	--- Reads a view again. `asked` when the owner wants it now, and not only the clock.
@@ -621,8 +840,13 @@ function look(s, h, asked: boolean?)
 	look_in(s, h, if h.visible() then BY_ID[s.tab].every or LOOK_MS else LOOK_HIDDEN_MS)
 	h.reload(s.tab, asked)
 	line.load(s.line, h)
+	talk.load(s.sheet.talk, h)
 	if asked then
 		leads.load(s.leads, h)
+	end
+	if BY_ID[s.tab].talk then
+		-- Who works stands beside it.
+		h.reload("agents")
 	end
 	if s.tab ~= "needs" then
 		-- Its number stands on the tab.
@@ -683,13 +907,6 @@ local function show(s, h, tab: string)
 	end
 end
 
---- What stands below a tab: its views, and a view with parts as each of those. A name is "view" or "view/part".
-
-local function place(s): string
-	local view = BY_ID[s.tab]
-	return if view.parts then `{s.tab}/{s.views[s.tab].part}` else s.tab
-end
-
 --- Goes to such a place. False when there is none of that name.
 local function go(s, h, at: string): boolean
 	local id, part = string.match(at, "^([%w%-]+)/?(.*)$")
@@ -713,6 +930,8 @@ local function body(s, h, view): { any }
 	if not vs.data then
 		if not problem then
 			return { ui.node("skeleton", { key = "body", shape = "rows", rows = 5 }) }
+		elseif view.lost then
+			return view.lost(vs)
 		end
 		return { ui.node("empty", { key = "body", icon = "warn", tone = "error", title = "Huskyline is not responding", text = problem }, {
 			ui.button("Start it", { busy = s.starting, actions = { click = "start" } }),
@@ -722,17 +941,41 @@ local function body(s, h, view): { any }
 	if s.aged[view.id] and not problem then
 		table.insert(nodes, 1, words.muted(`This is from {words.ago(s.aged[view.id])}.`))
 	end
-	if problem then
+	if problem and not view.lost then
 		table.insert(nodes, 1, ui.text({ ui.span("No connection to Huskyline, so this may be old. What you type is kept.", "warning") }))
 	end
 	return nodes
 end
 
+--- A page that cannot be drawn is told to the lead once, and to Tern's log each time it is another fault.
+local told: { [string]: boolean } = {}
+local function fault(s, h, what: string, why: any)
+	local text = `{what}: {why}`
+	if told[text] then
+		return
+	end
+	told[text] = true
+	tern.log.warn(`plugin handler failed, and the pane went on: {text}`)
+	h.as_owner("/owner/page-fault", { page = BY_ID[s.tab].title, text = string.sub(text, 1, 1500) }, function() end)
+end
+
+--- What a page says of itself. One with a fault says nothing, and the others stay as they are.
+local function asked(s, h, view, name: string): any
+	if not view[name] then
+		return nil
+	end
+	local ok, value = pcall(view[name], s.views[view.id], h)
+	if not ok then
+		fault(s, h, `{view.id}.{name}`, value)
+	end
+	return if ok then value else nil
+end
+
 --- How much waits for them in the views of a tab.
-local function waiting(s, tab): number
+local function waiting(s, h, tab): number
 	local n = 0
 	for _, view in tab.views do
-		n += if view.count then view.count(s.views[view.id]) or 0 else 0
+		n += asked(s, h, view, "count") or 0
 	end
 	return n
 end
@@ -740,22 +983,60 @@ end
 --- The tabs, the same on every screen and always all in sight: an icon with its count over a word. Each takes an equal part of
 --- the width, whoever looks, so none can push another off the screen. They stand on top, and on a phone in the bar at the bottom
 --- instead: both are always there, and `pane.css` shows the one for the screen it is on.
-local function tab_row(s, bar: boolean, tight: boolean): any
+local function tab_row(s, h, bar: boolean, tight: boolean): any
 	local nodes, now = {}, TAB_OF[s.tab]
-	for i, tab in TABS do
-		local on, n = tab == now, waiting(s, tab)
-		nodes[i] = ui.node("col", { key = tab.id, grow = if tight and on then 2 else 1, basis = 0, align = "center", gap = "none", title = tab.label, aria = if n > 0 then `{tab.label}, {n} for you` else tab.label, actions = { click = `tab={tab.id}` } }, words.nodes(
+	for _, tab in TABS do
+		if tab.gear then
+			continue
+		end
+		local on, n = tab == now, if #tab.views == 0 then leads.waits(s.leads) else waiting(s, h, tab)
+		table.insert(nodes, ui.node("col", { key = tab.id, role = if tab.heart then "huskyline.heart" else nil, grow = if tight and on then 2 else 1, basis = 0, align = "center", gap = "none", title = tab.label, aria = if n > 0 then `{tab.label}, {n} for you` else tab.label, actions = { click = if #tab.views == 0 then leads.click(s.leads, h) else `tab={tab.id}` } }, words.nodes(
 			ui.node("row", { key = "top", gap = "xs", align = "center", justify = "center", min = { h = "1lines" } }, words.nodes(
-				ui.node("icon", { name = tab.icon, tone = if on then "accent" else "muted" }),
+				ui.node("icon", { name = tab.icon, tone = if on or tab.heart then "accent" else "muted" }),
 				if n > 0 then words.plain(if n > 99 then "99+" else tostring(n), "accent strong") else nil
 			)),
 			if on or not tight then ui.node("text", { key = "word", spans = { ui.span(tab.label, if on then "accent" else "muted") }, lines = 1 }) else nil
-		))
+		)))
 	end
 	if bar then
 		return ui.node("row", { key = "bar", role = "huskyline.bar", hidden = true, gap = "none", align = "start" }, nodes)
 	end
 	return ui.node("row", { key = "tabs", role = "huskyline.tabs", gap = "none", align = "start", max = { w = "110ch" } }, nodes)
+end
+
+--- To the page this one lies behind.
+local function back(s): any
+	local behind = BY_ID[s.tab].behind
+	return ui.button(BY_ID[behind].label, { key = "back", size = "sm", icon = "arrow-left", variant = "quiet", actions = { click = `sub={behind}` } })
+end
+
+--- The one line above every page: where they are, and at its end looking for something and the gear.
+local function head_row(s, h): any
+	local tab = TAB_OF[s.tab]
+	local view = BY_ID[s.tab]
+	-- What is opened inside a page has a way back of its own.
+	local back_to = view.behind and not (view.inner and view.inner(s.views[view.id]))
+	local first = sub_rows(s, tab)
+	local buttons = {}
+	for i, sub in if #first > 1 then first else {} do
+		buttons[i] = ui.button(sub.label, { key = `s{i}`, size = "sm", variant = "quiet", on = sub.on, actions = { click = `sub={sub.at}` } })
+	end
+	if view.talk then
+		table.insert(buttons, beside.word(s.views.agents, h.side))
+	end
+	local n = waiting(s, h, SYSTEM)
+	return ui.node("row", { key = "top", role = "huskyline.head", gap = "sm", align = "start", justify = "between" }, {
+		-- They wrap: a strip would cut off what does not fit on a phone, and a list to open would cost a second tap.
+		if #buttons == 0 and back_to then ui.node("row", { key = "way", grow = 1, basis = 0 }, { back(s) }) elseif #buttons > 0 then ui.node("row", { key = "subs", gap = "xs", wrap = true, grow = 1, basis = 0 }, buttons) else ui.node("text", { key = "title", spans = { ui.span(if tab.id == "today" then `{os.date("%A, %B")} {os.date("*t").day}` else tab.label, "strong") }, lines = 1, grow = 1, basis = 0 }),
+		ui.node("row", { key = "end", gap = "xs", align = "center" }, {
+			ui.button("", { key = "help", icon = "more", variant = "quiet", title = "What is this page? Read it anew", aria = "What is this page? Read it anew", actions = { click = "pop=help" } }),
+			h.raising("line", "open:", nil, "", { icon = "search", variant = "quiet", title = "Find something, or tell the lead", aria = "Find something, or tell the lead" }),
+			ui.node("col", { key = "system", role = "huskyline.gear" }, words.nodes(
+				ui.button("", { key = "gear", icon = SYSTEM.icon, variant = "quiet", title = "System", aria = if n > 0 then `System, {n} for you` else "System", on = tab == SYSTEM, actions = { click = "sub=system" } }),
+				if n > 0 then ui.node("text", { key = "dot", role = "huskyline.dot", spans = { ui.span("●", "warning") } }) else nil
+			)),
+		}),
+	})
 end
 
 --- Whether the width passed a limit for good. The first time it is taken as it is.
@@ -777,9 +1058,32 @@ local function passed(s, h, name: string, cols: number, limit: number): boolean
 	return s.widths[name]
 end
 
+--- While they write on a phone, Tern puts the keyboard away as soon as a finger moves on anything that takes no typing. So a field
+--- nobody sees lies behind the page: a drag on it scrolls and the keyboard stays, a tap on it puts the keyboard away.
+local function page_under(): any
+	return ui.node("col", { key = "page-under", role = "huskyline.behind.page", hidden = true, actions = { click = "dismiss" } }, { ui.node("editor", { key = "catch", role = "huskyline.catch", text = "", aria = "The page" }) })
+end
+
+--- What Tern lets a finger drag without putting the phone's keyboard away is only a field. So while they write, a field nobody sees
+--- lies over each thing that can be tapped as well: a drag scrolls, and a tap is still that thing's.
+local TAPPED = { card = true, col = true, row = true }
+local function under_finger(nodes: { any })
+	for _, node in nodes do
+		if node.c then
+			under_finger(node.c)
+		end
+		local on = node.p and node.p.actions
+		-- What was said in a talk is read more than tapped: there a tap is one beside the field.
+		if on and TAPPED[node.k] and on.click and node.p.role ~= "huskyline.said" and node.p.role ~= "huskyline.behind.page" then
+			node.c = node.c or {}
+			table.insert(node.c, ui.node("editor", { key = "catch", role = "huskyline.catch.tap", text = "", aria = "Open it" }))
+		end
+	end
+end
+
 --- The page on screen, which scrolls by itself. Those they were on before stay as they were, unseen: Tern keeps the place in
 --- them, and one that is shown again stands where they left it. One that may hold something private stays only as an empty box.
-local function pages(s, key: string, content: { any }, private: boolean?, report: boolean?): { any }
+local function pages(s, key: string, content: { any }, private: boolean?, report: boolean?, talk: boolean?): { any }
 	-- One that was open over a list is not kept.
 	for i = #s.pages, 1, -1 do
 		if s.pages[i] ~= key and string.find(s.pages[i], "-in-", 1, true) then
@@ -790,16 +1094,20 @@ local function pages(s, key: string, content: { any }, private: boolean?, report
 		table.insert(s.pages, key)
 	end
 	s.page = key
-	-- While they write on a phone, Tern puts the keyboard away as soon as a finger moves on anything that takes no typing. So a field
-	-- nobody sees lies behind the page: a drag on it scrolls and the keyboard stays, a tap on it puts the keyboard away.
-	table.insert(content, 1, ui.node("col", { key = "page-under", role = "huskyline.behind.page", hidden = true, actions = { click = "dismiss" } }, { ui.node("editor", { key = "catch", role = "huskyline.catch", text = "", aria = "The page" }) }))
+	s.talks[key] = talk
+	-- Once they wrote on a page these stay: taken away under a finger, they would take its tap along.
+	s.wrote[key] = s.wrote[key] or s.focus ~= nil
+	if s.wrote[key] then
+		under_finger(content)
+	end
+	table.insert(content, 1, page_under())
 	-- Where a way up or down ends, and how near to it the page jumps first.
 	table.insert(content, 1, ui.node("col", { key = "way-top", role = "huskyline.mark" }, { ui.el("i", { key = "near", role = "huskyline.near" }) }))
 	table.insert(content, ui.node("col", { key = "way-end", role = "huskyline.mark" }, { ui.el("i", { key = "near", role = "huskyline.near.end" }) }))
 	s.kept[key] = if private then {} else content
 	local boxes = {}
 	for i, known in s.pages do
-		boxes[i] = ui.node("scroll", { key = known, role = "huskyline.page", gap = "lg", report = report == true, hidden = known ~= key }, if known == key then content else s.kept[known])
+		boxes[i] = ui.node("scroll", { key = known, role = "huskyline.page", gap = "lg", report = report == true, stick = if s.talks[known] then "end" else nil, noun = if s.talks[known] then "message" else nil, hidden = known ~= key }, if known == key then content else s.kept[known])
 	end
 	return boxes
 end
@@ -813,35 +1121,64 @@ local function framed(nodes: { any }): any
 	return ui.node("col", {}, nodes)
 end
 
+--- The parts of a page, in a row at its top.
+local function in_subs(s, view): any?
+	local _, second = sub_rows(s, TAB_OF[s.tab])
+	local buttons = {}
+	for i, sub in if #second > 1 then second else {} do
+		buttons[i] = ui.button(sub.label, { key = `s{i}`, size = "sm", variant = "quiet", icon = sub.icon, on = sub.on, actions = { click = `sub={sub.at}` } })
+	end
+	if view.behind and #(sub_rows(s, TAB_OF[s.tab])) > 1 then
+		table.insert(buttons, 1, back(s))
+	end
+	return if #buttons > 0 then ui.node("row", { key = "in-subs", role = if view.behind then "huskyline.stay" else nil, gap = "xs", wrap = true }, buttons) else nil
+end
+
+--- What stands in place of a page with a fault: the tabs, the head and one sentence. It is tried again with every news.
+local function without(s, h, cx)
+	return {
+		main = framed({ tab_row(s, h, false, h.tight), head_row(s, h), table.unpack(pages(s, "fault", words.nodes(in_subs(s, BY_ID[s.tab]), ui.node("empty", {
+			key = "fault", icon = "warn", tone = "warning", title = "This page has a fault", text = "It is being looked at. The other pages work, and what you typed is kept.",
+		}, { ui.button("Try again", { icon = "repeat", actions = { click = "refresh" } }) })), true)) }),
+		dock = ui.node("col", { gap = "sm" }, { tab_row(s, h, true, false) }),
+	}
+end
+
 local function draw(s, h, cx)
 	s.drawn_at = tern.now()
 	h.wide, h.broad = passed(s, h, "wide", cx.cols, WIDE_COLS), passed(s, h, "broad", cx.cols, BROAD_COLS)
+	h.side = passed(s, h, "side", cx.cols, SIDE_COLS)
 	local view = BY_ID[s.tab]
-	local main = line.top(s.line, h, { leads.button(s.leads, h), ui.button("?", { key = "help", title = "What is this page?", actions = { click = "pop=help" } }) })
 	h.tight = not passed(s, h, "word", cx.cols, TIGHT_COLS)
-	table.insert(main, 2, tab_row(s, false, h.tight))
+	local main = { tab_row(s, h, false, h.tight), head_row(s, h), table.unpack(line.asks(s.line, h)) }
+	table.move(talk.news(s.sheet.talk, s.sheet.thing and s.sheet.thing.id), 1, NEWS_MOST, #main + 1, main)
 	local content = {}
-	local below, now = subs(s, TAB_OF[s.tab]), place(s)
-	if #below > 1 then
-		for i, sub in below do
-			below[i] = ui.button(sub.label, { key = `s{i}`, size = "sm", variant = "quiet", icon = sub.icon, on = sub.at == now, actions = { click = `sub={sub.at}` } })
-		end
-		-- They wrap: a strip would cut off what does not fit on a phone, and a list to open would cost a second tap.
-		table.insert(content, ui.node("row", { key = "subs", gap = "xs", wrap = true }, below))
+	local now = place(s)
+	local parts = in_subs(s, view)
+	if parts then
+		table.insert(content, parts)
 	end
 	local layer
-	if s.pop == "help" then
-		layer = ui.col({ about.pop(now, view.title, h) })
+	if s.sheet.thing then
+		layer = ui.col({ sheet.draw(s.sheet, h, page_under()) })
+		s.wrote.sheet = s.wrote.sheet or s.focus ~= nil
+		if s.wrote.sheet then
+			under_finger(layer.c)
+		end
+	elseif s.pop == "help" then
+		layer = ui.col({ about.pop(now, view.title, h, view.more and view.more(s.views[view.id], h)) })
 	elseif s.pop == "sample" then
 		layer = ui.col({ starts.sample(s.starts, h) })
 	elseif s.pop == "leads" then
 		layer = ui.col({ leads.pop(s.leads, h) })
+	elseif s.pop == "working" then
+		layer = ui.col({ beside.pop(s.views.agents, h) })
 	elseif s.pop == "view" and view.pop then
 		layer = ui.col({ view.pop(s.views[view.id], h) })
 	end
 	local found = line.results(s.line, h)
 	if found then
-		return { layer = layer, main = framed({ main[1], table.unpack(pages(s, "found", { ui.node("col", { key = "all", gap = "lg", max = { w = "110ch" } }, found) })) }) }
+		return { layer = layer, main = framed({ main[1], main[2], table.unpack(pages(s, "found", { ui.node("col", { key = "all", gap = "lg", max = { w = "110ch" } }, found) })) }) }
 	end
 	local nodes, start = body(s, h, view), starts.card(s.starts, h, view.id)
 	if start then
@@ -852,7 +1189,11 @@ local function draw(s, h, cx)
 	-- What is opened over a list is a page of its own, so the list stands where it was when they come back.
 	local inner = view.inner and view.inner(s.views[view.id])
 	local key = string.gsub(place(s), "/", "-")
-	for _, box in pages(s, if inner then `{key}-in-{string.gsub(inner, "%W", "-")}` else key, content, view.private, view.scrolled ~= nil) do
+	-- In front of the page and not in it, so that it stays however long the talk is.
+	if view.talk and h.side then
+		table.insert(main, beside.column(s.views.agents))
+	end
+	for _, box in pages(s, if inner then `{key}-in-{string.gsub(inner, "%W", "-")}` else key, content, view.private, view.scrolled ~= nil, view.talk and not inner) do
 		table.insert(main, box)
 	end
 	local foot = if view.foot and s.views[view.id].data then view.foot(s.views[view.id], h) else nil
@@ -881,8 +1222,8 @@ local function draw(s, h, cx)
 			if full then ui.button("", { key = "none", icon = "x", variant = "quiet", title = "Close", aria = "Close", actions = { click = "unsign" } }) else nil
 		)))
 	end
-	table.insert(dock, tab_row(s, true, false))
-	return { layer = layer, main = framed(main), dock = ui.node("col", { gap = "sm" }, dock) }
+	table.insert(dock, tab_row(s, h, true, false))
+	return { layer = layer, main = if view.talk then ui.node("col", {}, main) else framed(main), dock = ui.node("col", { gap = "sm" }, dock) }
 end
 
 --- A tap on a button made with `h.tap`.
@@ -914,8 +1255,8 @@ local function tapped(s, h, value: string)
 	end
 	-- A view may show a card of another one, and its tap waits for both.
 	for _, id in { s.tab, BY_ID[s.tab].holds or s.tab } do
-		-- A card they threw is the one they had in their hand, wherever it stood.
-		if verb ~= "throw" and s.moved[id] and tern.now() - s.moved[id] < MOVED_MS then
+		-- A card they threw is the one they had in their hand, wherever it stood. And nothing on the page moves what lies over it.
+		if verb ~= "throw" and verb ~= "sheet" and s.moved[id] and tern.now() - s.moved[id] < MOVED_MS then
 			return
 		end
 	end
@@ -929,6 +1270,12 @@ local function tapped(s, h, value: string)
 		return
 	elseif verb == "leadchat" then
 		leads.tap(s.leads, h, arg)
+		return
+	elseif verb == "sheet" then
+		sheet.tap(s.sheet, h, arg)
+		return
+	elseif verb == "talk" then
+		sheet.say(s.sheet, h, arg)
 		return
 	elseif verb == "show" then
 		look_at.tap(s.look, h, arg)
@@ -973,7 +1320,12 @@ local function on_event(s, h, ev, cx)
 	elseif ev.ev == "action" and ev.act == "tab" then
 		for _, tab in TABS do
 			if tab.id == ev.value and tab == TAB_OF[s.tab] then
-				h.to_top()
+				-- What is newest in a talk stands at its end.
+				if BY_ID[s.tab].talk then
+					h.to_newest()
+				else
+					h.to_top()
+				end
 			elseif tab.id == ev.value then
 				show(s, h, s.last[tab.id] or tab.views[1].id)
 				remember(s)
@@ -1002,6 +1354,26 @@ local function on_event(s, h, ev, cx)
 		end
 	elseif ev.ev == "action" and ev.act == "do" then
 		tapped(s, h, ev.value or "")
+	elseif ev.ev == "action" and ev.act == "thing" then
+		h.open_thing(ev.value or "")
+		remember(s)
+	elseif ev.ev == "action" and ev.act == "page" then
+		local kind, rest = thing.of(ev.value or "")
+		if kind and kind.view then
+			h.stop_typing()
+			sheet.close(s.sheet, h)
+			s.sheet.before = {}
+			h.go(kind.view, rest)
+			remember(s)
+		end
+	elseif ev.ev == "action" and ev.act == "lookchange" then
+		look_at.change(s.look, h, ev.value or "")
+	elseif ev.ev == "action" and ev.act == "worker" then
+		BY_ID.agents.act(s.views.agents, h, "open", ev.value or "")
+	elseif ev.ev == "action" and ev.act == "file" then
+		BY_ID.subjects.file(s.views.subjects, h, ev.value or "")
+	elseif ev.ev == "action" and ev.act == "sheet" then
+		sheet.act(s.sheet, h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "pop" then
 		s.pop = if ev.value and ev.value ~= "" then ev.value else nil
 		h.stop_typing()
@@ -1014,11 +1386,16 @@ local function on_event(s, h, ev, cx)
 	elseif ev.ev == "action" and ev.act == "line" then
 		line.act(s.line, h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "sub" then
-		go(s, h, ev.value or "")
-		remember(s)
+		if ev.value == place(s) then
+			h.to_top()
+		else
+			go(s, h, ev.value or "")
+			remember(s)
+		end
 	elseif ev.ev == "action" and ev.act == "cancel" then
 		s.confirm = nil
 	elseif ev.ev == "action" and ev.act == "refresh" then
+		s.pop = nil
 		look(s, h, true)
 		starts.load(s.starts, h)
 	elseif ev.ev == "action" and ev.act == "start" then
@@ -1052,7 +1429,14 @@ local function on_key(s, h, key): boolean
 		local writer = s.writers[s.focus]
 		-- What decides nothing is sent with Return, as in every chat; Shift and Return is a new line. On a phone it always is one.
 		if key.name == "enter" and not key.shift and writer and not writer.tap and not writer.off and not h.phone() then
-			view.tap(s.views[view.id], h, writer.verb, writer.arg or "")
+			if writer.verb == "talk" then
+				sheet.say(s.sheet, h, writer.arg)
+			else
+				view.tap(s.views[view.id], h, writer.verb, writer.arg or "")
+			end
+			return true
+		end
+		if key.name == "paste" and view.paste and view.paste(s.views[view.id], h, s.focus, key.text or "") then
 			return true
 		end
 		local f = s.fields[s.focus] or field.new()
@@ -1064,6 +1448,10 @@ local function on_key(s, h, key): boolean
 		end
 		return false
 	end
+	if s.sheet.thing then
+		sheet.key(s.sheet, h, key.name)
+		return true
+	end
 	if s.pop then
 		if key.name == "escape" then
 			s.pop = nil
@@ -1074,10 +1462,20 @@ local function on_key(s, h, key): boolean
 	if key.name == "tab" then
 		local at = table.find(TABS, TAB_OF[s.tab]) :: number
 		local tab = TABS[(at - 1 + (if key.shift then -1 else 1)) % #TABS + 1]
-		show(s, h, s.last[tab.id] or tab.views[1].id)
+		if tab.views[1] then
+			show(s, h, s.last[tab.id] or tab.views[1].id)
+		else
+			-- The chat is a tap's to open.
+			local next_one = TABS[(at - 1 + (if key.shift then -2 else 2)) % #TABS + 1]
+			show(s, h, s.last[next_one.id] or next_one.views[1].id)
+		end
 		return true
 	elseif key.name == "[" or key.name == "]" then
 		local list, now = subs(s, TAB_OF[s.tab]), place(s)
+		if BY_ID[s.tab].behind then
+			local _, near = sub_rows(s, TAB_OF[s.tab])
+			list = near
+		end
 		for i, sub in list do
 			if sub.at == now then
 				go(s, h, list[(i - 1 + (if key.name == "[" then -1 else 1)) % #list + 1].at)
@@ -1085,7 +1483,7 @@ local function on_key(s, h, key): boolean
 			end
 		end
 		return true
-	elseif key.name == "escape" and s.line.text then
+	elseif key.name == "escape" and s.line.open then
 		line.close(s.line)
 		return true
 	elseif key.name == "escape" and s.confirm then
@@ -1096,6 +1494,10 @@ local function on_key(s, h, key): boolean
 		return true
 	end
 	local view = BY_ID[s.tab]
+	-- Files that are dropped come like this too, wherever the cursor is.
+	if key.name == "paste" and view.paste and view.paste(s.views[view.id], h, nil, key.text or "") then
+		return true
+	end
 	return if view.key then view.key(s.views[view.id], h, key) else false
 end
 
@@ -1116,12 +1518,15 @@ local function definition(first: string?)
 				fields = {},
 				writers = {},
 				posts = {},
+				talks = {},
+				wrote = {},
 				filled = {}, unsent = {},
 				dirty = {},
 				line = line.new(),
 				leads = leads.new(),
 				starts = starts.new(),
 				look = look_at.new(),
+				sheet = sheet.new(),
 				projects = {},
 				below = {},
 				folds = {},
@@ -1183,18 +1588,30 @@ local function definition(first: string?)
 		end,
 		title = function(s)
 			local view = BY_ID[s.tab]
-			local n = view.count and view.count(s.views[view.id])
+			local n = asked(s, s.h, view, "count")
 			return naming.shown(if n and n > 0 then `{view.title} · {n}` else view.title)
 		end,
 		view = function(s, cx)
-			local drawn = draw(s, s.h, cx)
+			-- The one place that keeps a fault of one page from taking all of them.
+			local ok, drawn = xpcall(draw, function(why)
+				return `{why}\n{debug.traceback()}`
+			end, s, s.h, cx)
+			if not ok then
+				fault(s, s.h, place(s), drawn)
+				drawn = without(s, s.h, cx)
+			end
 			for _, region in { "layer", "main", "dock" } do
 				naming.view(drawn[region])
 			end
 			return drawn
 		end,
 		event = function(s, ev, cx)
-			on_event(s, s.h, ev, cx)
+			local ok, why = pcall(on_event, s, s.h, ev, cx)
+			if not ok then
+				fault(s, s.h, `A tap on {place(s)}`, why)
+				s.h.toast("error", "That did not work. It is a fault here, and it is being looked at.")
+				s.h.render()
+			end
 		end,
 		resize = function(s)
 			s.h.in_sight()

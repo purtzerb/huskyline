@@ -9,7 +9,7 @@ local FIRST = 6
 --- A chart of the last day needs no more points than this.
 local POINTS = 96
 
-local machine = { id = "machine", label = "Mac", title = "The Mac" }
+local machine = { id = "machine", behind = "system", label = "Mac", title = "The Mac" }
 
 function machine.new()
 	return {}
@@ -73,7 +73,7 @@ end
 
 function machine.view(vs, h): { any }
 	local data = vs.data
-	local nodes = { h.head("The Mac", if data.at and data.at > 0 then `measured {words.clock(data.at)}` else "not measured yet", { h.refresh() }) }
+	local nodes = { h.head("The Mac", if data.at and data.at > 0 then `measured {words.clock(data.at)}` else "not measured yet") }
 	for i, f in data.forYou do
 		table.insert(nodes, ui.node("card", { key = `f{i}`, icon = "warn", tone = "warning", head = "For you", min = { w = 1 } }, words.nodes(
 			words.plain(f.text),

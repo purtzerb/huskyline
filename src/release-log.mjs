@@ -30,9 +30,9 @@ export const changes = (repo, from, to, paths) => {
 };
 
 export const tagsOf = async (repo, prefix, most = 60) =>
-  (await git(repo, ['for-each-ref', '--sort=-creatordate', `--count=${most}`, '--format=%(refname:short)%1f%(creatordate:unix)%1f%(contents)%1e', `refs/tags/${prefix}${prefix.endsWith('/') ? '' : '*'}`])).split('\x1e').map(l => l.trim()).filter(Boolean).map(l => {
-    const [name, at, body] = l.split('\x1f');
-    return {name, at: Number(at) * 1000, body, message: field(body, 'message'), commit: body.match(/^commit: ([0-9a-f]{40})$/m)?.[1]};
+  (await git(repo, ['for-each-ref', '--sort=-creatordate', `--count=${most}`, '--format=%(refname:short)%1f%(creatordate:unix)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(contents)%1e', `refs/tags/${prefix}${prefix.endsWith('/') ? '' : '*'}`])).split('\x1e').map(l => l.trim()).filter(Boolean).map(l => {
+    const [name, at, id, body] = l.split('\x1f');
+    return {name, at: Number(at) * 1000, id, body, message: field(body, 'message'), commit: body.match(/^commit: ([0-9a-f]{40})$/m)?.[1]};
   });
 
 /**

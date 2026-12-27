@@ -11,7 +11,7 @@ import {createProgress} from './memory-progress.mjs';
 import {isAim, REPORTS, titleOf} from './memory.mjs';
 import {flat, KINDS, PRIVATE, STATES, TYPES, withoutNumbers} from './memory-store.mjs';
 import {sortPages} from './memory-topics.mjs';
-import {createLogins, withDatabase} from './data-logins.mjs';
+import {readSwitches} from './evidence.mjs';
 import {isKey, ownWords, readable} from './private.mjs';
 import {isStopped, Stopped} from './connected.mjs';
 import {pickRoute} from './routes.mjs';
@@ -24,6 +24,7 @@ import {linesOf} from './files.mjs';
 import {readTag} from './brief.mjs';
 import {projectChats} from './chat-folders.mjs';
 import {createRecords} from './records.mjs';
+import {createThings} from './things.mjs';
 import {DATA_DIR, git, HOME, inBatches, loadConfig, OWNER, OWNER_WORDS, OWNS, ROOT} from './util.mjs';
 
 /**
@@ -426,14 +427,8 @@ export const releasedWork = async (since, areas = loadConfig()) => (await Promis
 export const liveSwitches = async (areas = loadConfig()) => {
   const area = areas.find(a => a.switches);
   if (!area) return null;
-  const {repo, file} = area.switches;
-  const branch = area.branches.find(b => basename(b.repo) === repo);
-  const [code, rows] = await Promise.all([
-    git(branch.repo, ['show', `${branch.live}:${file}`]),
-    createLogins().open('read').then(uri => withDatabase(uri, 'production', db => db.collection('featureflags').find({}, {projection: {key: 1, enabled: 1, audience: 1, updatedAt: 1}}).toArray())),
-  ]);
-  const about = new Map([...code.matchAll(/^ {2}(\w+):\s*(["'])((?:(?!\2)[^\n])*)\2,/gm)].map(m => [m[1], flat(m[3], 220)]));
-  return rows.filter(r => about.has(r.key)).map(r => ({key: r.key, on: r.enabled === true && r.audience !== 'admins', at: r.updatedAt ? new Date(r.updatedAt).getTime() : null, about: about.get(r.key), project: area.name}));
+  // Only those somebody has set: a new one that is off is no news.
+  return Object.entries(await readSwitches(area)).filter(([, s]) => s.row).map(([key, s]) => ({key, on: s.on, at: s.at, about: flat(s.about, 220), project: area.name}));
 };
 
 const SORT = `You get switches of an app as JSON lines, each with what it turns on. Say for each which of these goals it serves, if any: GOALS. Most serve none or one. Answer with JSON only: {"switches":{"<key>":["<goal, exactly as named>"]}}`;
@@ -473,6 +468,9 @@ export const ownPapers = async (since, {folder, reports = REPORTS, areas = loadC
   }));
   const {decisions} = await createRecords({folder}).decisions({all: true});
   const fresh = decisions.filter(d => d.addedAt > since);
+  // What was decided about an idea, a request or a question, in the owner's words.
+  const said = createThings({folder}).list().flatMap(t => t.decided.filter(d => d.at > since).map(d => ({id: `thing:${d.id}`, at: d.at, from: OWNER, own: true, text: `${t.title}: ${d.text} “${d.words}”`})));
+  if (said.length) talks.push({id: 'things', title: `What ${OWNER} decided about each thing`, place: 'decision', messages: said});
   return [...talks.filter(Boolean), ...(fresh.length ? [{id: 'decisions', title: `What ${OWNER} decided`, place: 'decision', messages: fresh.map(d => ({id: `decision:${d.id}`, at: Date.parse(`${d.date}T12:00:00`), from: d.who, own: OWNS.test(d.who), text: `${d.project}: ${d.title}: ${d.what} Why: ${d.why}${[d.replaces ?? []].flat().map(id => decisions.find(o => o.id === id)).filter(Boolean).map(o => ` It takes the place of: ${o.title}: ${o.what}`).join('')}`}))}] : [])];
 };
 

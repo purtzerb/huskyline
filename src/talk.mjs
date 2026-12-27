@@ -7,6 +7,8 @@ import {APP_NAME, DATA_DIR, HOME, loadConfig, OWNER, program, run, WB} from './u
 
 const INBOX = join(DATA_DIR, 'inbox');
 const MAX_TEXT = 6000;
+/** In the name of a message that the chat acts on without showing it: it belongs to the talk of a thing, and is read and answered there. */
+const QUIET = '.quiet';
 const TAIL = 3 * 1024 * 1024;
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const flat = text => text.replace(/\s+/g, ' ').trim();
@@ -98,8 +100,8 @@ export const isListening = async (id, inbox = INBOX) => {
  * Puts a message where a listening omp chat picks it up, and says where that is. One sent again under the same `name`
  * before it was read replaces itself.
  */
-const leave = async (id, text, inbox, name = `${Date.now()}-${process.hrtime.bigint()}`) => {
-  const file = join(inbox, id, name);
+const leave = async (id, text, inbox, name = `${Date.now()}-${process.hrtime.bigint()}`, quiet = false) => {
+  const file = join(inbox, id, quiet ? `${name}${QUIET}` : name);
   await writeFile(file, text, {mode: 0o600});
   await rename(file, `${file}.txt`);
   return `${file}.txt`;
@@ -125,11 +127,11 @@ export const listeningLead = async ({chats = listChats, inbox = INBOX, lead, pro
   return null;
 };
 
-/** Leaves a message for whichever lead chat it is for (see above), with no header of its own. Null when none is open. */
-export const sendToLead = async (text, {chats = listChats, inbox = INBOX, chat, name, lead, project} = {}) => {
+/** Leaves a message for whichever lead chat it is for (see above), with no header of its own. Null when none is open. `theirs` is the owner's own, left word for word, and a `quiet` one is not drawn in the chat. */
+export const sendToLead = async (text, {chats = listChats, inbox = INBOX, chat, name, lead, project, theirs = false, quiet = false} = {}) => {
   const to = chat ?? (await listeningLead({chats, inbox, lead, project}));
   // Its own messages stand in the lead's chat, where the owner reads along.
-  return to && {chat: to.id, file: await leave(to.id, text.replace(/^Huskyline\b/, () => APP_NAME), inbox, name)};
+  return to && {chat: to.id, file: await leave(to.id, theirs ? text : text.replace(/^Huskyline\b/, () => APP_NAME), inbox, name, quiet)};
 };
 
 /** What became of a message left by `sendToLead`. One whose chat closed first is taken back, to be sent again. */
@@ -218,20 +220,22 @@ export const leaveNote = async (id, text, inbox = INBOX) => {
   await rename(file, `${file}.note`);
 };
 
-const take = async (id, inbox, ending) => {
+/** What the owner wrote on the Chat page. A lead chat that works leaves it until its next step, so that they can take it back. */
+const THEIRS = '.theirs';
+const take = async (id, inbox, ending, held = false) => {
   const folder = join(inbox, id);
-  const names = (await readdir(folder).catch(() => [])).filter(n => n.endsWith(ending)).sort();
+  const names = (await readdir(folder).catch(() => [])).filter(n => n.endsWith(ending) && !(held && n.endsWith(`${THEIRS}${ending}`))).sort();
   const texts = [];
   for (const name of names) {
     const text = await readFile(join(folder, name), 'utf8');
     await rm(join(folder, name));
-    texts.push(text);
+    texts.push({text, quiet: name.endsWith(`${QUIET}${ending}`)});
   }
   return texts;
 };
-/** The omp side: called by the add-on every few seconds. Each message is handed over once. */
-export const takeMessages = (id, inbox = INBOX) => take(id, inbox, '.txt');
-export const takeNotes = (id, inbox = INBOX) => take(id, inbox, '.note');
+/** The omp side: called by the add-on every few seconds. Each message is handed over once, as {text, quiet}. */
+export const takeMessages = (id, inbox = INBOX, {held = false} = {}) => take(id, inbox, '.txt', held);
+export const takeNotes = (id, inbox = INBOX) => take(id, inbox, '.note').then(notes => notes.map(n => n.text));
 
 export const listen = async (id, inbox = INBOX) => {
   await mkdir(join(inbox, id), {recursive: true, mode: 0o700});

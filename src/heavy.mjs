@@ -2,11 +2,12 @@ import {spawn} from 'node:child_process';
 import {mkdir, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {constants, cpus, uptime} from 'node:os';
 import {join, resolve} from 'node:path';
-import {diskFree, followJob, jobKey, keepRun, nameKey, needOf, parseFree, share, USUAL} from './heavy-needs.mjs';
+import {diskRoom, followJob, jobKey, KEEP_DISK, keepRun, LEAST_DISK, nameKey, needOf, parseFree, share, USUAL} from './heavy-needs.mjs';
 import {heavyIn, onlySomeTests} from './heavy-words.mjs';
 import {endLeftovers, SLOT} from './leftovers.mjs';
 import {NAMES, releaseIn, runningReleases} from './release.mjs';
 import {DATA_DIR, expand, run as execute, SETTINGS} from './util.mjs';
+import {workTemp} from './work-disk.mjs';
 
 /**
  * A queue for heavy work that any agent can use, whatever program it is. `huskyline heavy` waits for its turn, runs the command
@@ -34,7 +35,6 @@ const KEEP_SHORT = share(20);
 /** In pages a second, to and from the disk: this much is felt. How much lies in swap says nothing, as it stays there for days. */
 const SWAPPING = 1000;
 const KEEP_ALONE = share(8);
-const KEEP_DISK = 25;
 const KEEP_CORES = 2;
 /** Tests wait for databases and clocks a good part of the time, so more of them than cores still gets more done. */
 const OVERBOOK = 1.5;
@@ -101,14 +101,15 @@ const middle = values => values.toSorted((a, b) => a - b)[Math.floor(values.leng
  * the most memory. What cannot be measured is null, and then one job runs at a time.
  */
 export const capacity = async (folder = DATA_DIR, now = Date.now(), readMemory = () => execute('/usr/bin/vm_stat', [])) => {
-  const [text, state, disk] = await Promise.all([readMemory().catch(() => ''), readFile(join(folder, 'machine.json'), 'utf8').then(JSON.parse).catch(() => null), diskFree()]);
+  const [text, state, disk] = await Promise.all([readMemory().catch(() => ''), readFile(join(folder, 'machine.json'), 'utf8').then(JSON.parse).catch(() => null), diskRoom()]);
   const free = parseFree(text) / GB;
   if (!Number.isFinite(free) || !state?.at || now - state.at > STALE) return {free: null, busy: null, critical: false, outside: [], biggest: ''};
   const heavy = state.groups.filter(g => (g.kind === 'build' || g.kind === 'test') && g.cpu > 50 && !g.queued);
   return {
     free,
     keep: state.samples.at(-1)?.pressure >= 2 || state.samples.at(-1)?.swapRate > SWAPPING ? KEEP_SHORT : KEEP,
-    disk,
+    disk: disk.room,
+    diskNow: disk.now,
     // Metro runs in a release only while its phone pack does.
     packs: state.groups.filter(g => g.queued && g.kind === 'dev' && !state.groups.some(o => o.queued === g.queued && (o.kind === 'test' || o.kind === 'build') && o.cpu > 50)).map(g => g.queued),
     ncpu: cpus().length,
@@ -131,9 +132,10 @@ const claim = (t, now) => {
 /** What a running job has not taken yet is still to come, so it is not free. */
 const stillToCome = (running, now) => sum(running, t => Math.max(0, claim(t, now).memory - taken(t, now).memory));
 /** Why it does not fit on the disk, or null. */
-const diskShort = (mine, before, disk, now) => {
+const diskShort = (mine, before, {disk, diskNow = disk}, now) => {
   const need = needed(mine).disk ?? 0;
   if (!need || !Number.isFinite(disk)) return null;
+  if (diskNow < LEAST_DISK) return `only ${gb(diskNow)} of disk is really free, and it begins at ${gb(LEAST_DISK)}. macOS can free more, but does so only little by little`;
   const left = disk - KEEP_DISK - sum(before, t => Math.max(0, (needed(t).disk ?? 0) - (t.startedAt ? taken(t, now).disk ?? 0 : 0)));
   return need > left ? `it needs about ${gb(need)} of disk and ${gb(left)} can be given out (${gb(disk)} free)` : null;
 };
@@ -205,7 +207,7 @@ export const turnFor = (mine, tickets, room, now = Date.now(), releasing = []) =
     if (free !== null) {
       const before = tickets.filter(t => t.name !== mine.name && (t.startedAt ? t.kind === 'server' || counts(t, now) : t.name < mine.name));
       const left = free - stillToCome(before, now) - keep;
-      const short = needed(mine).memory > left ? `it needs about ${gb(needed(mine).memory)} of memory and ${gb(left)} can be given out (${gb(free)} free). Most used by: ${room.biggest}` : diskShort(mine, before, room.disk, now);
+      const short = needed(mine).memory > left ? `it needs about ${gb(needed(mine).memory)} of memory and ${gb(left)} can be given out (${gb(free)} free). Most used by: ${room.biggest}` : diskShort(mine, before, room, now);
       if (short) throw new Error(`Not started: ${short}. Use a server that runs already, or try again later`);
     }
     return {go: true};
@@ -214,13 +216,13 @@ export const turnFor = (mine, tickets, room, now = Date.now(), releasing = []) =
   if (critical && mine.kind !== UPKEEP) return {wait: 'memory or disk is critically short'};
   // Those that run alone go in turn, a release before upkeep, and before all builds and suites, those already waiting included.
   const before = t => (mine.kind === t.kind ? t.name < mine.name : t.kind === 'release' || !ALONE.has(mine.kind));
-  const gate = others.find(t => ALONE.has(t.kind) && (t.startedAt ? running.includes(t) : before(t) && !diskShort(t, running, room.disk, now) && !(held(t) && mine.steps)));
+  const gate = others.find(t => ALONE.has(t.kind) && (t.startedAt ? running.includes(t) : before(t) && !diskShort(t, running, room, now) && !(held(t) && mine.steps)));
   // The one that runs matters here, not the next release: that one does not wait for what is beside.
   const release = running.find(t => t.kind === 'release');
   if (release && !outside && free !== null && fitsBeside(mine, release, tickets, room, now)) {
     const turn = tickets.filter(t => !t.startedAt && fitsBeside(t, release, tickets, room, now)).toSorted(inOrder)[0];
     const left = free - stillToCome(running, now) - keep;
-    if (turn?.name === mine.name && needed(mine).memory <= left && !diskShort(mine, running, room.disk, now)) return {go: true, beside: true};
+    if (turn?.name === mine.name && needed(mine).memory <= left && !diskShort(mine, running, room, now)) return {go: true, beside: true};
   }
   if (!gate && outside?.kind === 'deploy' && !ALONE.has(mine.kind)) return {wait: `it may use staging, and the ${NAMES.deploy} is writing there. This starts by itself afterwards`};
   if (gate || outside) return {wait: `${gate?.kind === UPKEEP ? 'the Mac is held for upkeep' : 'a release runs alone'}: ${gate?.what ?? NAMES[outside.kind]}. This starts by itself afterwards`};
@@ -243,10 +245,10 @@ export const turnFor = (mine, tickets, room, now = Date.now(), releasing = []) =
   const starting = t => needed(t).memory <= free - coming - (running.length ? keep : KEEP_ALONE) && (!running.length || needed(t).cores <= idle);
   // What waits for the disk takes no room from anybody: waiting for others does not make its own.
   // Whose turn it is waits for nobody that waits, so no two can ever wait for each other.
-  const next = nextIn(tickets.filter(t => !held(t) && !diskShort(t, running, room.disk, now)));
+  const next = nextIn(tickets.filter(t => !held(t) && !diskShort(t, running, room, now)));
   const onlyCores = t => t.name === next?.name && needed(t).memory <= free - coming - keep;
   const passes = t => need.memory < needed(t).memory && need.cores <= needed(t).cores && now - t.at < (onlyCores(t) ? PATIENCE_CORES : PATIENCE) && !starting(t);
-  const first = next?.name === mine.name ? [] : ahead.filter(t => !passes(t) && !diskShort(t, running, room.disk, now));
+  const first = next?.name === mine.name ? [] : ahead.filter(t => !passes(t) && !diskShort(t, running, room, now));
   const alone = !running.some(t => !ALONE.has(mine.kind) || !t.beside) && !first.length;
   if (free === null) return alone ? {go: true} : {wait: `${running.length} running, ${first.length} ahead: the Mac is not being measured, so one runs at a time`};
   const left = free - coming - sum(first, t => needed(t).memory) - (alone ? KEEP_ALONE : keep);
@@ -254,7 +256,7 @@ export const turnFor = (mine, tickets, room, now = Date.now(), releasing = []) =
     return {wait: `it needs about ${gb(need.memory)} of memory and ${gb(left)} can be given out (${gb(free)} free${coming >= 1 ? `, ${gb(coming)} of it still to be used by what runs` : ''}${first.length ? `, ${gb(sum(first, t => needed(t).memory))} kept for ${first.length} ahead: ${first.map(t => t.what).join(', ')}` : ''}, ${alone ? KEEP_ALONE : keep} GB always stay free). Most used by: ${room.biggest}`, ...(alone && {short: true})};
   }
   // Unlike memory it is not given back by waiting for others alone, so a job by itself has to fit as well.
-  const full = diskShort(mine, [...running, ...first], room.disk, now);
+  const full = diskShort(mine, [...running, ...first], room, now);
   if (full) return {wait: full};
   const past = deploying && tickets.some(t => !t.startedAt && ALONE.has(t.kind));
   // They may go on for hours, so a release starts beside a few of them.
@@ -291,7 +293,7 @@ const turnNow = async (...given) => {
  * why it waits. It gives up waiting when the process that asked for it has gone. While the command runs, what it takes is
  * measured for the next time; what it leaves running is ended after it.
  */
-export const runHeavy = async ({kind, what, forOwner = false, chats, command, folder = DATA_DIR, cwd = process.cwd(), env = process.env, pid = process.pid, owner = process.ppid, say = text => console.error(text), every = 5000, isAlive = alive, room = () => capacity(folder), start = spawn, interactive = process.stdin.isTTY, releases = () => runningReleases({notAbove: pid}), follow = followJob, measureEvery = 20_000, leftovers = endLeftovers}) => {
+export const runHeavy = async ({kind, what, forOwner = false, chats, command, folder = DATA_DIR, cwd = process.cwd(), env = process.env, pid = process.pid, owner = process.ppid, say = text => console.error(text), every = 5000, isAlive = alive, temp = workTemp, room = () => capacity(folder), start = spawn, interactive = process.stdin.isTTY, releases = () => runningReleases({notAbove: pid}), follow = followJob, measureEvery = 20_000, leftovers = endLeftovers}) => {
   if (!KINDS.includes(kind) && kind !== UPKEEP) throw new Error(`"kind" is one of: ${KINDS.join(', ')}`);
   if (kind === 'chats' && !(Number.isInteger(chats) && chats > 0 && chats <= MOST_CHATS)) throw new Error(`Say how many chats run at the same time, in "chats": 1 to ${MOST_CHATS}`);
   if (!what?.trim()) throw new Error('Say what it is, in "what"');
@@ -304,7 +306,11 @@ export const runHeavy = async ({kind, what, forOwner = false, chats, command, fo
   const line = command.map(word => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(' ');
   if (releaseIn(line)) kind = 'release';
   let name;
-  const run = () => start(program, args, {stdio: 'inherit', cwd, env: {...env, ...settings, [SLOT]: name}});
+  // Asked as it starts, as it may have waited for hours.
+  const run = async () => {
+    const TMPDIR = kind === 'suite' || kind === 'build' ? await temp().catch(() => null) : null;
+    return start(program, args, {stdio: 'inherit', cwd, env: {...env, ...(TMPDIR && {TMPDIR}), ...settings, [SLOT]: name}});
+  };
   const ended = child => {
     const done = new Promise((done, fail) => {
       child.on('error', error => fail(new Error(`Could not run "${program}": ${error.code === 'ENOENT' ? 'there is no such program here' : error.message}`)));
@@ -316,9 +322,12 @@ export const runHeavy = async ({kind, what, forOwner = false, chats, command, fo
   };
   const queue = join(folder, 'heavy');
   // Already inside a slot: waiting for another would be waiting for itself. One that is over opens nothing.
-  if (isSlot(env[SLOT], await listQueue(folder, {isAlive}))) {
+  const queued = await listQueue(folder, {isAlive});
+  if (isSlot(env[SLOT], queued)) {
     name = env[SLOT];
-    return ended(run());
+    // A release clones packages from the main volume into its temporary folder, which only works on that one. So do its parts.
+    if (queued.some(t => t.name === `${name}.json` && t.kind === 'release')) kind = 'release';
+    return ended(await run());
   }
   await mkdir(queue, {recursive: true, mode: 0o700});
   const at = Date.now();
@@ -379,7 +388,7 @@ export const runHeavy = async ({kind, what, forOwner = false, chats, command, fo
       await new Promise(done => setTimeout(done, every));
       if (owner > 1 && !isAlive(owner)) throw new Error('Whoever asked for this slot has gone, so it was given up');
     }
-    const child = run();
+    const child = await run();
     const done = ended(child);
     // A terminal sends Ctrl-C to the command itself, and passing it on again would make some take it as "force quit".
     const signals = interactive ? ['SIGTERM', 'SIGHUP'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];

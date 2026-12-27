@@ -1,4 +1,5 @@
-import {CODE_FOLDER, OWNER} from './util.mjs';
+import {KEEP_DISK, LEAST_DISK} from './heavy-needs.mjs';
+import {CODE_FOLDER, OWNER, usualName} from './util.mjs';
 
 /**
  * What the Mac is doing, whose it is and what of it is wasted. Everything here works on a sample already taken, with no
@@ -72,6 +73,7 @@ const inside = (folder, parent) => folder === parent || folder?.startsWith(`${pa
 /** Which project, and which batch, a folder belongs to. */
 export const placeOf = (folder, areas, home) => {
   if (!folder || folder === '/') return {};
+  folder = usualName(folder);
   for (const area of areas) {
     if (inside(folder, area.tasks)) return {project: area.name, batch: folder.slice(area.tasks.length + 1).split('/')[0] || undefined};
     if (area.folders.some(f => inside(folder, f))) return {project: area.name};
@@ -184,13 +186,15 @@ const size = bytes => (bytes >= GB ? `${(bytes / GB).toFixed(1)} GB` : `${Math.r
 const minutes = ms => (ms >= 2 * HOUR ? `${Math.round(ms / HOUR)} h` : `${Math.round(ms / MINUTE)} min`);
 
 /** How long something has to hold before it is a problem and not a spike. */
-export const LASTING = {memory: 5 * MINUTE, critical: 2 * MINUTE, disk: 2 * MINUTE, cpu: 8 * MINUTE, wait: 8 * MINUTE, growth: 10 * MINUTE, leftover: 15 * MINUTE, duplicate: 10 * MINUTE, unused: 2 * HOUR, idleSimulator: HOUR, spinning: 30 * MINUTE, copies: 10 * MINUTE, chats: 10 * MINUTE, big: 10 * MINUTE};
+export const LASTING = {memory: 5 * MINUTE, critical: 2 * MINUTE, disk: 2 * MINUTE, snapshots: HOUR, cpu: 8 * MINUTE, wait: 8 * MINUTE, growth: 10 * MINUTE, leftover: 15 * MINUTE, duplicate: 10 * MINUTE, unused: 2 * HOUR, idleSimulator: HOUR, spinning: 30 * MINUTE, copies: 10 * MINUTE, chats: 10 * MINUTE, big: 10 * MINUTE};
 /** A chat's dev server nobody is connected to ends by itself after this long; the owner is asked about a device of nobody's then. */
 export const IDLE_SERVER = 12 * HOUR;
 /** In percent of a core: more than a chat needs that thinks and edits. */
 const CHAT_CPU = 400;
 /** With expected work running, the processor is a problem only when what else runs takes this share of it. */
 const ELSE_SHARE = 0.3;
+/** Once they held 360 GB of a disk of 2 TB, and 17 GB were left. */
+const SNAPSHOTS = 250 * GB;
 /** A dev server this big is wrong however short it lasts. */
 const BLOATED = 16 * GB;
 /** Past this size, or restarted this often, it is running away: told at the next look, also in the quiet hours. */
@@ -264,6 +268,9 @@ export const findProblems = (sample, groups, memory, {within = new Set(), ncpu =
       'Start nothing heavy; ask the owners of the biggest to stop what they are not using', {urgent: critical}));
   lasting('disk', system.diskFree < 25 * GB, system.diskFree < 10 * GB, (key, critical) =>
     add(key, `Only ${size(system.diskFree)} of disk is free${critical ? ', which is critical' : ''}`, 'Run the cleanup, and remove old build output and unused simulators after asking', {urgent: critical}));
+  // What macOS could free beyond what is free is nearly all in the hourly snapshots: things deleted in the last day.
+  const held = (system.diskRoom ?? 0) - system.diskFree;
+  if (lasted('snapshots', 'snapshots', held > SNAPSHOTS)) add('snapshots', `The hourly snapshots hold about ${size(held)} of what was deleted in the last day`, 'Find out what writes and deletes so much on the main volume, and move that work to the volume for it');
   if (lasted('cpu', 'cpu', system.cpuIdle < 10) && !expected) add('cpu', `The processor has been busy for ${minutes(now - memory.since.cpu)} (${system.cpuIdle}% idle). Using it: ${top('cpu')}`, 'Start nothing heavy until it eases; ask whether the biggest has to run now');
   if (lasted('wait', 'wait', system.waiting >= 8 || system.writeRate > 300 * 1024 ** 2)) add('wait', `The disk has been overloaded for ${minutes(now - memory.since.wait)}: ${system.waiting} processes waiting on it, ${size(system.writeRate)}/s written. Using the processor: ${top('cpu')}`, 'Look for a build or cache being rewritten again and again');
 
@@ -455,7 +462,8 @@ export const roomFor = ({samples, groups, findings, ncpu, memoryTotal}) => {
   const stop = [
     now.pressure >= 2 && 'memory is under pressure',
     findings.some(f => f.key.startsWith('machine:memory:')) && 'memory is short',
-    now.diskFree < 25 * GB && `only ${size(now.diskFree)} of disk is free`,
+    // As the queue counts it: what macOS can free is room, as long as enough is free this second.
+    ((now.diskRoom ?? now.diskFree) < KEEP_DISK * GB || now.diskFree < LEAST_DISK * GB) && `only ${size(now.diskFree)} of disk is free`,
     findings.some(f => f.key === 'machine:wait') && 'the disk is overloaded',
   ].filter(Boolean);
   const fits = {};

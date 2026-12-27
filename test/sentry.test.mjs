@@ -1,5 +1,6 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
+import {clockAt} from '../src/util.mjs';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -108,7 +109,7 @@ test('a crash in a first session is told every time, though its issue is old and
   w.later();
   const [first, ...rest] = (await w.check()).events;
   assert.deepEqual(rest, []);
-  assert.match(first.text, /^Production \(Walnut\): “The app crashed in a new user's first session, [^:]+:\d\d: report”.*APP-27 · iPhone17,2 · 1\.6\.0\+132/);
+  assert.match(first.text, /^Production \(Walnut\): “The app crashed in a new user's first session, [^:]+:\d\d [AP]M: report”.*APP-27 · iPhone17,2 · 1\.6\.0\+132/);
   assert.deepEqual([first.night, first.exempt], [true, true]);
   w.later();
   assert.deepEqual((await w.check()).events.map(e => e.key), [first.key], 'told once');
@@ -154,7 +155,7 @@ test('one person crashing over and over is told once, everybody else apart, thou
 test('a crash without the tag may have been a first session, and is told as that', async t => {
   const w = await world(t);
   w.firstCrashes = [crash('e1', 0, {first_run: '', title: 'WatchdogTermination'})];
-  assert.match((await w.check()).events[0].text, /crashed maybe in a new user's first session, [^:]+:\d\d: WatchdogTermination/);
+  assert.match((await w.check()).events[0].text, /crashed maybe in a new user's first session, [^:]+:\d\d [AP]M: WatchdogTermination/);
 });
 
 test('only crashes from after the watch began are told, once, with when each happened, also when sent days later', async t => {
@@ -168,8 +169,7 @@ test('only crashes from after the watch began are told, once, with when each hap
   const [late, ...rest] = (await w.check()).events;
   assert.deepEqual([late.key.split(':').at(-1), rest], ['late', []]);
   const happened = new Date(START + MINUTE);
-  const two = n => String(n).padStart(2, '0');
-  assert.ok(late.text.includes(`first session, Mar ${happened.getDate()}, ${two(happened.getHours())}:${two(happened.getMinutes())}: report`), late.text);
+  assert.ok(late.text.includes(`first session, Mar ${happened.getDate()}, ${clockAt(happened)}: report`), late.text);
   w.later(DAY + MINUTE);
   assert.deepEqual((await w.check()).events, []);
   // The Mac slept for three days, and Sentry still lists it.

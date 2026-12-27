@@ -47,6 +47,36 @@ export const USUAL = Object.fromEntries(Object.entries(LARGE).map(([kind, u]) =>
 /** In GB, where the owner's work lies; null when it cannot be told. */
 export const diskFree = () => statfs(HOME).then(s => (s.bavail * s.bsize) / GB, () => null);
 
+const CAN_FREE = `ObjC.import('Foundation'); ObjC.import('stdlib'); const r = $(); $.NSURL.fileURLWithPath($.getenv('WB_DISK')).getResourceValueForKeyError(r, 'NSURLVolumeAvailableCapacityForImportantUsageKey', null); ObjC.unwrap(r)`;
+const askMac = () => run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', CAN_FREE], {timeout: 10_000, env: {WB_DISK: HOME}});
+const ASK_MAC = 2 * 60_000;
+/** In GB: always left on the disk. */
+export const KEEP_DISK = 25;
+/** So much has to be free this second: macOS clears its snapshots only as it needs the room, and may be slower than a build writes. */
+export const LEAST_DISK = 12;
+
+/**
+ * The disk in GB: `now` is free this second, and `room` is what macOS can free when a job needs it. What was deleted stays in the
+ * hourly snapshots of Time Machine for a day, and macOS clears those only as it needs the room. That is asked for beside everything
+ * else; when it cannot be told, `room` is what is free now.
+ */
+export const createDiskRoom = ({free = diskFree, ask = askMac, clock = Date.now} = {}) => {
+  let known = null;
+  let asking = null;
+  let askedAt = -Infinity;
+  return async () => {
+    if (!asking && clock() - askedAt >= ASK_MAC) {
+      askedAt = clock();
+      asking = Promise.resolve().then(ask).then(text => (known = Number(String(text).trim() || NaN) / GB), () => (known = null)).finally(() => (asking = null));
+      // Only the first time there is nothing to go by yet.
+      if (known === null) await asking;
+    }
+    const now = await free();
+    return {now, room: now !== null && known > now ? known : now};
+  };
+};
+export const diskRoom = createDiskRoom();
+
 /** Memory that can be given out without pushing anything to disk: free pages, and those that only cache files. */
 export const parseFree = text => {
   const page = Number(text.match(/page size of (\d+)/)?.[1]);

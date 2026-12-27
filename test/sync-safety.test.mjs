@@ -508,3 +508,12 @@ test('a code or number sent right after the message that names it is held back, 
   ]) assert.deepEqual(shown(...lines), lines.map(l => l[1]));
   assert.deepEqual(shown(['Dana', 'door code'], ['Dana', '4821'], ['Dana', 'Lunch?'], ['Dana', '10480']), ['door code', 'Lunch?', '10480'], 'it is over with the next ordinary words');
 });
+
+test('a town the settings name is no password, but what follows a colon still is', async () => {
+  const {isKey, isPrivate} = await import('../src/private.mjs');
+  for (const said of ['Otter Pass is first', 'The map of Otter Pass is being made now']) {
+    assert.equal(isKey(said), false, said);
+    assert.ok(!isPrivate(said), said);
+  }
+  for (const said of ['Otter Pass: hunter22', 'the pass is hunter22']) assert.equal(isKey(said), true, said);
+});

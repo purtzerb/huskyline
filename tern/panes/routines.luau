@@ -7,7 +7,7 @@ local WAKES = { always = "Always", changes = "Only when something changed", neve
 --- So many lines of a day before the rest is folded.
 local FIRST = 6
 
-local routines = { id = "routines", label = "Routines", title = "Routines" }
+local routines = { id = "routines", behind = "system", label = "Routines", title = "Routines" }
 
 function routines.new()
 	return { busy = {} }
@@ -36,9 +36,17 @@ function routines.load(vs, h, done)
 	end)
 end
 
+local function times(at: { string }): string
+	local list = {}
+	for i, time in at do
+		list[i] = words.oclock(time)
+	end
+	return table.concat(list, ", ")
+end
+
 local function schedule(r): string
 	local days = if type(r.days) == "table" then table.concat(r.days, " ") else r.days
-	return `{if r.every then `Every {r.every} min` else table.concat(r.at, ", ")}, {days}`
+	return `{if r.every then `Every {r.every} min` else times(r.at)}, {days}`
 end
 
 local function routine(vs, h, r)
@@ -60,7 +68,7 @@ end
 
 local function entry(key: string, at: number, lines: { any })
 	return ui.node("row", { key = key, gap = "md", align = "start" }, {
-		ui.node("text", { spans = { ui.span(words.clock(at), "muted mono") }, min = { w = "6ch" } }),
+		ui.node("text", { spans = { ui.span(words.clock(at), "muted mono") }, min = { w = "8ch" } }),
 		ui.node("col", { gap = "xs", grow = 1, basis = 0 }, lines),
 	})
 end
@@ -129,7 +137,7 @@ end
 --- The nightly sync of the project map.
 local function map_card(h, map)
 	local nodes = {
-		words.muted(`{if map.checkedAt then `Checked {words.when(map.checkedAt)}` else "Not checked yet"} · next {words.when(map.next)}{if map.running then " · running now" else ""}`),
+		words.muted(`{if map.checkedAt then `Checked {words.when(map.checkedAt)}` else "Not checked yet"} {if map.next then `· next {words.when(map.next)}` else ""}{if map.running then " · running now" else ""}`),
 		words.plain(map.result or ""),
 	}
 	local lead = {}
@@ -214,8 +222,7 @@ function routines.view(vs, h): { any }
 	local nodes = words.nodes(
 		h.head(
 			if data.running then "Routines are running" else "Routines are not running",
-			words.dots({ `{data.wakesToday} of {data.settings.limit} lead wakes used today`, data.settings.quiet and `quiet {data.settings.quiet.from}–{data.settings.quiet.to}{if data.quietNow then " (now)" else ""}` }, 2),
-			{ h.refresh() }
+			words.dots({ `{data.wakesToday} of {data.settings.limit} lead wakes used today`, data.settings.quiet and `quiet {words.oclock(data.settings.quiet.from)} to {words.oclock(data.settings.quiet.to)}{if data.quietNow then " (now)" else ""}` }, 2)
 		),
 		calm(h, data)
 	)

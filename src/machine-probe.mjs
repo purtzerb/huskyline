@@ -7,8 +7,9 @@ import {ternSessions} from './chats.mjs';
 import {expectedWork} from './expected.mjs';
 import {FSEVENTS_FILE} from './fsevents.mjs';
 import {limitOf, listQueue, nextIn, RULES} from './heavy.mjs';
-import {listNeeds, parseFree} from './heavy-needs.mjs';
+import {diskRoom, listNeeds, parseFree} from './heavy-needs.mjs';
 import {WATCHMAN_STUCK} from './watchman.mjs';
+import {isMounted, WORK_DISK_SEEN, workDiskProblems} from './work-disk.mjs';
 import {describeGroups, emptyMemory, findProblems, groupProcesses, guardKills, kindOf, listeners, roomFor} from './machine.mjs';
 import {readLimits} from './gemini.mjs';
 import {DATA_DIR, feature, HOME, program, run} from './util.mjs';
@@ -261,16 +262,18 @@ export const createProbe = () => {
 
   return async () => {
     const now = Date.now();
-    const [ps, sysctl, iostat, ioreg, disk, vmstat] = await Promise.all([
+    const [ps, sysctl, iostat, ioreg, disk, vmstat, {room}] = await Promise.all([
       run('/bin/ps', ['-Aww', '-o', 'pid=,ppid=,state=,rss=,time=,etime=,command='], C),
       run('/usr/sbin/sysctl', ['vm.swapusage', 'vm.loadavg', 'kern.memorystatus_vm_pressure_level', 'kern.memorystatus_level'], C),
       run('/usr/sbin/iostat', ['-C', '-d', '-n', '1', '-w', '1', '-c', '2'], C),
       run('/usr/sbin/ioreg', ['-r', '-c', 'IOBlockStorageDriver', '-w0'], {allowFailure: true}),
       statfs(HOME),
       run('/usr/bin/vm_stat', [], C),
+      diskRoom(),
     ]);
     const processes = parseProcesses(ps, used, at ? now - at : EVERY);
     const system = parseSystem({sysctl, iostat, ioreg, disk, processes, vmstat});
+    if (room !== null) system.diskRoom = room * 1024 ** 3;
     system.writeRate = written !== null && system.written >= written && at ? ((system.written - written) * 1000) / (now - at) : 0;
     system.swapRate = swapped !== null && system.swapped >= swapped && at ? ((system.swapped - swapped) * 1000) / (now - at) : 0;
     ({written, swapped} = system);
@@ -418,12 +421,18 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
       text: `Watchman holds ${stuck.gb} GB and was left running: ${stuck.why}`,
       action: 'Once that is done, run `watchman shutdown-server`; it starts again when needed',
     }] : [];
-    const findings = [...problems, ...work.findings, ...held, ...starved, ...still, ...fsevents, ...watchman, ...guardKills(sample.guardLog ?? '', state.memory, sample.at, critical)].map(f => ({who: 'lead', ...f}));
+    // Written every hour, as asking the disk takes a while. Whether it is there is asked each time, and at login it takes a moment.
+    const diskSeen = await readJson(join(folder, WORK_DISK_SEEN), null);
+    state.memory.diskGone = diskSeen && !isMounted(diskSeen.mount) ? state.memory.diskGone ?? sample.at : undefined;
+    const workDisk = !diskSeen ? [] : state.memory.diskGone
+      ? sample.at - state.memory.diskGone >= 2 * MINUTE ? workDiskProblems({...diskSeen, mounted: false}) : []
+      : sample.at - diskSeen.at < 90 * MINUTE && diskSeen.mounted ? workDiskProblems(diskSeen) : [];
+    const findings = [...problems, ...workDisk.map(p => ({key: `machine:work-disk:${p.key}`, urgent: false, ...p.say})), ...work.findings, ...held, ...starved, ...still, ...fsevents, ...watchman, ...guardKills(sample.guardLog ?? '', state.memory, sample.at, critical)].map(f => ({who: 'lead', ...f}));
     const before = new Set(state.findings.map(f => f.key));
     const fresh = findings.filter(f => !before.has(f.key));
     state.log = [...state.log.filter(f => sample.at - f.at < DAY), ...fresh.map(f => ({at: sample.at, ...f}))].slice(-100);
-    const {cpuIdle, available, free, swapUsed, diskFree, load: average, writeRate, swapRate = 0, waiting, pressure} = sample.system;
-    state.samples = [...state.samples.filter(s => sample.at - s.at < DAY), {at: sample.at, cpuIdle, available, ...(free && {free}), swapUsed, diskFree, load: average, writeRate: Math.round(writeRate), swapRate: Math.round(swapRate), waiting, pressure}];
+    const {cpuIdle, available, free, swapUsed, diskFree, diskRoom, load: average, writeRate, swapRate = 0, waiting, pressure} = sample.system;
+    state.samples = [...state.samples.filter(s => sample.at - s.at < DAY), {at: sample.at, cpuIdle, available, ...(free && {free}), swapUsed, diskFree, ...(diskRoom && {diskRoom}), load: average, writeRate: Math.round(writeRate), swapRate: Math.round(swapRate), waiting, pressure}];
     if (sample.fsevents && sample.at - (state.fsevents.at(-1)?.at ?? 0) >= FSEVENTS_EVERY) {
       state.fsevents = [...state.fsevents.filter(f => sample.at - f.at < FSEVENTS_KEPT), {at: sample.at, ...sample.fsevents}];
     }

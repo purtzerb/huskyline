@@ -718,8 +718,6 @@ export const syncMethods = ({areas, readTodos, backups, needs, records = async i
       const mine = known && !(known.done && Date.now() - known.doneAt > FRESH) ? known : start(kind);
       let timeout;
       const late = new Promise(done => (timeout = setTimeout(done, wait, null)));
-      // Nobody has to wait for this alone: the server lives on anyway, and a test that is over ends.
-      timeout.unref();
       try {
         const result = await Promise.race([mine.work, late]);
         if (!result) return {running: true, minutes: Math.round((Date.now() - mine.at) / 60_000), waitsFor: mine.waits.replace(/^for /, ''), note: `Still working. It stops reading and asking after ${readSettings().limitMinutes} minutes, and what is left comes with the next sync. Run the same command again for the result.`};

@@ -8,6 +8,7 @@ import {maskOnce} from './mask.mjs';
 import {subjectOf} from './names.mjs';
 import {bare, cut, flat, MISC, safe, sentence} from './requests.mjs';
 import {expand, OWNER} from './util.mjs';
+import {LEAST} from './way.mjs';
 
 /**
  * Ideas: what nobody has decided yet, the lead's and the owner's. Each is a small document that grows with the talk about it. A yes
@@ -20,8 +21,8 @@ const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 /** For all projects, or for the way of working. */
 export const ALL = 'All';
-export const STAGES = {new: 'New', talking: 'Being talked about', yes: 'You said go', trying: 'Being built', live: 'Live', later: 'Later', no: 'Not doing'};
-/** How much of its way an idea has behind it: spark, talk, yes, being built, live. */
+export const STAGES = {new: 'New', talking: 'Being talked about', yes: 'You said go', trying: 'Being built', live: 'Finished', later: 'Later', no: 'Not doing'};
+/** How much of its way an idea has behind it: spark, talk, yes, being built, out. */
 const STEP = {new: 0, talking: 1, yes: 2, trying: 3, live: 4};
 const OPEN = new Set(['new', 'talking']);
 const AGREED = new Set(['yes', 'trying', 'live']);
@@ -44,9 +45,8 @@ export const REASONS = {
   no: ['Too much work', 'It does not fit us', 'Nobody needs it', 'It costs too much'],
   later: ['Too much going on', 'Something else comes first', 'Too early for it'],
 };
-/** So many of the lead's own in a week, and so many of them that wait for the owner. */
-const OWN_A_WEEK = 3;
-const OWN_WAITING = 7;
+/** So many of the lead's own may wait for the owner at once: what they can look through in one go. */
+const OWN_WAITING = 5;
 const FIRST_FILL = 8;
 const LIMITS = {title: 90, brief: 600, step: 200, promise: 300, section: 4000, drawing: 14_000, words: 4000, why: 300, changed: 200, learned: 1500};
 /** A choice can be taken back for nearly a minute, and only then the lead hears of it. */
@@ -392,7 +392,13 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     return {stage: now_, requests: own, over: now_ === 'live' && !own.some(r => r.live)};
   };
   const labelOf = (stand, idea) => {
-    if (stand.over) return 'Done';
+    if (['trying', 'live'].includes(stand.stage)) {
+      // With code, how far that is says it, and the least far counts.
+      const its = stand.requests.filter(r => r.state !== 'not');
+      if (its.some(r => r.state === 'built' && !r.live)) return STAGES.trying;
+      const least = its.filter(r => r.way).sort((a, b) => LEAST.indexOf(a.way.key) - LEAST.indexOf(b.way.key))[0];
+      if (least && (stand.stage === 'live' || its.every(r => r.way || r.over))) return least.way.label;
+    }
     if (stand.stage === 'later') return idea.later?.until ? `Later, from ${day(idea.later.until)}` : idea.later?.when ? `Later: ${idea.later.when}` : 'Later';
     if (stand.stage === 'talking' && idea.asks) return 'The lead is on it';
     return STAGES[stand.stage];
@@ -422,12 +428,13 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     if (idea.asks) return idea.talk.some(t => t.by === 'owner' && t.at >= idea.asks) ? `Your ${unanswered(idea)?.text?.includes('?') ? 'question' : 'thought'} is being looked into` : 'Your idea is being looked into';
     if (stand.stage === 'yes') return 'You said go. It starts soon';
     if (stand.stage === 'trying') {
+      if (labelOf(stand, idea) !== STAGES.trying) return stand.requests.find(r => r.way)?.way.line;
       const steps = stand.requests.flatMap(r => r.steps ?? []);
       return steps.length > 1 ? `Being built: ${steps.filter(s => s.state === 'done').length} of ${steps.length}` : 'Being built';
     }
     if (stand.stage === 'live') {
       const since = Math.max(0, ...stand.requests.map(r => r.since ?? 0)) || idea.stageAt;
-      return `${stand.over ? 'Done' : 'Live'} since ${now() - since < 6 * DAY ? new Date(since).toLocaleDateString('en-US', {weekday: 'long'}) : day(since)}`;
+      return `${stand.over ? 'Finished' : 'Out'} since ${now() - since < 6 * DAY ? new Date(since).toLocaleDateString('en-US', {weekday: 'long'}) : day(since)}`;
     }
     return undefined;
   };
@@ -615,11 +622,12 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         }
         const {stage: at, over} = standing(idea, rows);
         if (idea.stood !== undefined && idea.stood !== at && idea.requests.length && STEP[at] > (STEP[idea.stood] ?? 0) && STEP[at] > STEP.yes) {
-          note(idea, 'work', at === 'live' ? (over ? 'It is finished.' : 'It is live.') : 'It is being built now.');
+          note(idea, 'work', at === 'live' ? (over ? 'It is finished.' : 'People can use it now.') : 'It is being built now.');
           moved(idea);
         }
         if (idea.requests.length) idea.stood = at;
         if (at === 'live') idea.liveAt ??= now();
+        else if (idea.requests.length) delete idea.liveAt;
         if (idea.liveAt && !idea.outcome && !idea.measureAsked && now() - idea.liveAt > MEASURE_AFTER) {
           idea.measureAsked = now();
           tellLead(data, idea, 'measure', {after: 0});
@@ -658,7 +666,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       id: idea.id, title: idea.title, brief: idea.brief ?? '', words: idea.brief ? undefined : idea.words[0]?.text, projects: idea.projects, by: idea.by, size: idea.size, step: idea.step,
       ...(drawn ? {drawn} : picture && {picture: {id: picture.id, still: picture.still, label: picture.label}}),
       stage: stand.stage, label: labelOf(stand, idea), step_: STEP[stand.stage] ?? (idea.requests.length ? STEP.yes : 1), line: lineOf(stand, idea),
-      against: Boolean(idea.against), ...(idea.position && {stand: STANDS[idea.position.stand]}), choice: choiceOf(idea), requests: stand.requests.map(r => ({id: r.id, project: r.project, label: r.label, line: r.line, live: r.live, result: r.result})),
+      against: Boolean(idea.against), ...(idea.position && {stand: STANDS[idea.position.stand]}), choice: choiceOf(idea), requests: stand.requests.map(r => ({id: r.id, project: r.project, label: r.label, line: r.line, way: r.way, live: r.live, result: r.result})),
       unread: unread(idea), loved: Boolean(idea.loved), turn: turnOf(stand, idea), yours: yours(idea), going: ['yes', 'trying'].includes(stand.stage), answered: yours(idea) && (idea.by === 'owner' || idea.talk.some(t => t.by === 'owner')), waits: Boolean(idea.asks), forYou: isOpen && (!idea.asks || unread(idea) > 0), fits: idea.fits.filter(f => !idea.projects.includes(f.project) && !idea.projects.includes(ALL)),
       at: idea.at, made: idea.made, rank: idea.rank,
     };
@@ -945,7 +953,8 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       delete idea.undo;
       return {id};
     }),
-    /** A film or a page, beside the pane. */
+    /** A film or a page, opened over the pane, or with `open` in the browser beside it. */
+    look: request => files.look(request),
     open: request => files.open(request),
   };
   const put = (data, idea, to) => {
@@ -1059,7 +1068,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     position(given.position);
     return given.pattern === 'against';
   };
-  const brief = (idea, rows = []) => ({id: idea.id, title: idea.title, projects: idea.projects, stage: STAGES[standing(idea, rows).stage]});
+  const brief = (idea, rows = []) => ({id: idea.id, title: idea.title, projects: idea.projects, stage: labelOf(standing(idea, rows), idea)});
 
   const methods = {
     /** Writes one down or changes one. With their words it is theirs, without them the lead's own, of which there may be few. */
@@ -1099,11 +1108,8 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
           return {...brief(same), joined: true, note: `It was there already as “${same.title}”. What was missing there was added; change the rest with "id"`, document: documentFile(same.id)};
         }
         if (!theirs_) {
-          const own = mine(data);
-          const lately = own.filter(i => !i.filled && now() - i.made < 7 * DAY);
-          if (lately.length >= OWN_A_WEEK) throw new Error(`At most ${OWN_A_WEEK} ideas of your own in a week, the best ones. The next can come on ${day(Math.min(...lately.map(i => i.made)) + 7 * DAY)}, or make one of these better: ${lately.map(i => `${i.title} (${i.id})`).join('; ')}`);
-          const open = own.filter(i => OPEN.has(i.stage) && !i.into);
-          if (open.length >= OWN_WAITING) throw new Error(`${open.length} ideas of yours wait for ${OWNER} already, and no more than ${OWN_WAITING} may`);
+          const open = mine(data).filter(i => OPEN.has(i.stage) && !i.into);
+          if (open.length >= OWN_WAITING) throw new Error(`${open.length} ideas of yours wait for ${OWNER} already, and no more than ${OWN_WAITING} may. Make one of these better, or wait for a decision: ${open.map(i => `${i.title} (${i.id})`).join('; ')}`);
         }
         const against = !theirs_ && measured(data, given);
         if (!theirs_ && !flat(given.brief)) throw new Error('Say in "brief" what it is and what it changes, in two to four sentences');
@@ -1192,7 +1198,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         else moved(idea);
         if (to === 'later') idea.later = {...(at && {until: at}), ...(when && {when: line(when, 'when', LIMITS.why)})};
         if (['yes', 'no', 'later'].includes(to)) answered(idea);
-        note(idea, theirs_ ? 'owner' : 'lead', {new: 'It stands as new again.', talking: 'It is being talked about again.', yes: 'You said go.', trying: 'It is being built now.', live: 'It is live.', later: 'It was put off.', no: 'It was put away.'}[to]);
+        note(idea, theirs_ ? 'owner' : 'lead', {new: 'It stands as new again.', talking: 'It is being talked about again.', yes: 'You said go.', trying: 'It is being built now.', live: 'It is finished.', later: 'It was put off.', no: 'It was put away.'}[to]);
         return structuredClone(idea);
       });
       if (to !== 'yes') return brief(known);

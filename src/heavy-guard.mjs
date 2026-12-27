@@ -4,6 +4,7 @@ import {SLOT} from './leftovers.mjs';
 import {NAMES, releaseIn, runningReleases} from './release.mjs';
 import {manyChatsIn, NONE} from './many-chats.mjs';
 import {feature, WB} from './util.mjs';
+import {workDiskAway} from './work-disk.mjs';
 
 /**
  * Holds back heavy work that would run beside the queue: whole suites and builds always, and the small checks while a
@@ -11,6 +12,8 @@ import {feature, WB} from './util.mjs';
  * and starts by itself.
  */
 export const heavyRefusal = async (command, {tickets = listQueue, releases = runningReleases, env = process.env, cwd} = {}) => {
+  const away = workDiskAway(command, cwd);
+  if (away) return away;
   if (!feature('queue')) return null;
   // Many alternatives without regard to case took `git grep` to 90 GB once; `rg` reads the same in a second.
   const search = command.match(/\bgit\b(?:\s+-[Cc]\s*\S+)*\s+grep\b[^\n;]*/)?.[0];

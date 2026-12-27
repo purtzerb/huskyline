@@ -1,7 +1,9 @@
+import {existsSync} from 'node:fs';
 import {readFile, readdir, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {busyFolders, freshRepos, IDLE_DAYS, listCopies, removeCopy} from './copies.mjs';
 import {OWNER} from './util.mjs';
+import {foldersAway} from './work-disk.mjs';
 
 const DAY = 86_400_000;
 const EVERY = 20 * 3_600_000;
@@ -60,7 +62,12 @@ export const autoTidy = async ({areas, repos, chats, archiveChat, data}) => {
   const fresh = await freshRepos(repos);
   const all = await chats();
   const plan = await planTidy({areas, chats: all, copies: await listCopies(fresh, all)});
-  return runTidy(plan, {removeCopy: async path => removeCopy(path, fresh, await chats(), {byItself: true, data}), archiveChat});
+  // Fetching takes minutes. With the volume gone meanwhile, chats and copies on it only look as if they were gone.
+  if (foldersAway().length) throw new Error('the volume for agents\' work is not there');
+  return runTidy(plan, {removeCopy: async path => removeCopy(path, fresh, await chats(), {byItself: true, data}), archiveChat: async id => {
+    // The volume may have been away just as the chats were read.
+    if (!existsSync(all.find(c => c.id === id).folder)) await archiveChat(id);
+  }});
 };
 
 /** Removes exactly the copies named, each checked again first. There is no "all of them". */

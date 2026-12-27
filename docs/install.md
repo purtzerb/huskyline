@@ -2,7 +2,7 @@
 
 ## Before
 
-macOS, git (`xcode-select --install`) and Node 22.13 or newer (`brew install node`). Not Windows, not Linux. For the lead chat, also omp; for panes and starting at login, also Tern.
+macOS, git (`xcode-select --install`) and Node 22.13 or newer (`brew install node`; [Homebrew](https://brew.sh) first, if you have no `brew`). Not Windows, not Linux. For the lead chat, also omp; for panes and starting at login, also Tern.
 
 ## Install
 
@@ -12,7 +12,7 @@ git clone https://github.com/purtzerb/huskyline ~/huskyline
 ```
 
 It asks four things: what chats should call you, which folder holds your projects, the projects themselves, and which programs to connect.
-Without questions: `install.sh --yes --name Kim --project "Garden=~/Projects/garden" --hooks omp,claude,tern`.
+Without questions, for a project whose folder is there: `~/huskyline/install.sh --yes --name Kim --project "Garden=~/Projects/garden" --hooks omp,claude,tern`.
 
 ![The code is public; your settings, data, sign-ins and code copies are in four places of your own](diagrams/folders.svg)
 
@@ -30,7 +30,9 @@ What it changes:
 It uses no `sudo`, installs no package and starts nothing at login, except through Tern when you connect it. A file of the same name that is
 not from here is left alone, and the setup says so.
 
-Then:
+`command not found: huskyline`? Your Terminal does not look in `~/.local/bin` yet. Run this once, then open a new window: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`
+
+Then, with Tern open:
 
 ```sh
 huskyline up          # starts the server and prints its address
@@ -38,7 +40,9 @@ huskyline leadOpen    # opens the lead chat in Tern
 huskyline health      # says what is wrong, if anything
 ```
 
-On the phone: Tern's app, a browser block at `127.0.0.1:4737/needs`. Tern carries it to your Mac; nothing is opened to the network.
+The pages: in Tern press ⌘K, type Huskyline and press Return.
+
+On the phone: pair Tern's app with **Connect from mobile…** in Tern on the Mac, then open the tab with the Huskyline pane. A browser block at `127.0.0.1:4737/needs` shows the Needs page alone. Tern carries both to your Mac.
 
 ## Try it beside what you have
 
@@ -57,7 +61,7 @@ second one says so and starts nothing. If your own account runs Huskyline alread
 git -C ~/huskyline pull && huskyline restart
 ```
 
-Your folder is never touched by it. **From the first version (December 25, 2026):** the port has changed, so follow the order in [What is new](../CHANGELOG.md) this one time.
+Your settings, lists and chats are not touched by it. `restart` tries the new version first and keeps the old one running when something is wrong; it also connects what is new for omp and Claude Code, if you connected them. **From the first version (December 25, 2026):** the port has changed, so follow the order in [What is new](../CHANGELOG.md) this one time.
 
 ## Remove it
 

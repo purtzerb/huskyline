@@ -14,8 +14,9 @@ import {NAMES, runningReleases} from './release.mjs';
 import {readSession} from './session.mjs';
 import {listeningLead, sendToLead} from './talk.mjs';
 import {basesOf} from './tasks.mjs';
+import {holds as holdsHere} from './held-in.mjs';
 import {createRequests, PUT_OFF} from './requests.mjs';
-import {DATA_DIR, git, HOME, inBatches, loadConfig, OWNER, ROOT} from './util.mjs';
+import {DATA_DIR, git, HOME, inBatches, loadConfig, OWNER, ROOT, clockAt} from './util.mjs';
 import {branchesIn, holdOf, keysIn, KEPT, markOf, readOrders, workId} from './work-orders.mjs';
 
 /**
@@ -40,7 +41,6 @@ const ASKED = 2 * MINUTE;
 /** The lead is told again about free work that it did not start. */
 const REMIND = 30 * MINUTE;
 const LANDED_FRESH = MINUTE;
-const COMMIT = /^[0-9a-f]{40}$/;
 const VOLATILE = new Set(['lastAt', 'why', 'words', 'still']);
 const SAVE_LATEST = 10 * MINUTE;
 
@@ -52,7 +52,6 @@ const WAITS = /^(?:w-[0-9a-f]{6}(?::done)?|need-[0-9a-f]+|release|lead|claude|ge
 
 const flat = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
-const clock = at => new Date(at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
 const sentence = text => (/[.!?…]$/.test(text) ? text : `${text}.`);
 const about = item => `“${item.what}”`;
 
@@ -60,7 +59,7 @@ const about = item => `“${item.what}”`;
 const projectIn = (known, name, text) => {
   const named = known.find(n => new RegExp(`\\b${n}\\b`, 'i').test(name));
   if (named) return named;
-  const plain = text.replace(/[\w~./-]*\.cache\/huskyline-tasks[\w./-]*/g, '');
+  const plain = text.replace(/[\w~./-]*\/huskyline-tasks[\w./-]*/g, '');
   return known.map(n => ({n, at: plain.search(new RegExp(n, 'i'))})).filter(f => f.at >= 0).sort((a, b) => a.at - b.at)[0]?.n ?? null;
 };
 
@@ -111,7 +110,7 @@ export const stateOf = (item, {now, alive, agent, ticket, landing, blocked, revi
   if (ended && !ended.ok) return ended.status === 'cancelled' || ended.status === 'stopped' ? {state: 'dropped', why: 'It was stopped'} : {state: 'broke', why: ended.status === 'lost' ? 'It was cut off, and its name went to a new agent' : 'Its agent failed before it was finished'};
   // Code that has gone in is not all that came back: what the agent wrote last may hold a question or a find.
   if (later || landing?.where === 'live') {
-    const where = later ? `Its changes went into ${about(later)}` : 'It is merged and live';
+    const where = later ? `Its changes went into ${about(later)}` : 'It is merged into the version that is out';
     return item.used ? {state: 'done', why: where} : {state: 'review', why: `${where}, but nobody has used its last report yet`, unused: true};
   }
   const words = agent?.report || ended?.report || '';
@@ -128,7 +127,7 @@ export const stateOf = (item, {now, alive, agent, ticket, landing, blocked, revi
 /** The same for a release, which is a command and not an agent. `ticket` is its place in the queue, `end` how it ended. */
 export const releaseState = (item, {ticket, end}) => {
   if (item.closed) return {state: item.closed.state, why: item.closed.why};
-  if (ticket) return ticket.startedAt ? {state: 'running', why: `Running since ${clock(ticket.startedAt)}`} : {state: 'slot', why: ticket.waiting ? `Waits: ${ticket.waiting}` : 'Waits for its turn on the Mac'};
+  if (ticket) return ticket.startedAt ? {state: 'running', why: `Running since ${clockAt(ticket.startedAt)}`} : {state: 'slot', why: ticket.waiting ? `Waits: ${ticket.waiting}` : 'Waits for its turn on the Mac'};
   if (!end) return {state: 'broke', why: 'It was cut off: look whether it went out'};
   return end.code === 0 ? {state: 'done', why: 'It went through to its end'} : {state: 'broke', why: `It stopped with an error (${end.code}): look whether it went out`};
 };
@@ -157,6 +156,8 @@ export const createWork = ({
   listening = listeningLead,
   tellLead = sendToLead,
   own = {name: 'Huskyline', repo: ROOT},
+  /** Finds how far the code of a request really is (way.mjs). */
+  ways,
   now = Date.now,
 } = {}) => {
   const file = join(folder, 'work.json');
@@ -230,10 +231,19 @@ export const createWork = ({
   let looking = null;
   /** One change after another, so that none is written over by another. */
   let queue = Promise.resolve();
+  let loading = null;
+  const loaded = () => (loading ??= load().then(loadAsked).catch(error => {
+    loading = null;
+    throw error;
+  }));
+  /** What only reads what is known answers at once, however long the look takes that runs right now. */
+  const reading = async work => {
+    await loaded();
+    return work();
+  };
   const inTurn = work => {
     const done = queue.then(async () => {
-      await load();
-      await loadAsked();
+      await loaded();
       const result = await work();
       await save();
       await saveAsked();
@@ -264,31 +274,9 @@ export const createWork = ({
     return files.filter(f => known.has(f.n) || f.at > state.since - HISTORY).map(f => f.n);
   };
 
-  /** Whether everything of `tip` is in `ref` already, however it got there. For two commits the answer never changes. */
-  const contained = new Map();
-  const holds = async (repo, tip, ref) => {
-    const at = COMMIT.test(ref) ? ref : await git(repo, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).then(t => t.trim(), () => '');
-    if (!at) return false;
-    const key = `${tip}>${at}`;
-    if (!contained.has(key)) {
-      const compare = async () => {
-        if (await git(repo, ['merge-base', '--is-ancestor', tip, at]).then(() => true, () => false)) return true;
-        // Squashed into it: merging the branch would change nothing.
-        const [merged, tree] = await Promise.all([git(repo, ['merge-tree', '--write-tree', at, tip]).then(t => t.split('\n')[0], () => null), git(repo, ['rev-parse', `${at}^{tree}`]).then(t => t.trim())]);
-        if (merged === tree) return true;
-        // Taken over one by one, perhaps with a conflict solved: the changes keep when they were written and their subject.
-        const lines = async (...args) => (await git(repo, ['log', '--no-merges', '--format=%at%x1f%s', ...args])).split('\n').filter(Boolean);
-        const left = await lines('--right-only', '--cherry-pick', `${at}...${tip}`);
-        if (!left.length) return true;
-        const there = new Set(await lines(`--since=@${Math.min(...left.map(l => Number(l.split('\x1f')[0])))}`, at));
-        return left.every(l => there.has(l));
-      };
-      contained.set(key, await compare());
-      if (contained.size > 5000) contained.delete(contained.keys().next().value);
-    }
-    return contained.get(key);
-  };
-
+  // Beside the server where there is such a program: this asks git about every branch.
+  const askGit = ways?.git ?? git;
+  const holds = ways?.holds ?? holdsHere;
   /** Every branch of a repo and where its copies are, read once for all that ask within a minute. */
   const maps = new Map();
   const mapOf = (repo, branches) => {
@@ -296,8 +284,8 @@ export const createWork = ({
     if (kept && now() - kept.at < LANDED_FRESH) return kept.value;
     const value = (async () => {
       const [refs, trees, bases] = await Promise.all([
-        git(repo, ['for-each-ref', '--format=%(refname)%1f%(objectname)%1f%(committerdate:unix)', 'refs/heads', 'refs/remotes']),
-        git(repo, ['worktree', 'list', '--porcelain']),
+        askGit(repo, ['for-each-ref', '--format=%(refname)%1f%(objectname)%1f%(committerdate:unix)', 'refs/heads', 'refs/remotes']),
+        askGit(repo, ['worktree', 'list', '--porcelain']),
         branches ? {live: [branches.live], next: [branches.next]} : basesOf(repo).then(b => ({live: [...b, ...b.map(x => x.replace(/^origin\//, ''))], next: []})),
       ]);
       const tips = new Map(refs.split('\n').filter(Boolean).map(l => l.split('\x1f')).map(([name, tip, at]) => [name, {tip, movedAt: Number(at) * 1000 + 999}]));
@@ -313,7 +301,7 @@ export const createWork = ({
   const births = new Map();
   const bornAt = async (repo, branch, tip) => {
     const key = `${repo} ${branch}`;
-    if (births.get(key)?.tip !== tip) births.set(key, {tip, born: await git(repo, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`]).then(t => t.trim().split('\n').at(-1), () => '')});
+    if (births.get(key)?.tip !== tip) births.set(key, {tip, born: await askGit(repo, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`]).then(t => t.trim().split('\n').at(-1), () => '')});
     return births.get(key).born;
   };
 
@@ -330,7 +318,7 @@ export const createWork = ({
         const {tip, movedAt} = mine;
         const born = await bornAt(repo, branch, tip);
         const place = map.places.get(`refs/heads/${branch}`) ?? null;
-        const dirty = place ? (await git(place, ['status', '--porcelain']).catch(() => '')).split('\n').filter(Boolean).length : 0;
+        const dirty = place ? (await askGit(place, ['status', '--porcelain']).catch(() => '')).split('\n').filter(Boolean).length : 0;
         const facts = {branch, repo, folder: place, tip, movedAt, commit: tip.slice(0, 8), dirty};
         // A branch without a commit of its own is in every other one, and that says nothing.
         if (born === tip) return dirty ? {...facts, where: 'open'} : null;
@@ -431,7 +419,7 @@ export const createWork = ({
   };
 
   const requests = createRequests({
-    state: () => asked, items: () => state.items, asks: () => asks, projects: known, now, batches, ownRepo: own.repo, plain: text => withoutNames()(text),
+    state: () => asked, items: () => state.items, asks: () => asks, projects: known, now, batches, ways, plain: text => withoutNames()(text),
     leadFor: project => ownerOf({project}, leads().filter(l => !l.removedAt)),
     branchLive: async branch => (await landingOf(branch))?.where === 'live',
     send: async (lead, text, name) => {
@@ -472,7 +460,7 @@ export const createWork = ({
         if (busy) return {why: `Waits until ${busy} is through: one release at a time, with the Mac to itself`};
       } else if (PLANS[one]) {
         const {free, until} = limits[one] ?? {free: true};
-        if (!free) return {why: `${PLANS[one]} is used up${until ? ` until ${clock(until)}` : ''}`};
+        if (!free) return {why: `${PLANS[one]} is used up${until ? ` until ${clockAt(until)}` : ''}`};
       } else if (one.startsWith('need-')) {
         const need = asked?.find(n => n.id === one);
         if (!asked) return {why: 'The Needs list could not be read'};
@@ -612,6 +600,12 @@ export const createWork = ({
     await handOn(items.filter(i => i.wait && state.items[i.id]), around, open);
     await passOn(items.filter(i => i.handedAt && state.items[i.id]), chats);
     lookedAt = time;
+    measure();
+  };
+  let measuring = Promise.resolve();
+  /** How far the code of each request is takes git a while, so it is looked at beside everything else, and nobody waits for it. */
+  const measure = () => {
+    if (requests.measures) measuring = requests.measure().then(() => inTurn(requests.settle)).catch(error => console.error(`States: ${error.message}`));
   };
 
   const orderOf = item => (item.wait?.order ?? item.call);
@@ -876,7 +870,7 @@ export const createWork = ({
     if (mac.critical) return {wait: `${KEPT}: memory or disk on the Mac is critically short. It is on the work list, and you hear of it when it can start [for mac]`};
     const plan = models.map(planOf).find(p => p && limits[p] && !limits[p].free);
     if (!plan) return {go: true};
-    return {wait: `${KEPT}: ${PLANS[plan]} is used up${limits[plan].until ? ` until ${clock(limits[plan].until)}` : ''}. It is on the work list, and you hear of it when it can start; or order it now on another maker's model [for ${plan}]`};
+    return {wait: `${KEPT}: ${PLANS[plan]} is used up${limits[plan].until ? ` until ${clockAt(limits[plan].until)}` : ''}. It is on the work list, and you hear of it when it can start; or order it now on another maker's model [for ${plan}]`};
   };
 
   const sections = asker => {
@@ -1028,15 +1022,19 @@ export const createWork = ({
     }),
     /** Not in turn: it goes into the lead's next message, which must not wait for a long look. */
     forgotten: lead => (asked ? requests.forgotten(lead) : ''),
-    requests: asker => inTurn(() => cleanFor(asker, requests.view(asker))),
+    requests: asker => reading(() => cleanFor(asker, requests.view(asker))),
+    /** When what is being looked at now of the requests' code is known. */
+    measured: () => measuring,
     /** The code behind each request, for what a release answers: [{id, title, project, repo, commit}]. Work without a commit is missing. */
-    requested: () => inTurn(() => requests.requested()),
+    requested: () => reading(() => requests.requested()),
     /** The owner's words as they typed them in a chat, for what is written down beside the requests. */
     said: ({message, words}, asker, from) => inTurn(async () => {
       await gather();
       return requests.quoted(message === undefined || words === undefined ? message ?? (words === undefined ? undefined : {words}) : {id: message, words}, from, asker);
     }),
-    ideaRequests: () => inTurn(() => requests.ofIdeas()),
+    /** Where what is written about a request does not agree with what was found. */
+    disagreements: given => reading(() => requests.disagreements(given)),
+    ideaRequests: () => reading(() => requests.ofIdeas()),
     requestStop: ids => inTurn(() => requests.stop(ids)),
     requestAdd: request => inTurn(() => requests.add(request).id),
     requestTaps: Object.fromEntries(Object.entries(requests.taps).map(([name, tap]) => [name, request => inTurn(() => tap(request))])),

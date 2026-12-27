@@ -23,35 +23,75 @@ export const ownPart = text => {
   return own.split('\n').filter(line => !/^\s*(?:>|\[?\d{1,2}:\d{2}|(?!(?:Yes|Yep|Yeah|Ok|Okay|Sure|No)\b)[A-Z][\w.'-]*(?: [A-Z][\w.'-]*){0,2}(?: \[?\d.{0,20})?:\s)/.test(line)).join('\n').trim();
 };
 
+const parsed = line => {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+};
+/** An entry's own name and that of the one before it, both without reading a long line whole where that can be helped. */
+const linkOf = line => {
+  const [, id, , parent] = /^\{"type":"[^"]*","id":"([^"]*)","parentId":(null|"([^"]*)")/.exec(line) ?? [];
+  if (id) return {id, parent: parent ?? null};
+  if (!/"(?:id|uuid)":/.test(line)) return null;
+  const e = parsed(line);
+  // Claude begins a chain anew after it was summed up, and says there what came before.
+  const own = e?.type === 'session' || e?.isSidechain ? undefined : e?.uuid ?? e?.id;
+  return own ? {id: own, parent: e.uuid ? e.parentUuid ?? e.logicalParentUuid ?? null : e.parentId} : null;
+};
+/** The lines that are still part of the talk: whoever goes back in it and on from there leaves the others behind in the file. */
+const kept = lines => {
+  const links = lines.map(linkOf);
+  const at = new Map();
+  let last;
+  for (const [i, link] of links.entries()) {
+    if (!link) continue;
+    link.above = last;
+    at.set(link.id, i);
+    last = i;
+  }
+  const on = new Set();
+  for (let i = last; i !== undefined && !on.has(i); ) {
+    on.add(i);
+    const {parent, above} = links[i];
+    // One that does not say what it follows, or names what is not in the file, as Claude does where it was summed up, follows the line above.
+    i = parent === null ? undefined : at.get(parent) ?? above;
+  }
+  return i => !links[i] || on.has(i);
+};
+
 /**
  * Each message typed there, newest first: `{at, text, all, cut, last}`: their own words, the message as it was sent, whether
- * something in it is left out of `text`, and what the chat had said right before it. A message with `cut` is never a yes.
+ * something in it is left out of `text`, and what the chat had said right before it. A message with `cut` is never a yes, and
+ * neither is one the talk has gone back on; as a "stop" both still count.
  */
 export const typedTurns = lines => {
   const turns = [];
+  const isKept = kept(lines);
   let last_ = '';
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
     if (!/"role":\s*"(?:user|assistant)"/.test(line)) continue;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const {message} = entry;
+    const entry = parsed(line);
+    const message = entry?.message;
     if (!message || entry.isSidechain) continue;
+    const here = isKept(i);
     if (message.role === 'assistant') {
-      const said = textOf(message.content).trim();
+      const said = here && textOf(message.content).trim();
       if (said) last_ = said;
       continue;
     }
     const omp = entry.type === 'message' && message.attribution === 'user' && !message.parentIrc;
     const claude = entry.type === 'user' && entry.origin?.kind === 'human' && !entry.isMeta && !entry.isCompactSummary;
-    if (!omp && !claude) continue;
+    if (!omp && !claude) {
+      // Somebody else's message came between: what is typed after it may answer that one.
+      if (here && entry.type === 'message') last_ = '';
+      continue;
+    }
     const all = textOf(message.content).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
     const text = ownPart(all);
-    turns.push({at: Date.parse(entry.timestamp), text, all, cut: flat(text) !== flat(all), last: last_});
-    last_ = '';
+    turns.push({at: Date.parse(entry.timestamp), text, all, cut: !here || flat(text) !== flat(all), last: here ? last_ : ''});
+    if (here) last_ = '';
   }
   return turns.reverse();
 };

@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, viewport-fit=cover">
+<title>{title}</title>
+<style nonce="{nonce}">
+:root { color-scheme: light dark; }
+html, body { height: 100%; margin: 0; background: light-dark(#f8f9fa, #181b22); }
+body { display: flex; flex-direction: column; font: 16px/1.4 system-ui, sans-serif; color: light-dark(#1f2329, #e8eaee); }
+iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+</style>
+<iframe sandbox="allow-scripts" src="{src}" title="{title}"></iframe>
+<script nonce="{nonce}">
+// The page reaches nothing itself. What is chosen in it is offered to the pane, where the owner sees it in the field below.
+const frame = document.querySelector('iframe');
+addEventListener('message', event => {
+  if (event.source !== frame.contentWindow || event.data?.husky !== 'offer' || typeof event.data.text !== 'string') return;
+  fetch('{offer}', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: event.data.text.slice(0, 200)})}).catch(() => {});
+});
+</script>

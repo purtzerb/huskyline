@@ -3,6 +3,7 @@
   "me": {"name": "Kim"},
   "codeFolder": "~/Documents/coding",
   "features": {"map": true, "cleanup": true, "watchman": true, "daemons": true, "simulators": true, "gemini": true, "printer": true, "data": true, "memory": true, "queue": true},
+  "notPasswords": ["Otter Pass"],
   "machines": ["hermes", "anvil"],
   "map": {"short": {"folders": {"W": "~/Documents/coding/walnut-v2", "O": "~/Documents/coding/orbitworks"}, "memory": {"wv2": "walnut-v2"}}},
   "data": {"name": "Walnut", "production": "walnut-api", "staging": "walnut-api-stg"},

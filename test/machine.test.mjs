@@ -5,6 +5,7 @@ import {mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {createDiskRoom} from '../src/heavy-needs.mjs';
 import {listQueue, runHeavy, SLOT_LIMIT, turnFor, whatItTouches} from '../src/heavy.mjs';
 import {createMachine, limitRates, parseLimits, parsePorts, parseProcesses, parseSystem, parseTop, sessionsOf, topPorts} from '../src/machine-probe.mjs';
 import {expectedWork} from '../src/expected.mjs';
@@ -304,6 +305,10 @@ test('room: light agents go on while heavy work is limited, and nothing when mem
   const free = roomFor({...input, samples: [{...calm, cpuIdle: 90, available: 60, free: 22 * GB}]});
   assert.equal(free.fits.heavy, 0, 'what programs hold is not free, whatever macOS calls available');
   assert.ok(fits.light > 40, 'no ceiling on the number of agents');
+  const disk = more => roomFor({...input, samples: [{...calm, ...more}]});
+  assert.ok(disk({diskFree: 17 * GB, diskRoom: 233 * GB}).fits.heavy > 0, 'what macOS can free is room, as in the queue');
+  assert.match(disk({diskFree: 11 * GB, diskRoom: 233 * GB}).why[0], /only 11\.0 GB of disk is free/);
+  assert.match(disk({diskFree: 17 * GB}).why[0], /only 17\.0 GB of disk is free/);
   const short = roomFor({...input, samples: [{...calm, pressure: 2}]});
   assert.deepEqual(short.fits, {heavy: 0, light: 0, simulator: 0});
   assert.match(short.why[0], /memory is under pressure/);
@@ -588,6 +593,23 @@ test('a smaller job passes a larger one that cannot start yet; one that is about
   assert.deepEqual(turn(middle, [running, large], {busy: 4}), {go: true}, 'also one that is not tiny');
   assert.match(turn(middle, [running, large], {busy: 4}, NOW + 11 * MINUTE).wait, /1 ahead/, 'after a while the room is kept for the large one');
   assert.ok(turn(middle, [running, large], {free: 70, busy: 4}).wait, 'both together would be too much');
+});
+
+test('the queue counts the disk that macOS can free, but begins nothing when little is free this second', async () => {
+  const build = queued('2', {need: {memory: 10, cores: 6, disk: 30}});
+  assert.deepEqual(turn(build, [], {disk: 233, diskNow: 21}), {go: true}, 'what only snapshots hold is room');
+  assert.match(turn(build, [], {disk: 233, diskNow: 11}).wait, /only 11 GB of disk is really free, and it begins at 12 GB/);
+  let clock = 0;
+  let asked = 0;
+  let answer = () => `${233 * GB}\n`;
+  const room = createDiskRoom({free: async () => 21, clock: () => clock, ask: () => (asked++, answer())});
+  assert.deepEqual([await room(), await room(), asked], [{now: 21, room: 233}, {now: 21, room: 233}, 1], 'asked once, and not again at once');
+  clock += 2 * MINUTE;
+  answer = () => Promise.reject(new Error('no answer'));
+  assert.deepEqual(await room(), {now: 21, room: 233}, 'nobody waits for the next answer');
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual([await room(), asked], [{now: 21, room: 21}, 2], 'cannot be told: what is free now');
+  assert.match(turn(build, [], {disk: 21, diskNow: 21}).wait, /needs about 30 GB of disk and 0 GB can be given out \(21 GB free\)/);
 });
 
 test('a job waits for room on the disk as well', () => {

@@ -22,7 +22,7 @@ const text = (value, name, most) => {
 export const createPlans = ({folder = DATA_DIR, projects, projectOf = async () => null, now = Date.now}) => {
   const file = join(folder, FILE);
   let turn = Promise.resolve();
-  const read = async () => ({plans: [], titles: {}, ...(await readJsonFile(file, {}))});
+  const read = async () => ({plans: [], titles: {}, minimums: {}, ...(await readJsonFile(file, {}))});
   const change = work => (turn = turn.catch(() => {}).then(async () => {
     const book = await read();
     const result = await work(book);
@@ -35,9 +35,10 @@ export const createPlans = ({folder = DATA_DIR, projects, projectOf = async () =
     read,
     /**
      * {project, title, waits, day, time, earliest, holds, need, branch or commit} notes one, `id` changes it, `drop` takes it
-     * away. {release, title} gives one that is out a better sentence: `release` is its tag or commit.
+     * away. {release, title} gives one that is out a better sentence, {release, minimum} says whether it needs an older version shut out: `release` is
+     * its tag or commit, `minimum` the version, or "none".
      */
-    set: ({id, drop, release, project, title, waits, day, time, earliest, holds, need, branch, commit, next}, lead) => change(async book => {
+    set: ({id, drop, release, project, title, waits, day, time, earliest, holds, need, branch, commit, next, minimum}, lead) => change(async book => {
       const allowed = (name, what) => {
         if (lead && !covers(lead, name)) throw new Error(outside(lead, what));
       };
@@ -45,6 +46,12 @@ export const createPlans = ({folder = DATA_DIR, projects, projectOf = async () =
         const of = await projectOf(String(release));
         if (!of) throw new Error(`No release on the list has the tag or commit ${release}`);
         allowed(of, `A release of ${of}`);
+        if (minimum !== undefined) {
+          if (minimum !== 'none' && minimum !== '' && !/^\d+(?:\.\d+){1,3}$/.test(minimum)) throw new Error('"minimum" is a version like 1.6.1, or "none" when older ones may stay');
+          if (minimum) book.minimums[String(release)] = minimum;
+          else delete book.minimums[String(release)];
+          if (title === undefined) return {release, minimum: minimum || 'not said'};
+        }
         const said = text(title, 'title', 110);
         if (said) book.titles[String(release)] = said;
         else delete book.titles[String(release)];

@@ -155,6 +155,7 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/ideas/yes', {id: idea});
   await press('/ideas/correct', {text: 'I like benches'});
   await press('/ideas/open', {id: 'show-00000000', pane: 7}, /is gone/);
+  await press('/ideas/look', {id: 'show-00000000'}, /is gone/);
   await press('/ideas/draw', {id: idea, file: 'show-00000000', mime: 'image/png', data: 'eA=='}, /not there any more/);
   await press('ideaOne', {id: idea});
   await press('ideaSay', {id: idea, text: 'x'}, /Only the lead chat/);
@@ -162,6 +163,14 @@ test('every button and view of the pane goes through the real server', {timeout:
   // What to look at
   const shown = await press('show', {file: picture, title: 'The garden', request: wish});
   await press('/owner/shows');
+  assert.match((await press('/owner/show-look', {id: shown.id})).at, new RegExp(`^${base}/look/${shown.id}/[0-9a-f]{32}$`));
+  await press('/owner/show-judge', {id: shown.id, how: 'good', message: 'abcdef012345'});
+  const under = async () => (await press('/owner/shows')).shows.find(s => s.id === shown.id).gone;
+  assert.equal(await under(), 'good');
+  assert.equal((await press('/owner/talk', {id: `show:${shown.id}`})).talk.at(-1).text, 'Looks good');
+  await press('/owner/show-back', {id: shown.id, message: 'abcdef012345'});
+  assert.deepEqual([await under(), (await press('/owner/talk', {id: `show:${shown.id}`})).talk], [undefined, []]);
+  assert.deepEqual(await press('/owner/show-offer', {id: shown.id}), {text: ''});
   assert.deepEqual(await press('/owner/show-open', {id: shown.id, pane: 7}), {open: true});
   assert.match(readFileSync(join(home, 'tern.log'), 'utf8'), new RegExp(`"op":"open","owner":7,"url":"${base}/look/${shown.id}/[0-9a-f]{32}"`), 'Tern is given the whole address');
 
@@ -169,6 +178,18 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/owner/search', {text: 'garden'});
   await press('/owner/tell', {id: '0123456789ab', text: 'Hello'}, NOBODY);
   await press('/owner/state');
+  await press('/owner/page-fault', {page: 'Today', text: 'attempt to index nil'});
+  for (const thing of [`show:${shown.id}`, 'todo:Walnut|Water the garden', `idea:${idea}`]) {
+    await press('/owner/talk-say', {id: thing, message: '0123456789ab', text: `Something about ${thing}`});
+    assert.equal((await press('/owner/talk', {id: thing})).talk.at(-1).text, `Something about ${thing}`);
+    await press('/owner/talk-seen', {id: thing, at: Date.now()});
+  }
+  const {id: garden} = await press('/owner/subject-add', {name: 'The garden'});
+  assert.equal((await press('/owner/subjects')).subjects[0].name, 'The garden');
+  assert.equal((await press('/owner/talk', {id: garden})).title, 'The garden');
+  await press('/owner/talk', {id: 'request:r-ffffff'}, /There is no request:r-ffffff/);
+  assert.deepEqual((await press('/owner/talk-list')).talks.map(t => t.id).sort(), [`show:${shown.id}`, 'todo:Walnut|Water the garden']);
+  await press('thingSay', {id: `idea:${idea}`, text: 'x'}, /Only the lead chat/);
   await press('/owner/seen', {at: Date.now(), problems: []});
   await press('/owner/away', {id: '0123456789ab'});
   await press('/owner/decisions');

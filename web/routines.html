@@ -92,7 +92,7 @@ const toast = text => {
   toastTimer = setTimeout(() => ($('toast').textContent = ''), 6000);
 };
 
-const clock = at => new Date(at).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+const clock = at => new Date(at).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
 const dayName = day => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
 const today = () => new Date().toLocaleDateString('en-CA');
 const moment = at => {

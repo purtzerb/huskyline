@@ -56,7 +56,7 @@ test('what was cleared away does not come back, old searches go, and one that ta
   let ended = 0;
   const slow = world(t, () => new Promise(() => {}), {longest: 40, end: () => ended++});
   await assert.rejects(slow.asked.ask({asked: 'x'}), /took too long|did not end/);
-  await later(20);
+  for (let i = 0; i < 100 && !ended; i++) await later(20);
   assert.equal(ended, 1);
 });
 

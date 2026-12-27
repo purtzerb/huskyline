@@ -5,7 +5,7 @@ import {busyFolders} from './copies.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {listQueue} from './heavy.mjs';
 import {runningReleases} from './release.mjs';
-import {DATA_DIR, HOME, inBatches, program, run} from './util.mjs';
+import {DATA_DIR, HOME, inBatches, namesOf, program, run, usualName, WORK_MOUNT} from './util.mjs';
 
 /**
  * Watchman keeps every folder it was ever asked to watch in memory, also the code copies that are finished. Their
@@ -17,7 +17,7 @@ import {DATA_DIR, HOME, inBatches, program, run} from './util.mjs';
 const WATCHMAN = program('watchman');
 const SIMDECK = join(HOME, '.local/state/simdeck/status.json');
 /** Only copies and scratch folders. Nothing of the owner's own, such as what is under Documents. */
-const UNDER = [join(HOME, '.cache'), '/private/tmp'];
+const UNDER = [join(HOME, '.cache'), '/private/tmp', ...(WORK_MOUNT ? [WORK_MOUNT] : [])];
 const IDLE_MINUTES = 120;
 
 const commandLines = () => run('ps', ['-Aww', '-o', 'command='], {timeout: 30_000});
@@ -30,9 +30,9 @@ const simdeckFolders = async () => {
   return (JSON.parse(text).devices ?? []).flatMap(d => d.owner?.cwd ?? []);
 };
 
-const inside = (folder, root) => folder === root || folder.startsWith(root + sep);
+const inside = (folder, root) => usualName(folder) === usualName(root) || usualName(folder).startsWith(usualName(root) + sep);
 /** Whether a command names the folder, however it is quoted or followed, also by the short name of /private/tmp. */
-const named = (commands, root) => [root, ...(root.startsWith('/private/tmp/') ? [root.slice('/private'.length)] : [])]
+const named = (commands, root) => [...namesOf(root), ...(root.startsWith('/private/tmp/') ? [root.slice('/private'.length)] : [])]
   // What only starts the same is another folder.
   .some(name => new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`).test(commands));
 

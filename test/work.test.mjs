@@ -430,7 +430,7 @@ test('git says where finished work stands: open, joined into another branch, on 
   git('checkout', '-q', 'staging');
   git('checkout', '-q', 'main');
   git('merge', '-q', '--no-edit', 'staging');
-  assert.equal((await state('Building Bundle')).why, 'It is merged and live, but nobody has used its last report yet');
+  assert.equal((await state('Building Bundle')).why, 'It is merged into the version that is out, but nobody has used its last report yet');
   chat.says('The pins are live, from task/bundle.');
   assert.equal((await state('Building Bundle')).state, 'done');
   // What it is asked next is not done by what is live already. Git counts in seconds.

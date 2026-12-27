@@ -302,6 +302,7 @@ local function opened(vs, h, list, item)
 	if not item.done then
 		table.insert(buttons, ui.button("Not needed", { key = "drop", variant = "quiet", disabled = busy, actions = { click = h.tap("drop", key) } }))
 	end
+	table.insert(buttons, h.talk_button(`todo:{list.area}|{item.text}`))
 	return ui.node("card", { key = `open-{key}`, selected = true }, {
 		ui.node("col", { key = "in", gap = "md" }, words.nodes(
 			ui.node("row", { key = "top", gap = "sm", align = "start" }, words.nodes(
@@ -364,7 +365,7 @@ function todos.view(vs, h): { any }
 			open += if not (item.done or item.watch) and is_own(list, item) then 1 else 0
 		end
 	end
-	table.insert(nodes, h.head("Todos", `{open} yours`, { h.refresh() }))
+	table.insert(nodes, h.head("Todos", `{open} yours`))
 	table.insert(nodes, h.field("find", { one = true, icon = "search", placeholder = "Find a todo" }))
 	if vs.batch and vs.setup then
 		table.insert(nodes, batch_card(vs, h))
@@ -448,6 +449,7 @@ function todos.view(vs, h): { any }
 			table.unpack(body),
 		}))
 	end
+	table.insert(nodes, h.links({ { "project", "New project", "plus" } }))
 	return nodes
 end
 
@@ -634,6 +636,16 @@ local function to_start(item)
 end
 
 --- `id` is "area|words", as the line on top finds it. The words go in the search field, which opens every section.
+--- `id` is "area|text", as the line on top finds a todo.
+function todos.known(vs, id: string)
+	for _, one in vs.by_key do
+		if `{one.list.area}|{one.item.text}` == id then
+			return { title = one.item.text, line = words.dots({ one.list.area, if one.item.done then "Done" else nil }, 2) }
+		end
+	end
+	return nil
+end
+
 function todos.pick(vs, h, id: string)
 	vs.part, vs.wanted = "", id
 	h.fill("find", string.match(id, "|(.*)$") or "")

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {mkdir, readFile, realpath, rename, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {leaks, SECRET_PLACE, secretIn} from './map-safety.mjs';
-import {DATA_DIR, expand, OWNER, OWNER_WORDS} from './util.mjs';
+import {DATA_DIR, expand, OWNER, OWNER_WORDS, realPlaces} from './util.mjs';
 
 /**
  * Facts any chat hands in for the map. They only wait here: many chats write at once and some read text nobody can trust,
@@ -57,7 +57,7 @@ export const checkedSource = async (source, roots) => {
   const path = await realpath(expand(source.replace(/:\d+(-\d+)?$/, ''))).catch(() => null);
   if (!path) throw new Error('That source cannot be used: it does not exist');
   if (SECRET_PLACE.test(path)) throw new Error('That source cannot be used: it is a place that holds secrets');
-  const within = await Promise.all(roots.map(r => realpath(r).catch(() => r)));
+  const within = await realPlaces(roots);
   if (!MEMORY.test(path) && !within.some(r => path === r || path.startsWith(`${r}/`))) throw new Error("That source cannot be used: it is outside the projects' folders");
   const about = await stat(path);
   if (about.isFile() && (about.size > 200_000 || secretIn(await readFile(path, 'utf8')))) throw new Error('That source cannot be used: it holds something that looks like a secret, or is too large to check');

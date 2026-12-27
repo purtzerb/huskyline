@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {open, readdir, stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {claudeChats, moveChat} from './claude-chats.mjs';
-import {HOME, inBatches, run, TERN} from './util.mjs';
+import {askTern, HOME, inBatches, openTab, TERN} from './util.mjs';
 
 const OMP_SESSIONS = join(HOME, '.omp/agent/sessions');
 const PRIVATE_ICONS = /[\ue000-\uf8ff\u{f0000}-\u{fffff}]/gu;
@@ -19,9 +19,8 @@ const readHead = async file => {
 
 export const ternSessions = async () => {
   if (!existsSync(TERN)) return [];
-  const out = await run(TERN, ['ls', '--json'], {allowFailure: true, timeout: 5000});
   try {
-    return JSON.parse(out).sessions;
+    return JSON.parse(await askTern(['ls', '--json'], {allowFailure: true, timeout: 5000})).sessions;
   } catch {
     return [];
   }
@@ -74,13 +73,13 @@ const find = async id => {
 export const openChat = async id => {
   const chat = await find(id);
   if (chat.block) {
-    await run(TERN, ['focus', String(chat.block)]);
+    await askTern(['focus', String(chat.block)]);
     return {opened: 'It was already open, so I brought it forward'};
   }
   if (chat.live) throw new Error(`This chat is already open in ${chat.where}`);
   if (chat.folderGone) throw new Error('Its folder was deleted, so it cannot be resumed');
   const command = chat.agent === 'omp' ? `omp --resume ${chat.id}` : `claude --resume ${chat.id}`;
-  await run(TERN, ['new', 'tab', '--cwd', chat.folder, '--keep-open', '--', '/bin/zsh', '-lic', command]);
+  await openTab(chat.folder, command);
   return {opened: 'Opened in a new Tern tab'};
 };
 

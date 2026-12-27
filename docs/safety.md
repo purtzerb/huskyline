@@ -8,6 +8,8 @@
   Do not use it on a Mac you share with people you do not trust.
 - Answers on the Needs page and changes to routines also need a key that is in the page. That stops mistakes, not a program that reads the page first.
 
+- The Chat page speaks for you, so what is written there is taken only from Tern itself. A yes to a release is still typed in omp.
+
 ## What agents may do
 
 Huskyline starts omp and Claude Code with your normal settings. What they may run, write and send is decided there, not here. Huskyline adds:
@@ -26,6 +28,7 @@ whether you are online. Your agents talk to the makers of their models, as they 
 | When | Who gets what |
 |---|---|
 | Your chat sends a message to a Claude chat (`huskyline tell`) | Anthropic: the message, through a small Claude that passes it on |
+| You write on the Chat page, or add a photo or file there | The maker of the model your lead chat uses, as when you type in omp. The file itself is kept on this Mac, in `~/.local/state/huskyline` |
 | `features.map` | Anthropic: the project map and copies of committed files that changed. Files that look as if they hold a secret are held back |
 | `sync.sources` | Google and Slack: read-only requests. Anthropic: the messages, except those that look private, to be sorted |
 | `sentry`, `watch` | Sentry, Vercel, PostHog, Slack: read-only requests |
@@ -46,8 +49,8 @@ whether you are online. Your agents talk to the makers of their models, as they 
 
 ## What it deletes
 
-Nothing, unless `features.cleanup` is on. Then a code copy is removed only when its work is on the live branch, nothing is unsaved, no program is in it and it has been idle.
-What was removed is noted with branch and commit, so `git worktree add` brings it back.
+Its own copies of what it showed you, after 30 days. Nothing of yours, unless `features.cleanup` is on. Then a code copy is removed only when its work is on the live branch, nothing is unsaved, no program is in it and it has been idle.
+What was removed is noted with branch and commit, so `git worktree add` brings it back. With `tidyBuilds` or `tidyTemp` named in the settings too, it also removes packages, build output and what tests left. `workDisk` moves folders of agents to a volume of their own, only when you name it and say so.
 
 ## Sharing a copy of your own
 

@@ -84,12 +84,15 @@ local function detail(vs, h, r): { any }
 	for i, w in r.words do
 		said[i] = ui.node("col", { key = `w{i}`, gap = "none" }, { words.plain(w.text), words.muted(words.when(w.at)) })
 	end
-	local nodes = { ui.node("col", { key = "said", gap = "sm" }, { ui.text({ ui.span("You asked", "muted strong") }), table.unpack(said) }) }
+	local nodes = words.nodes(
+		if r.way and #r.way.steps > 0 then ui.node("col", { key = "far", gap = "sm" }, { ui.text({ ui.span("How far it is", "muted strong") }), words.way(r.way.steps) }) else nil,
+		ui.node("col", { key = "said", gap = "sm" }, { ui.text({ ui.span("You asked", "muted strong") }), table.unpack(said) })
+	)
 	table.insert(nodes, look.of(h.look(), h, r.id))
 	if r.result then
 		table.insert(nodes, ui.node("col", { key = "result", gap = "sm" }, words.nodes(
 			ui.text({ ui.span("What came of it", "muted strong") }),
-			words.plain(r.result.text),
+			h.said(r.result.text, true),
 			if r.result.picture then pictures.show(vs.pictures, h, r.result.picture) else nil,
 			rows.link(r.result.link, "Open it")
 		)))
@@ -102,9 +105,10 @@ local function detail(vs, h, r): { any }
 		table.insert(nodes, h.fold(`steps-{r.id}`, `What was done · {#list}`, { ui.node("col", { key = "steps", gap = "md" }, list) }))
 	end
 	local busy = vs.busy[r.id] ~= nil
-	if r.idea then
-		table.insert(nodes, ui.node("row", { key = "from" }, { ui.button("The idea behind it", { key = "idea", size = "sm", icon = "sparkle", actions = { click = `idea={r.idea}` } }) }))
-	end
+	table.insert(nodes, ui.node("row", { key = "from", gap = "sm", wrap = true }, words.nodes(
+		h.talk_button(`request:{r.id}`),
+		if r.idea then ui.button("The idea behind it", { key = "idea", size = "sm", icon = "sparkle", actions = { click = `idea={r.idea}` } }) else nil
+	)))
 	if not r.over then
 		table.insert(nodes, ui.node("row", { key = "order", gap = "sm", wrap = true }, {
 			ui.button("Move to top", { key = "top", size = "sm", icon = "arrow-up", busy = vs.busy[r.id] == "top", disabled = busy or (r.place == 1 and not r.later), actions = { click = h.tap("top", r.id) } }),
@@ -137,9 +141,12 @@ local function card(vs, h, r): any
 		if r.need and not open then ui.button("Answer", { key = "answer", size = "sm", variant = "primary", actions = { click = `need={r.need}` } }) else nil
 	)
 	local about = if r.state == "waiting" and r.place then `Waiting, number {r.place}` else r.label
+	local far = r.way and r.way.line ~= "" and r.state ~= "waiting" and (r.live or r.state ~= "built") and r.state ~= "needs"
 	local text = ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0, actions = if open then { click = act } else nil }, words.nodes(
 		words.plain(r.title, if open then "strong" else nil),
-		ui.text({ ui.span(about, TONES[r.state] or "muted"), ui.span(`{if r.live then ", live" else ""}{if r.line ~= "" then ` · {r.line}` else ""}`, "muted") }),
+		ui.text({ ui.span(about, if r.way and r.label == r.way.label then words.way_tone(r.way) else TONES[r.state] or "muted"), ui.span(if far then ` · {r.way.line}` else "", "muted") }),
+		if far and r.label ~= r.way.label and r.state ~= "built" then words.muted(r.way.label) else nil,
+		if r.line ~= "" then words.muted(r.line) else nil,
 		if open then words.muted(`Asked {words.when(r.at)}`) else nil
 	))
 	return ui.node("card", { key = r.id, selected = open, min = { w = 1 }, actions = if open then nil else { click = act } }, { ui.node("col", { key = "in", gap = "md" }, {
@@ -201,7 +208,7 @@ function requests.view(vs, h): { any }
 		table.insert(chips, ui.button(if p.open > 0 then `{p.name} {p.open}` else p.name, { key = `p{i}`, size = "sm", on = vs.project == p.name, actions = { click = `project={p.name}` } }))
 	end
 	local nodes = words.nodes(
-		h.head("Requests", if total > 0 then `{total} open` else nil, { h.refresh() }),
+		h.head("Requests", if total > 0 then `{total} open` else nil),
 		ui.node("row", { key = "projects", gap = "xs", wrap = true }, chips),
 		h.write("request-new", { key = "new", verb = "add", placeholder = if vs.project == "" then "Ask for something" else `Ask for something in {vs.project}`, title = "Ask" })
 	)
@@ -243,11 +250,12 @@ function requests.view(vs, h): { any }
 		for i, r in done do
 			list[i] = card(vs, h, r)
 		end
-		if data.more > 0 and vs.project == "" then
+		if (data.more or 0) > 0 and vs.project == "" then
 			table.insert(list, words.muted(`and {data.more} older`))
 		end
 		table.insert(nodes, h.fold("requests-done", `Done · {#done}`, { ui.node("col", { key = "list", gap = "sm" }, list) }))
 	end
+	table.insert(nodes, h.links({ { "jobs", "All that is running, and done today" } }))
 	return { ui.node("col", { key = "page", gap = "lg", max = { w = "110ch" } }, nodes) }
 end
 
@@ -323,6 +331,11 @@ function requests.act(vs, h, act: string, value: string)
 	else
 		needs.act(h.state("needs"), h, act, value)
 	end
+end
+
+function requests.known(vs, id: string)
+	local r = find(vs, id)
+	return r and { title = r.title, line = words.dots({ r.label, if r.way and r.way.line ~= "" then r.way.line else r.line }, 2), new = r.unseen, tone = if r.way and r.label == r.way.label then words.way_tone(r.way) else TONES[r.state] }
 end
 
 function requests.pick(vs, _h, id: string)

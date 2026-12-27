@@ -1,5 +1,24 @@
 # What is new
 
+## December 27, 2026: talk with your lead inside Huskyline
+
+- **Chat**, in the middle of the bar, is the lead chat itself, on the Mac and on the phone. **+** takes photos, camera pictures and files; on the Mac you can drop or paste them too. **Stop** ends the answer that is being written, and the button for the model changes which one answers and how long it thinks. You can take back what the lead has not read yet, copy an answer, and **find a word** anywhere in the talk. When the connection is gone, the page keeps the talk, says "Reconnecting…", and goes on by itself. A yes to a release still has to be typed in omp.
+- **Who works for you** stands beside the talk on the Mac, and as one short word on top of the page on the phone. A tap says what each one does.
+- **Every thing has its own talk:** a request, a question, a todo, a release, a picture. Write there, and the answer comes there, so your main chat stays short. What you decided is kept with your own words.
+- **Subjects** are for what goes on for months: what runs now, what was decided, and what belongs to it, with a talk of its own.
+- **Look:** say "Looks good", ask for a change, or put it away, with ten seconds to take it back. Nothing stands there forever: it goes when it is two days old and you opened it, or after seven days if you never did. Pictures, films, PDFs, tables and small pages open over the page, and several can be swiped through.
+- **States that are true:** how far a request is, is read from your release tags, and from your switches, stores and versions if you name them in the [settings](docs/settings.md). "Live" stands there only when people can use it. Where nothing is known, it says so.
+- **Five tabs instead of seven:** Today, Needs, Chat, Ideas and Work. The rest (your Mac, routines, AI plans, permissions, connections, memory) is behind the gear.
+- **On the phone**, a page scrolls while the keyboard is open, wherever your finger lands.
+- **A page with a fault** says so and offers "Try again". The other pages go on, and your lead is told.
+- **Heavy work** now counts the disk space macOS can free, not only what is free this second, so jobs no longer wait for nothing.
+- **Cleaning up, off until you turn it on:** the daily clean-up can now also take away packages and build output in folders agents have left alone for two days (`tidyBuilds`) and what tests leave in the temporary folder (`tidyTemp`). A disk volume of its own for agents' work (`workDisk`) is possible too; few people need it. None of the three does anything before you name it in the [settings](docs/settings.md).
+- `huskyline restart` now also connects what an update brought for omp and Claude Code.
+- The memory's limit was written too low: it is at most $1 after each sync and $2 a day. `uninstall` now takes the check of every push (`trustSetup`) off as well.
+- **Mended:** a Mac with an old Node beside the new one opened no pane ("fetch is not defined"). `leadOpen` works when Tern has no window open. `restart` was refused while a lead chat with the Chat page was open.
+
+**Do you have it already?** `git -C ~/huskyline pull`, then `huskyline restart`. The Chat page is off in a setup that is older than this: add `"chatWindow": true` and `"things": true` under `features` in `~/.config/huskyline/config.json`, restart once more, and open your lead chat in omp anew (`/exit`, then `huskyline leadOpen`), so that it learns the new buttons. Your settings, lists and chats stay as they are.
+
 ## December 26, 2026, evening: restart works in an installed copy
 
 - `huskyline restart` stopped with "no such file" when your settings were in their own folder, which is where the setup puts them. It is corrected, and each new version is now tried with it.

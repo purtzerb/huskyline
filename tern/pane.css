@@ -29,7 +29,9 @@
 
 /* Tern does not draw what is far away from its place in a long page. */
 [data-role='huskyline.stay'],
-[data-role='huskyline.stay'] * {
+[data-role='huskyline.stay'] *,
+[data-role='huskyline.beside'],
+[data-role='huskyline.beside'] * {
 	content-visibility: visible !important;
 }
 
@@ -192,27 +194,47 @@ html.tn-phone [data-role='huskyline.send'] {
 	height: min(44px, 12.2vw) !important;
 	border-radius: 22px !important;
 }
-/* While they write on a phone: see `pages` in panes/shell.luau. The words let a finger through to the field behind them; what
-   does something with a tap keeps it. */
-#panel.ph-typing .sf-hidden[data-role='huskyline.behind.page'] {
+/* While they write on a phone: see `page_under` in panes/shell.luau. The words let a finger through to the field behind them, and only
+   what does something with a tap keeps it, or is thrown aside with a comment typed. Nothing of this on a page while something lies
+   over it: it would show through. */
+#panel.ph-typing :is(.sf-main:not(.sf-covered), [data-role='huskyline.sheet']) .sf-hidden[data-role='huskyline.behind.page'] {
 	display: flex !important;
 	position: absolute;
 	inset: 0px;
+	height: 100%;
 	z-index: 0;
 	opacity: 0;
 }
 #panel.ph-typing [data-role='huskyline.catch'] {
 	flex: 1 1 auto !important;
 }
-#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view {
+#panel.ph-typing :is(.sf-main:not(.sf-covered) > [data-role='huskyline.page'] > .sf-scroll-view, [data-role='huskyline.sheet.body']) {
 	pointer-events: none;
 }
-#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view :is(button, a, .sf-swipe, .sf-act, .sf-link, .sf-editor, .sf-input, .sf-section-head, [role='button'], [role='tab'], [data-role='huskyline.catch']) {
+#panel.ph-typing :is(.sf-main:not(.sf-covered) > [data-role='huskyline.page'] > .sf-scroll-view, [data-role='huskyline.sheet.body']) :is(button, [data-role='huskyline.throw'], .sf-act:is(.sf-card, .sf-col, .sf-row), .sf-editor, .sf-input, [role='tab'], [data-role='huskyline.catch']) {
 	pointer-events: auto;
 }
-#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view :is(button, a, .sf-swipe, .sf-act:not([data-role='huskyline.behind.page']), .sf-link, .sf-input, .sf-section-head, [role='button'], [role='tab']) {
+#panel.ph-typing :is(.sf-main:not(.sf-covered) > [data-role='huskyline.page'] > .sf-scroll-view, [data-role='huskyline.sheet.body']) :is(button, .sf-act:not([data-role='huskyline.behind.page']), .sf-input, [role='tab']) {
 	position: relative;
 	z-index: 1;
+}
+[data-role='huskyline.sheet.body'] {
+	position: relative !important;
+	flex: 1 0 auto !important;
+}
+/* Over what can be tapped lies such a field too, under its own buttons. Links, pictures and what folds open let the finger through:
+   the first tap on those puts the keyboard away. */
+[data-role='huskyline.catch.tap'] {
+	display: none !important;
+}
+#panel.ph-typing .sf-act > [data-role='huskyline.catch.tap'],
+#panel.ph-typing .sf-act > .sf-card-body > [data-role='huskyline.catch.tap'] {
+	display: block !important;
+	position: absolute !important;
+	inset: 0px;
+	z-index: 0;
+	min-height: 0px !important;
+	opacity: 0;
 }
 #panel.ph-typing .sf-hidden[data-role='huskyline.down'] {
 	display: flex !important;
@@ -245,11 +267,54 @@ html.tn-phone [data-role='huskyline.bar'] > .sf-col {
 	min-height: 46px;
 	justify-content: center;
 }
-/* Its words keep to their place with large text, as in every app: seven of them fit 360 points. */
+/* Its words keep to their place with large text, as in every app: five of them fit 360 points. */
 html.tn-phone [data-role='huskyline.bar'] .sf-text {
-	font-size: min(11px, 3.1vw);
+	font-size: min(12px, 3.4vw);
 	line-height: 15px;
 	letter-spacing: 0;
+}
+
+/* The heart of the bar: a calm pill around its sign and its word. */
+[data-role='huskyline.heart'] {
+	margin: 0 6px;
+	padding: 4px 0;
+	border-radius: 16px;
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+[data-role='huskyline.gear'] {
+	position: relative;
+}
+html.tn-phone [data-role='huskyline.head'] > .sf-row:last-child {
+	gap: 0px !important;
+	margin: -8px -6px -8px 0;
+}
+/* Large enough for a thumb, and the gear easy to find. */
+html.tn-phone [data-role='huskyline.head'] > .sf-row:last-child .sf-button {
+	width: 44px;
+	min-width: 44px;
+	min-height: 44px;
+	justify-content: center;
+}
+html.tn-phone [data-role='huskyline.head'] > .sf-row:last-child > .sf-button {
+	width: 32px;
+	min-width: 32px;
+}
+html.tn-phone [data-role='huskyline.gear'] .ico {
+	width: 20px;
+	height: 20px;
+	color: var(--tx);
+}
+[data-role='huskyline.dot'] {
+	position: absolute;
+	top: 0px;
+	right: 3px;
+	font-size: 9px;
+	line-height: 10px;
+	pointer-events: none;
+}
+html.tn-phone [data-role='huskyline.dot'] {
+	top: 6px;
+	right: 7px;
 }
 
 /* What raises the keyboard of a phone: a field over the button that brings up another one, see `raising` in panes/shell.luau. */
@@ -271,4 +336,162 @@ html.tn-phone [data-role='huskyline.bar'] .sf-text {
 }
 .sf-covered [data-role='huskyline.stay'] {
 	z-index: 0;
+}
+
+/* What is opened over the page (panes/sheet.luau): nothing of the page lies on it. */
+.sf-covered [data-role='huskyline.up'] {
+	display: none !important;
+}
+/* A film has the whole width and the height of its shape. */
+[data-role='huskyline.film.wide'] {
+	flex: none !important;
+	height: min(54vh, 460px) !important;
+}
+[data-role='huskyline.film.square'],
+[data-role='huskyline.film.tall'] {
+	flex: none !important;
+	height: 66vh !important;
+}
+[data-role='huskyline.sound'] {
+	flex: none !important;
+	height: 300px !important;
+}
+html.tn-phone [data-role='huskyline.film.wide'] {
+	height: 54vw !important;
+}
+html.tn-phone [data-role='huskyline.film.square'] {
+	height: 92vw !important;
+}
+/* Its name stands above it, and its address says nothing to anybody. */
+[data-role='huskyline.sheet.web'] > .sf-web-cap {
+	display: none !important;
+}
+/* The copy is only numbered. */
+.sf-media[data-role^='huskyline.'] > .tn-smedia-bar > .tn-smedia-name {
+	visibility: hidden;
+}
+.sf-media[data-role^='huskyline.film']:has(> .ed-video:not(.ed-off)) > .tn-smedia-bar {
+	display: none !important;
+}
+/* A film that stands still shows how to start it. */
+.sf-media[data-role^='huskyline.film'] > .ed-video:not(.playing) > .ed-video-hud {
+	opacity: 1 !important;
+	pointer-events: auto !important;
+}
+
+/* What stands between two parts of the chat, like a summary. */
+[data-role='huskyline.between'] {
+	text-align: center;
+}
+[data-role='huskyline.plus'] {
+	flex: none !important;
+	width: 36px !important;
+	height: 36px !important;
+	padding: 0 !important;
+	border-radius: 18px !important;
+	justify-content: center;
+}
+html.tn-phone [data-role='huskyline.plus'] {
+	display: none !important;
+}
+/* The + of the phone is a page, and nothing of the frame around it is seen. */
+html.tn-phone .sf-hidden[data-role='huskyline.plus.phone'] {
+	display: block !important;
+	flex: none !important;
+	width: 44px;
+	height: 44px;
+}
+[data-role='huskyline.plus.phone'] .sf-web-box {
+	border-radius: 22px !important;
+	box-shadow: none !important;
+}
+/* Its ways lie over the page and leave the field where it is. */
+html.tn-phone [data-role='huskyline.ways.open'] {
+	position: relative !important;
+	width: 44px;
+	height: 44px;
+}
+html.tn-phone [data-role='huskyline.ways.open'] > [data-role='huskyline.plus.phone'] {
+	position: absolute !important;
+	left: 0px;
+	bottom: 0px;
+	z-index: 5;
+	width: 230px !important;
+	height: 150px !important;
+}
+[data-role='huskyline.plus.phone'] :is(.sf-web-cap, .sf-web-card) {
+	display: none !important;
+}
+/* A drawing in an answer stands on the page itself. A tap still opens it large. */
+[data-role='huskyline.said'] .md .mfig {
+	margin: 4px 0 !important;
+	background: none !important;
+}
+[data-role='huskyline.said'] .md .mfig-head {
+	display: none !important;
+}
+[data-role='huskyline.said'] .md .mfig-body {
+	padding: 0 !important;
+}
+
+/* Who works, beside the talk with the lead: it hangs at the top of the page and stays there while the talk moves. A phone has no room
+   for it, whatever width the pane has, and shows the word on top instead. */
+[data-role='huskyline.beside'] ~ [data-role='huskyline.page'] > .sf-scroll-view {
+	padding-right: 250px !important;
+}
+[data-role='huskyline.beside'] {
+	position: relative;
+	z-index: 1;
+	flex: none !important;
+	align-self: flex-end;
+	width: 226px !important;
+	height: 0px !important;
+	margin: 0 12px 0 0 !important;
+	overflow: visible !important;
+}
+[data-role='huskyline.beside.list'] {
+	flex: none !important;
+	height: max-content !important;
+	max-height: 72vh !important;
+}
+html.tn-phone [data-role='huskyline.beside'] ~ [data-role='huskyline.page'] > .sf-scroll-view {
+	padding-right: 0px !important;
+}
+html.tn-phone [data-role='huskyline.beside'] {
+	display: none !important;
+}
+html.tn-phone .sf-hidden[data-role='huskyline.atwork'] {
+	display: flex !important;
+}
+
+/* A window that comes up from the bottom is solid and as wide as the phone: glass over the words of a page reads as a fault. */
+[data-role='huskyline.pop'] > .sf-ov-card {
+	background: var(--bg-3) !important;
+	backdrop-filter: none !important;
+}
+html.tn-phone .sf-overlay[data-role='huskyline.pop'] {
+	inset: 0 calc(50% - 50vw) -14px !important;
+}
+/* Tern cuts it at the pane's rim, so the shade behind it would end in the middle of nowhere there. */
+html.tn-phone [data-role='huskyline.pop'] > .sf-ov-dim {
+	background: none !important;
+	backdrop-filter: none !important;
+}
+
+/* A long line is cut, and never makes the card wider than what it stands in. */
+[data-role='huskyline.thing'] {
+	max-width: 100% !important;
+}
+
+/* What they can say to something shown to them: large enough for a thumb, and out of the way while they write. */
+html.tn-phone [data-role='huskyline.judge'],
+html.tn-phone [data-role='huskyline.judge'] .sf-button {
+	min-height: 44px;
+}
+#panel.ph-typing [data-role='huskyline.sheet'] [data-role='huskyline.judge'] {
+	display: none !important;
+}
+/* Tern makes a row that can be tapped only as wide as what is in it. */
+[data-role='huskyline.look.in'] {
+	width: 100% !important;
 }

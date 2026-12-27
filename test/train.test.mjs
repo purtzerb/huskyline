@@ -110,7 +110,7 @@ test('what could not be looked at is said, and never passes for no trouble', asy
   w.time += 60 * MINUTE;
   const {state, text} = await look();
   assert.equal(state, 'unknown');
-  assert.match(text, /^Not checked since \d\d:\d\d; until then there were no new errors\.$/);
+  assert.match(text, /^Not checked since \d+:\d\d [AP]M; until then there were no new errors\.$/);
   w.down = false;
   w.time += 3 * MINUTE;
   assert.equal((await look()).state, 'fine', 'it is made up for');
@@ -173,8 +173,14 @@ test('an app update answers only for the version it reaches; a known error with 
 
 test('the stores say what is live and what waits', async () => {
   const versions = (...list) => async () => ({data: list.map(([versionString, appVersionState, releaseType]) => ({attributes: {versionString, appVersionState, releaseType}}))});
-  assert.deepEqual(await appStore('1', versions(['1.6.1', 'WAITING_FOR_REVIEW', 'AFTER_APPROVAL'], ['1.6.0', 'READY_FOR_DISTRIBUTION'], ['1.5', 'REPLACED_WITH_NEW_VERSION'])), {live: '1.6.0', next: {version: '1.6.1', says: 'waits for Apple to review it, then it goes live by itself'}});
-  assert.equal((await appStore('1', versions(['1.6.1', 'REJECTED'], ['1.6.0', 'READY_FOR_SALE']))).next.bad, true);
+  const nobody = async () => { throw new Error('offline'); };
+  const waiting = versions(['1.6.1', 'WAITING_FOR_REVIEW', 'AFTER_APPROVAL'], ['1.6.0', 'READY_FOR_DISTRIBUTION'], ['1.5', 'REPLACED_WITH_NEW_VERSION']);
+  // Apple's list can be a day behind the store itself.
+  assert.deepEqual(await appStore('1', waiting, async () => ({version: '1.6.1', since: 5})), {live: '1.6.1', since: 5});
+  assert.deepEqual(await appStore('1', nobody, async () => ({version: '1.6.1', since: 5})), {live: '1.6.1', since: 5}, 'not said to be for everybody');
+  await assert.rejects(appStore('1', nobody, nobody), /offline/);
+  assert.deepEqual(await appStore('1', waiting, nobody), {live: '1.6.0', everyone: true, next: {version: '1.6.1', says: 'waits for Apple to review it, then it goes live by itself'}});
+  assert.equal((await appStore('1', versions(['1.6.1', 'REJECTED'], ['1.6.0', 'READY_FOR_SALE']), nobody)).next.bad, true);
   const page = text => async () => ({ok: true, text: async () => text});
   assert.deepEqual(await playStore('x', page('Updated on</div><div class="a">Dec 24, 2026</div> [[["1.6.1"]]')), {live: '1.6.1', since: Date.parse('Dec 24, 2026')});
   await assert.rejects(playStore('x', page('nothing')), /does not say its version/);

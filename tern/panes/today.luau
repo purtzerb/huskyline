@@ -175,7 +175,7 @@ end
 
 function today.view(vs, h): { any }
 	local waits = h.count("needs")
-	local nodes = { h.head("Today", `{os.date("%A, %B")} {os.date("*t").day}`, { h.refresh() }) }
+	local nodes = { h.head("Today") }
 	local first = needs.first(h.state("needs"), h)
 	if first then
 		table.insert(nodes, first)

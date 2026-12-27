@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import './node.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {BASE_URL, DATA_DIR, HOME, PORT, ROOT, run, TERN} from './util.mjs';
+import {askTern, BASE_URL, DATA_DIR, HOME, PORT, ROOT, run} from './util.mjs';
 
 /**
  * Keeps the server running. The Tern plugin in `tern-server/` calls `ensure` every half minute, and `huskyline` uses the same
@@ -158,7 +159,7 @@ export const serviceStatus = async () => {
 };
 
 export const serviceOn = async () => {
-  await run(TERN, ['plugin', 'link', join(ROOT, 'tern-server')]);
+  await askTern(['plugin', 'link', join(ROOT, 'tern-server')]);
   forgetCrashes();
   const status = await serviceStatus();
   return {
@@ -168,7 +169,7 @@ export const serviceOn = async () => {
 };
 
 export const serviceOff = async () => {
-  if (linkedFrom()) await run(TERN, ['plugin', 'unlink', PLUGIN]);
+  if (linkedFrom()) await askTern(['plugin', 'unlink', PLUGIN]);
   return {on: false, note: 'The server that is running was left running; it is no longer started or restarted by itself'};
 };
 

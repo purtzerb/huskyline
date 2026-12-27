@@ -20,9 +20,9 @@ local function kept(): { [string]: any }
 	return if ok and type(value) == "table" then value else {}
 end
 
---- What looks for something in a list is no draft.
+--- What looks for something is no draft.
 local function is_draft(name: string): boolean
-	return string.sub(name, 1, 4) ~= "find"
+	return name ~= "line" and string.sub(name, 1, 4) ~= "find"
 end
 
 --- The drafts of a pane that was closed, or of before a restart. What this pane knows itself is newer.
@@ -66,12 +66,12 @@ function compose.write(s)
 end
 
 --- `opts`: `verb` and `arg` of the tap that sends it, `placeholder`, `title`, `about` = { label, act }, `busy`, `off` (why it cannot be
---- sent), `lines`, `key` of the row, `beside` (no button while the field is empty, where others stand beside it), `talk` (it belongs to a talk, whose end stays in sight), and `tap` when only a tap may send it,
+--- sent), `lines`, `first` (what stands before the field), `ready` (it can be sent without words), `key` of the row, `icon` of its button, `talk` (it belongs to a talk, whose end stays in sight), and `tap` when only a tap may send it,
 --- as for all that decides something: a program can press keys, but it cannot tap.
 function compose.draw(s, h, name: string, opts): any
 	s.writers[name] = opts
 	local post: Post? = s.posts[name]
-	local typed = h.typed(name) ~= ""
+	local typed = h.typed(name) ~= "" or opts.ready == true
 	local waits = opts.busy or (post ~= nil and not post.failed and not post.sent)
 	return ui.node("col", { key = opts.key or "write", role = "huskyline.write", gap = "xs" }, words.nodes(
 		if opts.about then ui.node("row", { key = "about", role = "huskyline.about", gap = "sm", align = "center", justify = "between" }, {
@@ -84,10 +84,11 @@ function compose.draw(s, h, name: string, opts): any
 			ui.button("Try again", { key = "again", size = "sm", icon = "repeat", disabled = not typed, actions = { click = h.tap(opts.verb, opts.arg) } }),
 		}) else nil,
 		ui.node("row", { key = "row", gap = "sm", align = "end" }, words.nodes(
-			if opts.beside then nil else h.keyboard_down(name),
+			h.keyboard_down(name),
+			opts.first,
 			h.field(name, { placeholder = opts.placeholder, aria = opts.aria, readonly = opts.readonly, grow = 1, lines = opts.lines or LINES, below = opts.below, up = 2, role = "huskyline.say" }),
-			if opts.beside and not typed and not waits then nil else ui.button("", {
-				key = "send", role = "huskyline.send", icon = "send", title = opts.title or "Send", aria = opts.title or "Send", variant = "primary",
+			ui.button("", {
+				key = "send", role = "huskyline.send", icon = opts.icon or "send", title = opts.title or "Send", aria = opts.title or "Send", variant = "primary",
 				busy = waits, disabled = not typed or waits or opts.off or false, actions = { click = h.tap(opts.verb, opts.arg) },
 			})
 		))

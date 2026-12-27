@@ -6,7 +6,7 @@ You help one person set up Huskyline and the programs around it. They may never 
 
 Look before anything else: `uname -s` says `Darwin` on a Mac. On **Windows** (also inside WSL) or **Linux**, stop here. Clone and install nothing. Say this kindly, in their language, in a few sentences:
 
-- Huskyline does not run on their system yet, only on a Mac. It is nothing they did wrong, and nothing was changed.
+- Huskyline runs only on a Mac so far. Windows and Linux: not yet. A trial version for Windows 11, inside Ubuntu (WSL2), is being made. Until then omp and Tern run on Windows without Huskyline. It is nothing they did wrong, and nothing was changed.
 - [omp](https://omp.sh) and [Tern](https://stencil.so/tern) do run there, by themselves: chats with agents, in windows that keep running, on the phone too. If one is missing, their pages have the installer.
 - Not there: the lead chat with its pages (Needs, Ideas, Requests, Releases), the memory, the routines and the queue for heavy work.
 

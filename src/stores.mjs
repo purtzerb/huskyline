@@ -33,16 +33,44 @@ export const askReader = (path, params, {file = READER, timeout = 60_000} = {}) 
   child.stdin.on('error', () => {}).end(`${JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'app_store', arguments: {path, params}}})}\n`);
 });
 
-export const appStore = async (app, ask = askReader) => {
-  const {data} = await ask(`/v1/apps/${app}/appStoreVersions`, {'fields[appStoreVersions]': 'versionString,appVersionState,releaseType', limit: '6'});
-  const all = data.map(d => ({version: d.attributes.versionString, state: d.attributes.appVersionState, byItself: d.attributes.releaseType === 'AFTER_APPROVAL'}));
-  const next = all.find(v => !LIVE.has(v.state) && !OVER.has(v.state));
+/** What everybody can see of an app in the App Store, without a login. It can lag, so it is asked with a word that changes. */
+export const publicStore = async (app, fetching = fetch) => {
+  const res = await fetching(`https://itunes.apple.com/lookup?id=${encodeURIComponent(app)}&country=us&at=${Date.now()}`, {signal: AbortSignal.timeout(30_000)});
+  if (!res.ok) throw new Error(`The App Store answered with error ${res.status}`);
+  const [found] = (await res.json()).results ?? [];
+  return found ? {version: found.version, since: Date.parse(found.currentVersionReleaseDate) || null} : null;
+};
+
+const older = (a, b) => a.localeCompare(b, 'en', {numeric: true}) < 0;
+/**
+ * {live, since, everyone, phased, next: {version, says, uploaded, submitted, bad}}. `everyone`: no slow start holds it back; `phased` says how far one is.
+ * Apple's own list and the public page are both asked, as either can be behind; with one of them silent the other counts.
+ */
+export const appStore = async (app, ask = askReader, look = publicStore) => {
+  const [mine, seen] = await Promise.allSettled([
+    ask(`/v1/apps/${app}/appStoreVersions`, {'fields[appStoreVersions]': 'versionString,appVersionState,releaseType,build,appStoreVersionPhasedRelease', include: 'build,appStoreVersionPhasedRelease', limit: '6'}), look(app),
+  ]);
+  const page = seen.status === 'fulfilled' ? seen.value : null;
+  if (mine.status === 'rejected') {
+    if (!page) throw mine.reason;
+    return {live: page.version, since: page.since};
+  }
+  const {data, included = []} = mine.value;
+  const with_ = (d, name) => included.find(i => i.id === d.relationships?.[name]?.data?.id && i.id !== undefined)?.attributes;
+  const all = data.map(d => ({version: d.attributes.versionString, state: d.attributes.appVersionState, byItself: d.attributes.releaseType === 'AFTER_APPROVAL', uploaded: Date.parse(with_(d, 'build')?.uploadedDate) || null, phase: with_(d, 'appStoreVersionPhasedRelease')}));
+  const out = all.find(v => LIVE.has(v.state));
+  const live = page && (!out || older(out.version, page.version)) ? page.version : out?.version ?? null;
+  const next = all.find(v => !LIVE.has(v.state) && !OVER.has(v.state) && v.version !== live);
+  const submitted = next && /REVIEW|PENDING|ACCEPTED|REJECTED|PROCESSING/.test(next.state) ? await ask(`/v1/apps/${app}/reviewSubmissions`, {limit: '10'}).then(r => Math.max(...r.data.map(d => Date.parse(d.attributes.submittedDate) || 0)) || null, () => null) : null;
+  const slow = out?.version === live && ['ACTIVE', 'PAUSED'].includes(out?.phase?.phasedReleaseState) ? out.phase : null;
   return {
-    live: all.find(v => LIVE.has(v.state))?.version ?? null,
-    ...(next && {next: {version: next.version, says: `${SAYS[next.state] ?? 'is with Apple'}${/^(?:WAITING_FOR|IN)_REVIEW$/.test(next.state) && next.byItself ? ', then it goes live by itself' : ''}`, ...(REFUSED.has(next.state) && {bad: true})}}),
+    live, ...(page?.version === live && page.since && {since: page.since}), ...(out?.version === live && !slow && {everyone: true}),
+    ...(slow && {phased: `day ${slow.currentDayNumber ?? 1} of 7${slow.phasedReleaseState === 'PAUSED' ? ', paused' : ''}`}),
+    ...(next && {next: {version: next.version, says: `${SAYS[next.state] ?? 'is with Apple'}${/^(?:WAITING_FOR|IN)_REVIEW$/.test(next.state) && next.byItself ? ', then it goes live by itself' : ''}`, ...(next.uploaded && {uploaded: next.uploaded}), ...(submitted && {submitted}), ...(REFUSED.has(next.state) && {bad: true})}}),
   };
 };
 
+/** Google says on its page only which version is out and on which day, not for which share of the people. */
 export const playStore = async (app, fetching = fetch) => {
   const res = await fetching(`https://play.google.com/store/apps/details?id=${encodeURIComponent(app)}&hl=en&gl=US`, {signal: AbortSignal.timeout(30_000)});
   if (!res.ok) throw new Error(`Google Play answered with error ${res.status}`);

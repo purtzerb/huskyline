@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {dayOf, writeWhole} from './backup.mjs';
 import {leaks} from './map-safety.mjs';
 import {isPrivate} from './private.mjs';
-import {DATA_DIR, HOME, loadConfig, PRIVATE, ROOT} from './util.mjs';
+import {DATA_DIR, HOME, loadConfig, namesOf, PRIVATE, ROOT} from './util.mjs';
 
 /**
  * Three short records: mistakes that happen again, a note from the lead per project, and a page per decision. Facts that git,
@@ -65,7 +65,7 @@ const MOST_ENDS = 20;
 /** The projects a page can be about: the configured ones, and Huskyline itself. */
 export const pageProjects = (areas = loadConfig()) => [
   ...areas.map(a => ({name: a.name, folders: a.folders})),
-  {name: 'Huskyline', folders: [...new Set([ROOT, PRIVATE]), join(HOME, '.cache/huskyline-tasks')]},
+  {name: 'Huskyline', folders: [...new Set([ROOT, PRIVATE]), ...namesOf(join(HOME, '.cache/huskyline-tasks'))]},
 ];
 
 export const createRecords = ({folder = DATA_DIR, projects = pageProjects, now = Date.now} = {}) => {

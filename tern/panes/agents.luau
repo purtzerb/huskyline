@@ -17,18 +17,12 @@ local STATES = {
 	finished = { "Done", "muted" }, failed = { "Stopped", "muted" },
 }
 
-local function state_of(a): (string, string)
+function agents.state_of(a): (string, string)
 	if a.stuck and a.state ~= "waiting" then
 		return "Quiet for a while", "muted"
 	end
 	local known = STATES[a.state] or { "Idle", "muted" }
 	return known[1], known[2]
-end
-
---- Agents write Markdown. A picture in it would be fetched from wherever it says.
-local function safe(text: string): any
-	local s = string.gsub(text, "!%[", "!\\[")
-	return ui.md((string.gsub(s, "<([Ii][Mm][Gg]%f[%s/>])", "&lt;%1")), { run = false })
 end
 
 local function one_line(text: string, most: number): string
@@ -67,7 +61,7 @@ function agents.last_words(talk): { any }
 		return { if talk.problem then words.muted(talk.problem) else ui.node("shimmer", { key = "words", text = "Reading its latest words…" }) }
 	end
 	if talk.report and talk.report ~= "" then
-		return { ui.text({ ui.span("Its report", "muted strong") }), safe(talk.report) }
+		return { ui.text({ ui.span("Its report", "muted strong") }), words.markdown(talk.report) }
 	end
 	local said, steps
 	for i = #talk.items, 1, -1 do
@@ -85,7 +79,7 @@ function agents.last_words(talk): { any }
 	local nodes = {}
 	if said then
 		table.insert(nodes, ui.text({ ui.span(if said.kind == "told" then "Told the lead" elseif said.kind == "asked" then "Asked" elseif said.kind == "heard" then "Was told" else "Latest words", "muted strong") }))
-		table.insert(nodes, safe(said.text))
+		table.insert(nodes, words.markdown(said.text))
 	end
 	if steps then
 		table.insert(nodes, ui.text({ ui.span("Latest steps", "muted strong") }))
@@ -142,7 +136,7 @@ function agents.pick(vs, h, id: string)
 end
 
 local function card(vs, h, a): any
-	local label, tone = state_of(a)
+	local label, tone = agents.state_of(a)
 	local top = ui.node("row", { key = "top", gap = "sm", align = "start", actions = { click = `open={a.id}` } }, {
 		ui.node("text", { key = "name", spans = { ui.span(a.name, "strong") }, grow = 1, basis = 0 }),
 		ui.badge(label, tone),
@@ -195,7 +189,7 @@ function agents.view(vs, h): { any }
 		end
 	end
 	table.sort(order)
-	local nodes = { h.head("Agents", if running > 0 then `{running} at work` else "Nobody is at work", { h.refresh() }) }
+	local nodes = { h.head("Agents", if running > 0 then `{running} at work` else "Nobody is at work") }
 	if #yours > 0 then
 		table.insert(nodes, ui.node("col", { key = "yours", gap = "sm" }, { ui.rule("Needs you"), table.unpack(yours) }))
 	end
@@ -205,6 +199,7 @@ function agents.view(vs, h): { any }
 	if #ended > 0 then
 		table.insert(nodes, h.fold("agents-ended", `Ended today · {#ended}`, { ui.node("col", { key = "list", gap = "sm" }, ended) }))
 	end
+	table.insert(nodes, h.links({ { "chats", "All chats" } }))
 	return { ui.node("col", { key = "page", gap = "lg", max = { w = "110ch" } }, nodes) }
 end
 

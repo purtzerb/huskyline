@@ -113,13 +113,15 @@ export const mistakesCheck = mistakes => async () => ({
 });
 
 /** What chats read against a decision, once for each file, and notes of the lead's that a release overtook. */
-export const factsCheck = ({find, overtaken}) => async () => {
-  const [found, late] = await Promise.all([find(), overtaken()]);
+export const factsCheck = ({find, overtaken, states = async () => []}) => async () => {
+  const [found, late, wrong] = await Promise.all([find(), overtaken(), states()]);
   const files = Object.values(Object.groupBy(found, f => `${f.decision}:${f.file}`));
   const text = ([first, ...rest]) => `${inWords({...first, says: first.says.slice(0, 80)})}${rest.length ? `, also in line ${rest.map(f => f.line).join(', ')}` : ''}`;
   const lateText = n => `Your note for ${n.project} is older than what changed: ${n.why}. Read it with \`huskyline handover\` and write it again, or remove it.`;
   return {
-    sections: [section('Still read by chats although decided otherwise', files.map(text)), section('Your notes that may be out of date', late.map(lateText))],
+    sections: [section('Still read by chats although decided otherwise', files.map(text)), section('Your notes that may be out of date', late.map(lateText)),
+      // Only listed: he looks at the pages, which say what is true anyway.
+      section('States that do not agree with what was found (set the text right with `huskyline requestSet` or `huskyline handover`, or name "switches")', wrong.map(w => `${w.id}, ${quoted(w.title, 70)}: ${w.why}`))],
     events: [
       ...files.map(f => ({key: `facts:${f[0].decision}:${f[0].file}`, text: text(f)})),
       // Once for each note as it was written, however much changes afterwards.
@@ -170,7 +172,19 @@ export const productionCheck = ask => async () => {
   };
 };
 
-export const briefCheck = brief => async ({now}) => {
+/** From nine to nine, when the morning comes: each is named on one morning, however late that one runs. */
+const goneUnopened = async (unopened, now) => {
+  const nine = new Date(now);
+  if (nine.getHours() >= 12) return [];
+  nine.setHours(9, 0, 0, 0);
+  const before = new Date(nine);
+  before.setDate(before.getDate() - 1);
+  const list = await unopened(before.getTime(), nine.getTime());
+  return list.length ? [section('Went from Look after 7 days, never opened: name them in one line', [list.map(s => quoted(s.title, 90)).join(', ')])] : [];
+};
+
+/** `unopened(since, until)` is what was shown and went away without being opened. */
+export const briefCheck = (brief, unopened = async () => []) => async ({now}) => {
   // In the morning, "overnight" is since the evening before.
   const hours = new Date(now).getHours() < 12 ? 14 : 24;
   const {sections, notChecked = []} = await brief(hours);
@@ -179,12 +193,12 @@ export const briefCheck = brief => async ({now}) => {
   const releases = gap('releases');
   const limits = gap('limits');
   return {
-    sections: sections.filter(s => wanted.test(s.title)).map(s => {
+    sections: [...(await goneUnopened(unopened, now)), ...sections.filter(s => wanted.test(s.title)).map(s => {
       const lines = s.items.map(i => quoted(i.meta ? `${i.text} (${i.meta.slice(0, 90)})` : i.text, 190));
       if (s.title === 'Model limits') return section(s.title, limits ? [`Not checked: ${limits}`] : lines);
       // First, so that it is not the line that gets cut.
       return section(s.title, releases ? [`Not checked: ${releases}, so this may be missing releases`, ...lines] : lines);
-    }),
+    })],
     failed: [...(releases ? [{check: 'releases shipped', why: releases}] : []), ...(limits ? [{check: 'Claude limits', why: limits}] : [])],
   };
 };

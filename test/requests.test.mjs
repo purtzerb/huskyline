@@ -5,7 +5,7 @@ import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {listQueue, nextIn} from '../src/heavy.mjs';
-import {safe, standing} from '../src/requests.mjs';
+import {labelOf, safe, standing} from '../src/requests.mjs';
 import {world} from './helpers/leads-world.mjs';
 
 /** One look now, and one after Kim has stopped tapping. */
@@ -72,7 +72,7 @@ test('the states in his words, from where the code stands', () => {
   const at = (work, r = {}, more = {}) => standing({at: 1, ...r}, {work, ...more}).state;
   const code = {state: 'done', branch: 'task/x', stateAt: 5};
   assert.equal(at([{...code, landed: 'live'}]), 'done');
-  assert.equal(standing({at: 1}, {work: [{...code, landed: 'live'}]}).live, true);
+  assert.equal(at([{...code, landed: 'live'}, {state: 'running', why: 'x'}], {}, {way: {key: 'off', partly: true}}), 'built');
   assert.equal(at([{...code, landed: 'next'}]), 'checked');
   assert.equal(at([{...code, state: 'ready', landed: 'next', why: 'On staging'}]), 'checked');
   assert.equal(at([{...code, landed: 'live'}, {state: 'running', why: 'x'}]), 'built');
@@ -280,12 +280,9 @@ test('nothing is called live that is not, whatever was written or joined', () =>
   const joined = {...code, landed: 'joined', reached: 'open'};
   assert.equal(at([joined], result).state, 'checked', 'joined into something that is not live');
   assert.equal(at([{...code, landed: 'live', reached: 'live'}, joined]).state, 'checked', 'one part live, the other not');
-  assert.equal(at([{...code, landed: 'joined', reached: 'live'}]).live, true, 'what it was joined into is live');
+  assert.equal(at([{...code, landed: 'joined', reached: 'live'}]).state, 'done', 'what it was joined into is out');
   const closed = at([{...code, closed: {state: 'done'}}], result);
-  assert.deepEqual([closed.state, Boolean(closed.live)], ['done', false], 'closed by hand proves nothing');
-  assert.equal(standing({at: 1}, {work: [{...code, landed: 'live', repo: '/w'}], ownRepo: '/w'}).live, false, 'only what goes out to people');
-  const release = what => at([{kind: 'release', state: 'done', what}], result);
-  assert.deepEqual([release('Server to production').live, release('App update: dry run, publishes nothing').live], [true, false]);
+  assert.deepEqual([closed.state, labelOf(closed.state)], ['done', 'Finished'], 'closed by hand proves nothing, and nothing calls it live');
   // Sent back while the first try stood on staging.
   assert.equal(at([{...code, state: 'ready', landed: 'next', ended: {at: 4}}], {backAt: 8}).state, 'waiting');
 });
@@ -435,4 +432,26 @@ test('Running and Done today name work as Kim asked for it, once for all who wor
   const {done, waiting} = await w.work.view();
   assert.deepEqual(done.map(i => i.text), ['Better titles.']);
   assert.ok(!waiting.some(i => /title/i.test(i.text)), 'and it stands nowhere else');
+});
+
+test('an order that speaks about several requests of another project is not work on them', async t => {
+  const w = world(t);
+  w.mainChat.kim('Sort the shelves, and write the titles and the words for Cards');
+  const own = await w.work.request({from: 'main-1', title: 'States', project: 'Huskyline', words: 'Sort the shelves'});
+  const ids = [];
+  for (const title of ['Titles', 'Words']) ids.push((await w.work.request({from: 'main-1', title, project: 'Cards', words: `the ${title.toLowerCase()}`})).id);
+  w.mainChat.orders('States', `Sort the shelves, for ${own.id}`);
+  w.mainChat.orders('Writer', `Write ${ids[0]}`);
+  await w.work.look();
+  w.minute = 2;
+  w.mainChat.ends('States', 'Done');
+  w.mainChat.ends('Writer', 'Done');
+  await w.work.look();
+  w.minute = 4;
+  w.mainChat.writes('States', `These read wrong: ${ids.join(' and ')}`);
+  w.mainChat.writes('Writer', `Go on with both: ${ids.join(' and ')}`);
+  await w.work.look();
+  const works = (await w.work.requests()).open.filter(r => ids.includes(r.id)).map(r => r.steps.map(x => x.text));
+  assert.equal(works.length, 2);
+  for (const texts of works) assert.deepEqual([texts.some(x => /^These read wrong/.test(x)), texts.some(x => /^Go on with both/.test(x))], [false, true]);
 });

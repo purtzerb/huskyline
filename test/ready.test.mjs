@@ -77,7 +77,7 @@ test('a new crash comes with its cause and how far its fix is, or not at all', a
   w.work = [
     {id: 'w-1', names: ['WALNUT-APP-1', 'WALNUT-APP-2', 'WALNUT-APP-6'], what: 'Fixing the map crash.', state: 'review', why: 'Finished, but not checked and merged yet', titled: true, words: 'WALNUT-APP-1 is fixed. WALNUT-APP-1 came from a map that was gone already. WALNUT-APP-2 has no known cause. It is not because of memory.', review: false},
     {id: 'w-3', names: ['WALNUT-APP-7'], what: 'Looking at the list.', state: 'running', why: '', words: 'WALNUT-APP-7: here is all I know. It comes from an old phone.', titled: false, review: false},
-    {id: 'w-2', names: ['WALNUT-APP-5'], what: 'An older look.', state: 'done', why: 'It is merged and live', words: 'All good.', review: false},
+    {id: 'w-2', names: ['WALNUT-APP-5'], what: 'An older look.', state: 'done', why: 'It is merged into the version that is out', words: 'All good.', review: false},
   ];
   w.time += 3 * MINUTE;
   const {items} = await w.ready.list();

@@ -3,7 +3,8 @@ import {appendFile, chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, 
 import {basename, dirname, join, relative, resolve} from 'node:path';
 import {basesOf, batchItems, clearTaskFolder, hasOrigin, pendingBatch} from './tasks.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
-import {DATA_DIR, git, inBatches, run} from './util.mjs';
+import {DATA_DIR, git, inBatches, namesOf, run, usualName} from './util.mjs';
+import {foldersAway, pruneLinks} from './work-disk.mjs';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -74,8 +75,8 @@ const lenders = async paths => {
 };
 
 const kept = async path => {
-  const names = await readFile(join(dirname(path), '.keep'), 'utf8').catch(() => '');
-  return names.split('\n').map(n => n.trim()).includes(basename(path));
+  const lists = await Promise.all(namesOf(usualName(dirname(path))).map(f => readFile(join(f, '.keep'), 'utf8').catch(() => '')));
+  return lists.join('\n').split('\n').map(n => n.trim()).includes(basename(path));
 };
 
 const isSettings = name => name.startsWith('.env') && !/example|sample|template/.test(name);
@@ -239,14 +240,16 @@ export const listCopies = async (repos, chats, {only, seen} = {}) => {
   });
   const all = await inBatches(repos, seen ? 2 : repos.length, async repo => {
     const [main, ...trees] = parseWorktrees(await git(repo.path, ['worktree', 'list', '--porcelain']));
-    if (only && !trees.some(t => t.path === only)) return [];
+    // Git knows it by its real path; whoever names it may have the link.
+    const wanted = only ? trees.filter(t => real(t.path) === real(only)) : trees;
+    if (only && !wanted.length) return [];
     const mainLines = await basesOf(repo.path);
     // The configured live branch; without one, every main or master there is. Staging alone is never live.
     const liveLines = repo.live === null ? [] : repo.live ? [repo.live] : mainLines.filter(line => /(^|\/)(main|master)$/.test(line));
     const lines = {main: main.path, mainLines, liveLines};
     const facts = seen ? await seen.of(repo.path, lines) : tree => examine(tree, lines);
     const context = {liveLines, others: trees.map(t => real(t.path)), busy, borrowed: await lenders(trees.map(t => t.path)), chats, facts};
-    const copies = await inBatches(only ? trees.filter(t => t.path === only) : trees, 6, tree =>
+    const copies = await inBatches(wanted, 6, tree =>
       inspect(tree, context).catch(error => ({path: tree.path, name: basename(tree.path), branch: tree.branch, chats: [], verdict: 'unknown', reasons: [error.message]})),
     );
     return copies.map(c => ({...c, repo: repo.path, area: repo.area}));
@@ -307,9 +310,12 @@ export const createSeen = (folder = DATA_DIR) => {
  * stays. `byItself`, for the daily run, takes only work that is live; a copy somebody named may also hold commits that are
  * not merged, since the branch keeps them. Nothing uncommitted, ignored or in use ever goes either way.
  */
-export const removeCopy = async (path, repos, chats, {byItself = false, data = DATA_DIR} = {}) => {
-  const copy = (await listCopies(repos, chats, {only: path})).find(c => c.path === path);
+export const removeCopy = async (given, repos, chats, {byItself = false, data = DATA_DIR} = {}) => {
+  // One that borrows its packages may lie on the volume.
+  if (foldersAway().length) throw new Error('Not removed: the volume for agents\' work is not there');
+  const [copy] = await listCopies(repos, chats, {only: given});
   if (!copy) throw new Error('That copy is no longer there');
+  const {path} = copy;
   const allowed = byItself ? copy.verdict === 'done' && copy.onLive === true : copy.verdict === 'done' || copy.verdict === 'unfinished';
   if (!allowed) throw new Error(`Not removed: ${copy.reasons.join('. ') || `not all of it is on ${copy.live ?? 'a live branch'}`}`);
   if (copy.settings.length) {
@@ -326,5 +332,7 @@ export const removeCopy = async (path, repos, chats, {byItself = false, data = D
   // Git's own last look before deleting obeys the same setting, so it is overridden here too.
   await git(copy.repo, ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', path], {timeout: 300_000});
   await clearTaskFolder(dirname(path));
+  // A link that led to it would keep its name from being used again.
+  await pruneLinks();
   return {removed: path, branch: copy.branch};
 };

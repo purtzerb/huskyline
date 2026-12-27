@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {runningReleases} from './release.mjs';
 import {DATA_DIR, run} from './util.mjs';
+import {openWorkDisk} from './work-disk.mjs';
 
 /**
  * macOS' `fseventsd` tells programs which files changed. It keeps something of every watch that ever was, so it grows by
@@ -72,7 +73,8 @@ const eventsArrive = async (limit = 5000) => {
 /** Restarts it and waits until all is as before. Throws, saying what is wrong, when it is not. */
 export const restartFsevents = async ({
   kill = () => run('/usr/bin/sudo', ['-n', '/usr/bin/killall', 'fseventsd']), releases = () => runningReleases({strict: true}),
-  disks = readDisks, mount = device => run('/usr/sbin/diskutil', ['mount', device]), arrive = eventsArrive,
+  disks = readDisks, // One that is encrypted closes as it goes, and needs its password.
+  mount = device => run('/usr/sbin/diskutil', ['mount', device]).catch(error => openWorkDisk().catch(() => Promise.reject(error))), arrive = eventsArrive,
   sleep = ms => new Promise(done => setTimeout(done, ms)), now = Date.now, say = console.log,
 } = {}) => {
   if ((await releases()).length) throw new Error('Not restarted: a release is running');

@@ -34,11 +34,24 @@ Only `name`, `folders` and `repos` are needed. `huskyline projectAdd '{"name":"â
 | `workDays` | `"weekdays"`, or a list like `["tue","wed","thu"]`: the days you work on it. Its questions on **Needs** can then wait until your next working week with one tap, one by one or all at once |
 | `guide`, `note` | A file and a sentence every task chat gets |
 | `branches` | `[{"name","repo","live","next"}]`: which branch is live and which is staging. Without it nothing is said about releases |
+| `switches` | `{"repo":"garden-api","file":"src/switches.ts"}`: the file that lists the feature switches as `key: "what it does",`. Whether each is on is read from the MongoDB collection `featureflags` (`collection` for another one, with `key`, `enabled`, `updatedAt`), and `onWithout` names those that are on without an entry. A request then only counts as live when its switch is on. Needs the login under `data` below |
+| `stores` | `{"apple":"<number>","play":"com.example.app"}`: the app, which is the first of `branches`. How far it is in both stores is read from their public pages |
+| `people` | `{"versions":{"collection":"users","platform":"app.os","version":"app.version","active":"lastSeen","not":{"test":true}}}`: how many active people run which version, counts only. Needs the login under `data` below |
+| `minimum` | `{"command":["node","tool.mjs"],"tool":"app_minimum","arguments":{}}`: a program (MCP) that answers `{"ios":"1.2.0","android":"1.2.0","js":0}`, the oldest versions your server lets in |
 | `liveUnknown` | Repos whose copies are never removed without asking |
 | `tidy` | `{"copies": true}` lets the daily cleanup remove merged, idle copies (needs `features.cleanup`) |
 | `offers` | `{"pages":["https://example.com/prices"],"files":{"garden-api":["src/prices.ts"]}}`: where prices and terms of what you sell are kept, for `huskyline offers`. A Claude model reads them, at most $6 a run and $12 a day. Without it nothing is read |
 | `sentry` | `{"org","projects"}`, read with Sentry's own command line tool |
 | `watch` | `slack`, `vercel` and `posthog` for production problems, `ignore` for known noise |
+
+## Parts that are on from the start (`features`)
+
+A new setup turns these two on. They cost nothing by themselves and send nothing new to anybody. If you had Huskyline before, add them yourself: `"features": {"chatWindow": true, "things": true}`, then `huskyline restart`, which loads the pane anew as well.
+
+| Name | What it does |
+|---|---|
+| `chatWindow` | Shows the lead chat on the page **Chat**, and what you write there goes to it. Without it, Chat opens the lead chat in Tern |
+| `things` | Puts what you decided about each idea, request or question before your lead chat again when it matters. The record is on this Mac |
 
 ## Parts that are off (`features`)
 
@@ -47,13 +60,13 @@ Only `name`, `folders` and `repos` are needed. `huskyline projectAdd '{"name":"â
 | `map` | Checks the project map every night with a small Claude model, at most $0.60 a night |
 | `cleanup` | Once a day removes merged, idle code copies and archives Claude chats whose folder is gone |
 | `watchman` | Drops folders Watchman no longer needs, and shuts it down when it has grown too big |
-| `daemons` | Ends idle Gradle and Kotlin daemons that agents left behind |
+| `daemons` | Ends what agents left running: idle Gradle and Kotlin daemons, test databases and test workers, and a dev server nobody was connected to for 12 hours |
 | `queue` | Refuses whole test suites and builds that an agent starts outside the queue, and says how to add them to the queue |
 | `fsevents` | Restarts macOS's `fseventsd` when it holds more than 8 GB and nothing heavy runs. It needs a `sudo` rule and has a cost: [read this first](findings/fseventsd.md) |
 | `simulators` | Shows booted iOS simulators on the Machine page (needs Xcode) |
 | `gemini` | Hands reviews and builds to Google's `agy` |
 | `printer` | Prepares and watches prints on a Bambu Lab H2D |
-| `memory` | Keeps what it reads in mail, Slack, calendars, meeting notes and your chats as facts on this Mac, sorted by a small Claude model, at most $0.30 after each sync: [memory](memory.md) |
+| `memory` | Keeps what it reads in mail, Slack, calendars, meeting notes and your chats as facts on this Mac, sorted by Claude, at most $1 after each sync and $2 a day: [memory](memory.md) |
 | `releaseNotes` | Has a small Claude model say in one sentence what each commit changes for people, on the Releases page, at most $0.80 a day. Without it you see the commit's own words |
 | `data` | Plans, applies and undoes changes to a MongoDB database, with Touch ID for production |
 
@@ -77,6 +90,10 @@ Reading messages is off as long as `sync.sources` is empty: [messages](messages.
 | `data` | `name`, `production` and `staging` (database names), `readLogin` (a file with a read-only login), `driverIn` (a repo that has the `mongodb` package) |
 | `nightTests` | A script that runs once a night on a branch: [heavy work](heavy-work.md) |
 | `heavyScripts` | Your own scripts that run a whole suite or a build, like `["scripts/e2e.sh"]`, for `queue`. `scripts/gate.sh` is known |
+| `tidyTemp` | `true` lets the daily cleanup also clear the Mac's temporary folder of what tests, phone runs and Jest leave there, once it is two days old (Jest's caches: half a day) and open in no program (needs `features.cleanup`) |
+| `tidyBuilds` | Folders that hold one folder for each job, like `["~/.cache/tasks"]`. The daily cleanup takes installed packages, build output and test caches out of a job's folder once nothing else in it changed for two days and no program uses it. The work itself stays, also when it is not committed. Name a job in a file `.keep` beside it to leave it whole (needs `features.cleanup`) |
+| `workDisk` | A volume of its own for what agents make and throw away, like `{"name": "Agents", "folders": ["~/.cache/tasks"]}`, so that Time Machine's hourly snapshots do not keep it for a day. Without this nothing is made or moved. With it, `huskyline workDisk '{"do":"make"}'` makes the volume, encrypted and opened at login. Leave it out of Time Machine by hand, then `{"do":"switch"}` turns the folders into links to it |
+| `notPasswords` | Names that look like a password and are none, such as a town called "Otter Pass": `["Otter Pass"]`. Messages with them are then read as usual |
 | `testDatabases` | What the paths of your test databases begin with, so `daemons` can recognize them |
 | `healthWords` | More words, as regular expressions, that mark a message as being about somebody's health. Such messages are left out |
 | `googleAdmin.account` | The one Google account whose domain's groups the lead may look after. Without it that part is off |

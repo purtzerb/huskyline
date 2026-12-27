@@ -5,7 +5,10 @@ tab that shows my print". Nothing of Tern has to be changed or built for it. The
 
 ## Where things are
 
-One pane holds everything. Its tabs keep their place; below a tab stand its views, one level deep and no deeper. Files are in
+One pane holds everything. Its bar has five tabs: Today, Needs, Chat in the middle, Ideas and Work. System is the gear on top of every
+page, with a dot when something there needs the owner; it begins with a plain list of its pages (`system.luau`). The three dots beside
+it say what a page is for and read it anew, so `h.head` has no buttons for that. The views of a tab stand in one row on top of it, four at most on a phone; its
+parts, like the lists of the todos, in a row below. What is `behind` a view has no word there: that view leads to it. Files are in
 `tern/panes/`:
 
 | You want to change | File |
@@ -16,17 +19,18 @@ One pane holds everything. Its tabs keep their place; below a tab stand its view
 | What waits for you, and "Being done" on Today and Requests | `needs.luau` |
 | Ideas: what nobody has decided yet, with its drawings and its talk | `ideas.luau`, `../ideas.css` |
 | Requests: what you asked for, by project and in your order | `requests.luau` |
-| Below it: running and done, agents, releases, chats | `jobs.luau`, `agents.luau`, `releases.luau`, `chats.luau` |
+| Work: what runs and was done today, agents, releases, chats | `jobs.luau`, `agents.luau`, `releases.luau`, `chats.luau` |
 | Todos, the next batch, a new project | `todos.luau`, `project.luau` |
 | Memory: people, goals, topics, decisions | `memory.luau`, `decisions.luau` |
-| The line on top of every tab, and what it finds | `line.luau` |
-| System: the Mac, routines, AI plans, permissions | `machine.luau`, `routines.luau`, `plans.luau`, `permissions.luau` |
+| The magnifying glass: finding, telling the lead, and what came back | `line.luau` |
+| System: the Mac, routines, AI plans, permissions, and Memory | `machine.luau`, `routines.luau`, `plans.luau`, `permissions.luau` |
 | What a tab without content offers | `starts.luau` |
 | The first hour of somebody new, and what may be read | `connections.luau` |
 | What lists have in common: a line, a heading, finding, "All fine" | `rows.luau` |
 | Tabs, Undo, fields, how often panes read | `shell.luau` |
 | What each page is for: its sentence and what "?" says | `../about.json`, drawn by `about.luau` |
-| The button "Lead chat" | `leads.luau` |
+| "Chat" in the bar, while it opens the lead chat in Tern | `leads.luau` |
+| What opens over a page, and the small card of a thing | `sheet.luau`, `thing.luau` |
 | How a time, a size or a count is written | `words.luau` |
 
 The frame gives every page the same: it scrolls by itself below the line on top and keeps its place while they are elsewhere,
@@ -46,7 +50,7 @@ A file that returns a table, its name in `views.luau`, and its words in `tern/ab
 - `id`, `label` (its sub-tab), `title` (of the pane while it shows), `every` (milliseconds between two readings, else ten seconds)
 - `new(saved)` gives its state, `save(state)` what outlives a restart
 - `load(state, h, done, asked)` puts the server's answer in `state.data` and calls `done(problem)`; `asked` when it was asked for just now
-- `view(state, h)` gives the nodes, first `h.head(title, more, { h.refresh() })`; `dock(state, h)` those at the bottom
+- `view(state, h)` gives the nodes, first `h.head(title, more)`; `dock(state, h)` those at the bottom
 - `tap(state, h, verb, arg)` for what decides something: `ui.button("Stop", { actions = { click = h.tap("stop", id) } })`
 - `act(state, h, verb, arg)` for what only changes the view: `actions = { click = "open=" .. id }`
 - `count(state)`, the number on the tab: only things that wait for the owner
@@ -59,6 +63,8 @@ A file that returns a table, its name in `views.luau`, and its words in `tern/ab
 - `scrolled(state, top, at)` when the page came to rest after scrolling; `at` also has `view.h` and `content.h`. `h.to_top()` and
   `h.to_newest()` glide there
 - `pop(state, h)` draws a window of its own with `h.pop`, after `h.show_pop("view")`; `h.close_pop()` closes it
+- `known(state, id)` is `{ title, line, new, tone }` of one thing, for `h.card("request:r-000002")`: the small card that names a thing
+  anywhere, the same on every page (`thing.luau` has the kinds). A tap on it leads to `pick`. Nil when the thing is gone
 - `pick(state, h, id)` for a tap elsewhere that leads to one thing in it: `h.go("needs", id)`
 
 `h.about(project)` is the sentence of a project (`about` in `config.json`), to stand under its name. `h.pop(key, title, nodes)`
@@ -87,6 +93,17 @@ own kinds and tones, no colors or styles of our own: `tern docs guides/design`.
 Three questions for every page before it goes live. Does he know after three seconds whether all is well? Is there something he
 can do, with a button? Is every word one they would use themselves, and no address, id, branch or unit they do
 not know? What is empty is not there at all, and a view that is not good yet is not in `views.luau`.
+
+**Opening something.** `h.sheet({ id = "request:r-000002", title, files = { { kind, file or blob, label } }, at })` lays it over the
+page: pictures, films, sound, PDFs, models, texts and pages, several to swipe through. Closing leads back to the same place, so
+nothing of ours opens a browser or a page of its own. The kinds and what each needs stand in `sheet.luau`; what `huskyline show` made is
+opened by `look.luau`.
+
+**Talking about it.** In the sheet every thing has its talk (`talk.luau`, `src/talks.mjs`). A page only offers the way there:
+`h.talk_button("request:r-000002")`, or `h.card(id)`, which opens the same. What the lead answers stands above every page until it is read.
+
+**What the lead wrote** is drawn with `h.said(text)`, or `h.said(text, true)` where it is no Markdown: a thing it names as `[[request:r-000002]]` stands there by its
+title, with its card below. Never use it for other people's words.
 
 **Writing something.** There is one field for it: `h.write(name, { verb, arg, placeholder, title })` draws it with its round button, and
 your `tap` answers with `h.post(name, where, function(text) return body end, done)`. That is all: it grows to six lines, keeps

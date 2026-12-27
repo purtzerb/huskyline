@@ -47,7 +47,7 @@ const words = (value, name, most) => {
 /** What came out, in one sentence, with the picture and the link the report names. */
 export const resultOf = (report, why, home = HOME) => {
   const said = flat(report);
-  const picture = said.match(/(?:~|\/Users\/)[^\s"'`)\]<>]+\.(?:png|jpe?g|gif|webp)\b/i)?.[0].replace(/^~/, home);
+  const picture = said.match(/(?:~|\/Users\/|\/Volumes\/)[^\s"'`)\]<>]+\.(?:png|jpe?g|gif|webp)\b/i)?.[0].replace(/^~/, home);
   const link = said.match(/https:\/\/[^\s"'`)\]<>]+[^\s"'`)\]<>.,;:]/)?.[0];
   const told = said.match(/\bResult:\s*(.*)/)?.[1] ?? said;
   return {came: firstSentence(told) || why || 'It left no report.', ...(picture && existsSync(picture) && {picture}), ...(link && {link})};
