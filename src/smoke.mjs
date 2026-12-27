@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process';
-import {closeSync, constants, openSync, rmSync} from 'node:fs';
+import {closeSync, constants, existsSync, openSync, rmSync} from 'node:fs';
 import {cp, copyFile, readdir, readFile, rm, stat} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {basename, dirname, join} from 'node:path';
@@ -110,7 +110,9 @@ export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIM
   }));
   try {
     await copyData(data, copy);
-    await copyFile(config ?? (process.env.HUSKYLINE_CONFIG ? CONFIG : join(folder, 'config.json')), join(copy, 'smoke-config.json'));
+    // The settings lie beside the code or, where it was installed for somebody, in a folder of their own.
+    const beside = join(folder, 'config.json');
+    await copyFile(config ?? (process.env.HUSKYLINE_CONFIG || !existsSync(beside) ? CONFIG : beside), join(copy, 'smoke-config.json'));
     const [port, key] = [await freePort(), await pageKey(copy)];
     const log = join(copy, 'smoke.log');
     const out = openSync(log, 'a', 0o600);
@@ -118,7 +120,7 @@ export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIM
     const {HUSKYLINE_ROUTINES: _, ...env} = process.env;
     server = spawn(process.execPath, [join(folder, 'src/server.mjs')], {
       stdio: ['ignore', out, out],
-      env: {...env, HUSKYLINE_SMOKE: '1', HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: copy, HUSKYLINE_CONFIG: join(copy, 'smoke-config.json'), HUSKYLINE_LEAD: process.env.HUSKYLINE_LEAD ?? (real ? join(real, '../lead') : LEAD_FOLDER)},
+      env: {...env, HUSKYLINE_SMOKE: '1', HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: copy, HUSKYLINE_CONFIG: join(copy, 'smoke-config.json'), HUSKYLINE_LEAD: process.env.HUSKYLINE_LEAD ?? (real && existsSync(join(real, '../lead')) ? join(real, '../lead') : LEAD_FOLDER)},
     });
     closeSync(out);
     let ended = false;
@@ -147,6 +149,8 @@ export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIM
       } catch (error) {
         if (!ended && error.name === 'TimeoutError') slow.push(`${name}: not read in time, so not checked`);
         else if (TOO_SLOW.test(error.message)) slow.push(`${name}: ${clean(error.message)}`);
+        // Whoever has no omp has none with the old version either.
+        else if (error.message.startsWith('omp is not installed')) slow.push(`${name}: not checked, as omp is not installed`);
         else problems.push(`${name}: ${ended ? 'the server stopped' : clean(error.message)}`);
         return null;
       }

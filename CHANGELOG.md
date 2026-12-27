@@ -1,5 +1,11 @@
 # What is new
 
+## December 26, 2026, evening: restart works in an installed copy
+
+- `huskyline restart` stopped with "no such file" when your settings were in their own folder, which is where the setup puts them. It is corrected, and each new version is now tried with it.
+
+**Do you have it already?** `git -C ~/huskyline pull`, then `huskyline restart`.
+
 ## December 26, 2026: a place for ideas, and one tap that answers
 
 - **Ideas**, a new page: drop in half a sentence, and your lead makes a small document of it, with drawings, what exists already, the smallest try and what speaks against it. It says honestly where it stands, also when it is against it.
