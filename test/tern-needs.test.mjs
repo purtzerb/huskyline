@@ -23,26 +23,53 @@ const open = async (t, items, options = {}) => {
 };
 const event = body => `\x1b_tsp;e;${JSON.stringify(body)}\x1b\\`;
 
-test('an approval takes two taps, keeps what he typed, and says it is only ready', {skip: noTern}, async t => {
-  const {ids: [id], press, tell, list, shows, until} = await open(t, [APPROVAL], {phone: true});
+test('one tap is his yes, with what he typed; the minute runs under Being done on every page, and Undo there takes it back', {skip: noTern}, async t => {
+  const {ids: [id], press, tell, tab, list, shows, until, drawn, replies} = await open(t, [APPROVAL], {phone: true});
+  await shows('Your yes counts. You can undo it for a minute');
   await press(`field-${id}`);
   await tell('type "Only after 5 pm 👍🏽"');
   await tell('key Backspace');
   await tell('commit "é"');
   await press('choices.choice1');
-  await shows('Tap again if you are ready');
-  assert.equal((await list()).count, 1);
-  await tell('wait 400');
-  await press('choices.choice1');
-  const {history: [{answer}]} = await until(async () => {
+  await shows('Your yes. It starts in a minute');
+  const {doing: [{answer}]} = await until(async () => {
     const found = await list();
     return found.count === 0 && found;
   }, 'the answer arrives');
-  assert.deepEqual([answer.choice, answer.words, answer.by, answer.via], ['Yes', 'Only after 5 pm é', 'Kim', 'page']);
+  assert.deepEqual([answer.choice, answer.words, answer.by, answer.via, answer.counts, answer.from], ['Yes', 'Only after 5 pm é', 'Kim', 'page', true, 'phone']);
+  assert.deepEqual(replies('/needs/once'), [200]);
+  await shows('Being done · 1');
+  await tab('today');
+  const seconds = async () => Number((await drawn()).match(/Starts in 0:(\d\d)/)?.[1]);
+  const first = await until(seconds, 'the time runs on Today');
+  assert.ok(!(await drawn()).includes('Your yes counts'), 'it is no question any more');
+  await until(async () => {
+    await tell('wait 300');
+    return (await seconds()) < first - 1;
+  }, 'and goes on by itself');
+  await tab('requests');
+  await shows('Starts in 0:');
   // Undo brings the item and his words back.
-  await press('undo.1');
+  await press('unsay');
+  await until(async () => (await list()).count === 1, 'it is open again');
+  await tab('needs');
   await shows('Only after 5 pm é');
-  assert.equal((await list()).count, 1);
+});
+
+test('without a net the card goes with the tap, and comes back with a sentence', {skip: noTern}, async t => {
+  let answer;
+  const {press, tell, shows, list, drawn, answerWith} = await open(t, [APPROVAL]);
+  answerWith(() => new Promise(done => (answer = done)), '/needs/once');
+  await press('choices.choice1');
+  await shows('Nothing needs you');
+  assert.equal((await list()).count, 1, 'the server has not heard of it');
+  // Read again meanwhile, it stays away.
+  await tell('wait 10500');
+  assert.ok((await drawn()).includes('Nothing needs you'));
+  answer('no answer');
+  await shows('1 thing needs you');
+  await shows('Release the booking fix?');
+  assert.ok(!(await drawn()).includes('It starts in a minute'));
 });
 
 test('no program can answer for him: not by keys, not by an event without the pane’s own word', {skip: noTern}, async t => {
@@ -55,8 +82,8 @@ test('no program can answer for him: not by keys, not by an event without the pa
   for (const key of ['a', 'y', 'Enter', 'Meta+Enter', 'Space']) await tell(`key ${key}`);
   await tell('wait 500');
   await new Promise(done => setTimeout(done, 300));
-  const {open: [item], lead, rejected} = await list();
-  assert.deepEqual([item.id, item.status, lead.length, rejected.length], [id, 'open', 0, 0]);
+  const {open: [item], doing, rejected} = await list();
+  assert.deepEqual([item.id, item.status, doing.length, rejected.length], [id, 'open', 0, 0]);
   // Neither the key nor a button's word can be read off the window.
   for (const look of ['tree', 'dump', 'a11y', 'state', 'stats']) {
     const seen = JSON.stringify(await tell(look));
@@ -78,17 +105,20 @@ test('what changed after it was seen is refused, and the words stay', {skip: noT
 });
 
 test('a double tap answers one item, not the next one that takes its place', {skip: noTern}, async t => {
-  const {press, tell, list, shows} = await open(t, [TODO, {...TODO, question: 'Close the old forum'}]);
+  const {press, tell, tab, list, shows, until} = await open(t, [TODO, {...TODO, question: 'Close the old forum'}]);
   await press('choices.choice1');
   await shows('1 thing needs you');
   await press('choices.choice1');
-  await new Promise(done => setTimeout(done, 300));
+  await until(async () => (await list()).count === 1, 'the first is answered');
+  await new Promise(done => setTimeout(done, 500));
   assert.equal((await list()).count, 1);
   await tell('wait 800');
   await press('choices.choice1');
   await shows('Nothing needs you');
-  assert.equal((await list()).lead.length, 2);
-  await shows('Lead is on it');
+  await shows('Being done · 2');
+  assert.equal((await list()).doing.length, 2);
+  await tab('today');
+  await shows('Remove the old accounts');
 });
 
 test('several at once with one comment; what needs its own answer stays', {skip: noTern}, async t => {
@@ -99,15 +129,12 @@ test('several at once with one comment; what needs its own answer stays', {skip:
   await press('field-batch');
   await tell('type "go"');
   await press('batch.0');
-  await shows('Tap again to mark 1 ready');
-  await tell('wait 400');
-  await press('batch.0');
   const done = await until(async () => {
     const found = await list();
     return found.count === 1 && found;
   }, 'two are accepted');
-  assert.deepEqual([done.open[0].id, done.lead[0].answer.words, done.history[0].answer.choice], [ids[1], 'go', 'Yes']);
-  assert.equal(done.lead[0].answer.submission, done.history[0].answer.submission);
+  assert.deepEqual([done.open[0].id, done.doing.map(i => [i.answer.words, i.answer.choice, Boolean(i.answer.counts)]).sort()], [ids[1], [['go', 'Accept', false], ['go', 'Yes', true]]]);
+  assert.equal(done.doing[0].answer.submission, done.doing[1].answer.submission);
 });
 
 test('what arrives above does not swap the item being read, nor take a tap already on its way', {skip: noTern}, async t => {
@@ -135,8 +162,11 @@ test('what arrives above does not swap the item being read, nor take a tap alrea
   await tell('wait 800');
   await press('choices.choice1');
   await shows('1 thing needs you');
-  const {open: [left], lead} = await list();
-  assert.deepEqual([left.kind, lead[0].answer.words], ['approval', 'half a sentence']);
+  const {open: [left], doing} = await until(async () => {
+    const found = await list();
+    return found.doing.length && found;
+  }, 'the answer arrives');
+  assert.deepEqual([left.kind, doing[0].answer.words], ['approval', 'half a sentence']);
 });
 
 test('with the server gone nothing is lost, and the same tap again is the same answer', {skip: noTern}, async t => {
@@ -149,8 +179,8 @@ test('with the server gone nothing is lost, and the same tap again is the same a
   await startServer();
   await tell('wait 800');
   await press('choices.choice2');
-  await shows('Nothing needs you');
-  const {history: [{answer}]} = await list();
+  await shows('Being done · 1');
+  const {doing: [{answer}]} = await list();
   assert.deepEqual([answer.choice, answer.words], ['Off', 'kept']);
 });
 
@@ -168,8 +198,8 @@ test('an answer whose reply was lost is one answer, tapped again or not', {skip:
   await tell('wait 800');
   await press('choices.choice2');
   lose(null);
-  await shows('Nothing needs you');
-  assert.equal((await list()).history.length, 2);
+  await shows('Being done · 2');
+  assert.equal((await list()).doing.length, 2);
 });
 
 test('words he adds after an answer that did arrive, its reply lost, are kept', {skip: noTern}, async t => {
@@ -186,40 +216,44 @@ test('words he adds after an answer that did arrive, its reply lost, are kept', 
   await tell('wait 10500');
   await shows('No longer open');
   assert.ok((await drawn()).includes('first but keep the vets'));
-  assert.equal((await list()).history[0].answer.words, 'first');
+  assert.equal((await list()).doing[0].answer.words, 'first');
 });
 
-test('an approval taken back asks for both taps again', {skip: noTern}, async t => {
-  const {press, tell, list, shows, drawn, until} = await open(t, [APPROVAL]);
-  await press('choices.choice1');
-  await shows('Tap again if you are ready');
-  await press('choices.reject');
-  await shows('Rejected · 1');
-  await press('undo.1');
-  await shows('1 thing needs you');
-  assert.ok(!(await drawn()).includes('Tap again'));
-  await tell('wait 800');
-  await press('choices.choice1');
-  await shows('Tap again if you are ready');
-  await until(async () => (await list()).count === 1, 'it is still open');
-});
+/** The list as it is a minute later: what he answered can no longer be undone. */
+const aMinuteOn = async pane => {
+  const later = await pane.list();
+  for (const item of later.doing) delete item.stand.hold;
+  pane.answerWith(JSON.stringify(later), 'needs');
+  await pane.tell('key r');
+};
 
-test('a yes that waits for his word in the chat can be changed, also after a reject by accident', {skip: noTern}, async t => {
-  const {ids: [id], press, tell, list, shows, drawn} = await open(t, [APPROVAL]);
+test('a yes that waits for his word in the chat says so before and after, and can be changed, also after a reject by accident', {skip: noTern}, async t => {
+  const pane = await open(t, [{...APPROVAL, confirm: 'chat'}]);
+  const {ids: [id], press, tell, tab, list, shows, drawn, until, answerWith} = pane;
+  await shows('The lead asks you once more in the chat.');
   await press('choices.choice1');
-  await shows('Tap again if you are ready');
+  await until(async () => (await list()).doing[0]?.stand.state === 'word', 'it is only ready');
+  await tab('requests');
+  await shows('Goes to the lead in 0:');
+  await aMinuteOn(pane);
+  await shows('Waits for your word in the chat');
   await tell('wait 800');
-  await press('choices.choice1');
-  await shows('You said yes today');
+  await press(`being-${id}.top.text`);
+  await shows('You said yes on the Mac today');
   await shows(`Yes: ${APPROVAL.question}`);
   assert.ok(!(await drawn()).includes(id), 'its number is behind a tap');
-  await tell('wait 800');
+  answerWith(null);
   await press('do.reject');
-  await shows('Rejected · 1');
+  await until(async () => (await list()).rejected.length === 1, 'it is rejected');
   await press('undo.1');
-  await shows('You said yes today');
+  await until(async () => (await list()).doing.length === 1, 'and back where it was');
   await tell('wait 800');
-  await press('said.change');
+  await aMinuteOn(pane);
+  await shows('Waits for your word in the chat');
+  answerWith(null);
+  await press('do.change');
+  await until(async () => (await list()).count === 1, 'it is a question again');
+  await tab('needs');
   // All of it is there again, and what he had said is one line.
   await shows('That no longer counts.');
   await shows('Accept');
@@ -229,32 +263,36 @@ test('a yes that waits for his word in the chat can be changed, also after a rej
   assert.deepEqual([item.id, item.answer, ready.length], [id, undefined, 0]);
 });
 
-test('on Today: the button of the last step copies and opens the chat; what takes its place takes no tap already on its way', {skip: noTern}, async t => {
-  const {press, tell, tab, api, answerWith, asked, until, shows, drawn, list} = await open(t, [APPROVAL]);
+test('on Today: the button of the last step copies and opens the chat; what takes the place of a question takes no tap already on its way', {skip: noTern}, async t => {
+  const pane = await open(t, [{...APPROVAL, confirm: 'chat'}]);
+  const {ids: [id], press, tell, tab, api, answerWith, asked, until, shows, drawn, list} = pane;
   await press('choices.choice1');
-  await shows('Tap again if you are ready');
-  await tell('wait 800');
-  await press('choices.choice1');
-  await shows('You said yes today');
+  await until(async () => (await list()).doing.length === 1, 'the answer arrives');
   answerWith('{"opened": "Opened the lead chat"}', 'leadOpen');
   await tab('today');
-  await shows('You said yes today');
+  await aMinuteOn(pane);
+  await shows('Waits for your word in the chat');
+  assert.ok(!/\d\nNeeds/.test(await drawn()), 'it is not counted among what needs him');
   await tell('wait 800');
+  await press(`being-${id}.top.text`);
   await press('do.lead');
   await until(() => asked('leadOpen').length === 1, 'the lead chat opens');
-  // The lead settles it, and the question behind it, on the list all the while, comes in its place.
+  answerWith(null, 'needs');
+  await api('need', {...QUESTION, question: 'The first one?', urgency: 'normal'});
   await api('need', {...QUESTION, question: 'And this one?'});
-  await tell('wait 10500');
+  await tell('key r');
   await shows('2\nNeeds');
   await tell('wait 800');
-  answerWith(JSON.stringify({...(await list()), ready: []}), 'needs');
+  // The lead settles the first, and the one behind it comes in its place.
+  const both = await list();
+  answerWith(JSON.stringify({...both, count: 1, open: both.open.slice(1)}), 'needs');
   let came;
   // In small steps, as the clock runs on after the change as well.
   await until(async () => {
     came = Date.now();
     await tell('wait 150');
-    return !(await drawn()).includes('You said yes today');
-  }, 'the other one is there');
+    return !(await drawn()).includes('The first one?');
+  }, 'the other one is there', 20);
   if (Date.now() - came < 400) {
     await tell(`click "[data-id$='choices.reject']"`);
     await new Promise(done => setTimeout(done, 300));
@@ -263,6 +301,9 @@ test('on Today: the button of the last step copies and opens the chat; what take
   answerWith(null, 'needs');
   // What he writes to it stays in sight when something more urgent arrives.
   const other = (await list()).open[0].id;
+  await tell('key r');
+  await shows('The first one?');
+  await tell('wait 800');
   await press(`field-${other}`);
   await tell('type "half a"');
   await api('need', {...APPROVAL, question: 'Something urgent?'});
@@ -282,6 +323,64 @@ test('snooze, reject and bring back', {skip: noTern}, async t => {
   await shows('Rejected · 1');
   await tell('click "[data-id$=\'fold-rejected\'] > .sf-section-head"');
   await shows('Bring back');
+});
+
+test('all of a project waits until its working week begins: the quiet line opens it, Undo and the button bring it back', {skip: noTern}, async t => {
+  // Every day but tomorrow and the day after is free, so that work begins again tomorrow whatever day this runs.
+  const tomorrow = new Date(Date.now() + 19 * 3_600_000);
+  const day = tomorrow.toLocaleDateString('en-US', {weekday: 'long'});
+  const {press, tell, list, shows, until, api} = await open(t, [TODO, QUESTION], {phone: true, config: {areas: [{name: 'ORB', folders: [], repos: [], workDays: [day]}]}});
+  await press('days-off.all-ORB');
+  await shows(`1 ORB thing waits until ${day}`);
+  await shows(`All ORB until ${day}`);
+  await press('undo.1');
+  await until(async () => (await list()).count === 2, 'Undo');
+  await tell('wait 800');
+  await press('days-off.all-ORB');
+  await shows(`1 ORB thing waits until ${day}`);
+  await api('need', {...TODO, question: 'Count the chairs'});
+  await tell('wait 10500');
+  await shows(`2 ORB things wait until ${day}`);
+  await tell('click "[data-id$=\'fold-off1\'] > .sf-section-head"');
+  await shows('Count the chairs');
+  await press('all.back1');
+  await until(async () => (await list()).count === 3, 'all is back');
+});
+
+test('the day work begins again stands on the card itself on a day off, else first among the times', {skip: noTern}, async t => {
+  const day = new Date(Date.now() + 19 * 3_600_000).toLocaleDateString('en-US', {weekday: 'long'});
+  const {press, tell, list, shows, until, answerWith} = await open(t, [TODO], {config: {areas: [{name: 'ORB', folders: [], repos: [], workDays: [day]}]}});
+  await press('more.until');
+  await shows(`Until ${day}`);
+  assert.equal((await list()).snoozed.length, 1);
+  await press('undo.1');
+  await until(async () => (await list()).count === 1, 'Undo');
+  await tell('wait 800');
+  const lists = await list();
+  answerWith(JSON.stringify({...lists, work: lists.work.map(w => ({...w, direct: false}))}));
+  await tell('wait 10500');
+  await until(async () => !(await tell("tree [data-id$='more.until']")).nodes.length, 'on a working day the card has no such button');
+  await press('more.snooze');
+  await shows('Next week');
+  await press('times.work');
+  await until(async () => (await list()).snoozed.length === 1, 'the first of the times');
+});
+
+test('a yes that waits for his word in the chat can be put off too, and stands on Today no more', {skip: noTern}, async t => {
+  const pane = await open(t, [{...APPROVAL, confirm: 'chat'}]);
+  const {ids: [id], press, tell, tab, list, drawn, until, answerWith} = pane;
+  await press('choices.choice1');
+  await until(async () => (await list()).ready.length === 1, 'the answer arrives');
+  await tab('today');
+  await aMinuteOn(pane);
+  await tell('wait 800');
+  await press(`being-${id}.top.text`);
+  await press('do.snooze');
+  answerWith(null);
+  await press('times.time1');
+  await until(async () => (await list()).snoozed.length === 1, 'it is put off');
+  assert.equal((await list()).doing.length, 0);
+  await until(async () => !(await drawn()).includes('Release the booking fix?'), 'Today no longer shows it');
 });
 
 test('on a phone attached to this Mac the keyboard comes up and the field stays above it', {skip: noTern}, async t => {
@@ -366,10 +465,10 @@ test('he goes through them: a card thrown right is accepted, left rejected, half
   assert.equal((await list()).count, 3, 'a small drag decides nothing');
   await drag(approval, 180);
   await shows('2 to go');
-  const {history: [{answer}]} = await until(async () => {
+  const {doing: [{answer}]} = await until(async () => {
     const found = await list();
     return found.count === 2 && found;
-  }, 'the approval is ready');
+  }, 'the approval is accepted');
   assert.deepEqual([answer.choice, answer.words ?? '', answer.via], ['Yes', '', 'page']);
   await drag(todo, -180);
   await shows('The last one');

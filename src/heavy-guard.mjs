@@ -12,7 +12,7 @@ import {feature, WB} from './util.mjs';
  */
 export const heavyRefusal = async (command, {tickets = listQueue, releases = runningReleases, env = process.env, cwd} = {}) => {
   if (!feature('queue')) return null;
-  // Many alternatives without regard to case took `git grep` to 90 GB on Dec 25; `rg` reads the same in a second.
+  // Many alternatives without regard to case took `git grep` to 90 GB once; `rg` reads the same in a second.
   const search = command.match(/\bgit\b(?:\s+-[Cc]\s*\S+)*\s+grep\b[^\n;]*/)?.[0];
   if (search && /\s-\w*i|--ignore-case/.test(search) && search.split('|').length > 4) return 'Not started: `git grep` with this many alternatives grows to 90 GB on this Mac. Use `rg -i` with the same pattern: it leaves out ignored files as well.';
   // Releases have a guard of their own.

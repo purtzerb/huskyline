@@ -67,7 +67,7 @@ const paceOf = (limit, email, history, now) => {
 };
 
 /**
- * A saved reset in the owner's words. By dec-add218e3 it goes into a weekly block nobody else can take over, or before it lapses
+ * A saved reset in the owner's words. It goes into a weekly block nobody else can take over, or before it lapses
  * when there is much to win back.
  */
 const refills = (saved, account, others, now) => {
@@ -242,16 +242,17 @@ export const standingOf = (maker, accounts, {reserve, room}, now) => {
  * `config.bars` says how far below the best one may be. `critical` work goes to the best of its own list only, with a reviewer
  * of another maker. `long` asks for several things at once; with `decision` a written decision may forbid what is asked, so
  * whoever builds forbidden things on the bench is out. After a `failed` try the job goes one step up, and `lowered(model)` puts
- * one that keeps failing at this kind behind the others. `free` names the model of the owner's own that would do it for nothing.
+ * one that keeps failing at this kind behind the others. `config.first` names who goes before all others for a kind while enough
+ * of its allowance is left, `config.last` the makers that go last and from where on they are left alone. `free` names the model of the owner's own that would do it for nothing.
  */
 export const pickModel = (request, {accounts, config, bench, lowered = () => false, now}) => {
-  const {kind, critical, long, decision, private: secret = false, failed} = request;
+  const {kind, critical, long, decision, web, private: secret = false, failed} = request;
   // Several wishes in one are no simple job, however small each is.
   const level = long && request.level === 'simple' ? undefined : request.level;
   if (!KINDS.includes(kind)) throw new Error(`"kind" is one of: ${KINDS.join(', ')}`);
   const key = critical ? (kind === 'review' ? 'review:hard' : 'critical') : level ? `${kind}:${level}` : kind;
-  // The `task` tool cannot start what runs through `huskyline agy`.
-  const fit = m => config.approved?.includes(m) && makerOfModel(m) && !(request.orderable && m.startsWith('agy/')) && !(secret && NO_PRIVATE.has(makerOfModel(m)));
+  // The `task` tool cannot start what runs through `huskyline agy`, and that has no web.
+  const fit = m => config.approved?.includes(m) && makerOfModel(m) && !((request.orderable || web) && m.startsWith('agy/')) && !(secret && NO_PRIVATE.has(makerOfModel(m)));
   const points = m => pointsOn(bench, m, speakFor(request));
   const listed = (config.fits?.[key] ?? config.fits?.[kind] ?? []).filter(fit);
   /** Whether a model is at most `bar` points below the best of the list on these tasks. One measured model alone says nothing about which is best. */
@@ -261,14 +262,23 @@ export const pickModel = (request, {accounts, config, bench, lowered = () => fal
   };
   const good = within(speakFor(request), critical ? 0 : config.bars?.[kind] ?? 0);
   const obeys = decision ? within(t => t.kind === 'no', config.bars?.decision ?? 0) : () => true;
-  let list = listed.filter(m => good(m) && obeys(m));
+  const groups = byMaker(accounts);
+  /** The most that is left on an account of this model's maker; null when that is not known. */
+  const leftFor = m => { const lefts = (groups[makerOfModel(m)] ?? []).filter(a => !a.blockedUntil).map(a => a.left); return lefts.length ? Math.max(...lefts) : null; };
+  // Named by the owner to go before all others while more than so much of its allowance is left.
+  const goesFirst = m => (config.first?.models?.[key] ?? config.first?.models?.[kind]) === m && leftFor(m) > config.first.above;
+  // A maker kept for the end, and left alone below so much.
+  const keptFor = m => config.last?.[makerOfModel(m)];
+  const spared = m => keptFor(m) !== undefined && leftFor(m) !== null && leftFor(m) < keptFor(m);
+  // Nobody knows yet how these build; the bench has to say so first.
+  const unproven = m => kind === 'build' && config.unproven?.includes(m) && points(m) === null;
+  let list = listed.filter(m => good(m) && obeys(m) && !spared(m) && !unproven(m));
   if (failed) {
     const tier = m => config.tiers?.[m] ?? 0;
     const above = [...new Set([...list, ...(config.fits?.critical ?? []).filter(fit)])].filter(m => tier(m) > tier(failed) && obeys(m));
     list = above.length ? above.filter(m => tier(m) === Math.min(...above.map(tier))) : list.filter(m => m !== failed);
   }
   if (!list.length) throw new Error(`No approved model is set for this kind of work. "models" in ${CONFIG} says which fit`);
-  const groups = byMaker(accounts);
   const candidates = list.map((model, rank) => ({model, rank, maker: makerOfModel(model), ...standingOf(makerOfModel(model), groups[makerOfModel(model)], config, now)}));
   const usable = candidates.filter(c => c.usable);
   // It stands on the owner's own machine and need not be running, so it is told of and never chosen.
@@ -276,7 +286,7 @@ export const pickModel = (request, {accounts, config, bench, lowered = () => fal
   const free = own && config.approved?.includes(own.model) && good(own.model) && obeys(own.model) && own.model !== failed && !lowered(own.model)
     ? {free: {...own, ...(points(own.model) !== null && {points: points(own.model)})}} : {};
   if (!usable.length) return {...free, wait: `Every plan that fits is used up until ${when(Math.min(...candidates.map(c => c.until)), now)}`};
-  usable.sort((a, b) => Number(lowered(a.model)) - Number(lowered(b.model)) || Number(a.spare ?? false) - Number(b.spare ?? false) || b.waste - a.waste || a.rank - b.rank);
+  usable.sort((a, b) => Number(lowered(a.model)) - Number(lowered(b.model)) || Number(goesFirst(b.model)) - Number(goesFirst(a.model)) || Number(keptFor(a.model) !== undefined) - Number(keptFor(b.model) !== undefined) || Number(a.spare ?? false) - Number(b.spare ?? false) || b.waste - a.waste || a.rank - b.rank);
   const [first, ...rest] = usable;
   const name = NAMES[first.maker];
   const why = first.resetsAt
@@ -285,11 +295,13 @@ export const pickModel = (request, {accounts, config, bench, lowered = () => fal
   let reviewer;
   if (critical && kind !== 'review') {
     const others = (config.fits?.['review:hard'] ?? []).filter(m => fit(m) && makerOfModel(m) !== first.maker && standingOf(makerOfModel(m), groups[makerOfModel(m)], config, now).usable);
-    reviewer = others[0] ?? null;
+    const preferred = config.first?.models?.['review:hard'];
+    reviewer = (others.includes(preferred) && leftFor(preferred) > config.first.above ? preferred : others.find(m => !spared(m))) ?? null;
   }
   return {
     model: first.model,
     plan: name,
+    ...(goesFirst(first.model) && {preferred: true}),
     ...(first.model.startsWith('agy/') && {run: `huskyline agy with "model": "${first.model.slice(4)}"`}),
     ...(first.left !== undefined && {left: first.left}),
     ...(first.jobsLeft !== undefined && {jobsLeft: first.jobsLeft}),

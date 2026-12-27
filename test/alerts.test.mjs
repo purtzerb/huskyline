@@ -320,7 +320,7 @@ test('of a message that is no PostHog alert only its channel is kept, and many a
 test('a deploy that hangs is not settled by one of another repo', async t => {
   const w = await world(t);
   const other = deploy(START + 5 * MINUTE);
-  w.slack.posted[DEPLOYS].push(deploy(START), {...other, text: other.text.replace('org/orb', 'org/photo-service')}, finished(START + 9 * MINUTE));
+  w.slack.posted[DEPLOYS].push(deploy(START), {...other, text: other.text.replace('org/orb', 'org/lamp-service')}, finished(START + 9 * MINUTE));
   w.time += 20 * MINUTE;
   assert.deepEqual((await w.alerts.ask()).items.map(i => i.text), ['Production deploy of orb did not finish']);
 });

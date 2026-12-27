@@ -28,9 +28,9 @@ test('leaves alone commands that only mention a release', () => {
   ]) assert.equal(releaseIn(command), null, command);
 });
 
-// Taken from the release that ran on Dec 22 2026.
-const PS = `55100     1  01:02:58 bash scripts/release/ota.sh production --ref origin/rv/fix-app-6 --message Map moves
-59829 55100     53:48 bash scripts/release/ota.sh production --ref origin/rv/fix-app-6 --message Map moves
+// How a release script is called.
+const PS = `55100     1  01:02:58 bash scripts/release/ota.sh production --ref origin/rv/fix-door-2 --message Map moves
+59829 55100     53:48 bash scripts/release/ota.sh production --ref origin/rv/fix-door-2 --message Map moves
   700     1     00:05 bash scripts/release/status.sh
   701     1     00:05 vim scripts/release/ota.sh
   702     1     00:05 /bin/zsh -c pgrep -f scripts/release/ota.sh

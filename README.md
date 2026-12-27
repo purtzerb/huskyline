@@ -12,6 +12,7 @@ Think of a sled dog team: the lead chat is the lead dog, and the agents pull on 
 **Needs** page, which also works on your phone.
 
 - **Requests:** everything you asked for, in your order, with how far along each one is and its result.
+- **Ideas:** what nobody has decided yet, yours and the lead's, each a small document with drawings and doubts. Nothing is built before you say "Go".
 - **Work and Agents:** who is working on what right now, what waits, and what got finished today.
 - **Releases:** what your users already have, what is on its way, and what changed.
 - **Permissions:** for each project, what may go live without asking you. It starts at "ask first". One command, `huskyline trustSetup`, puts a check in front of every push that holds agents to it.
@@ -20,7 +21,7 @@ Think of a sled dog team: the lead chat is the lead dog, and the agents pull on 
 - **Memory**, if you want one: who people are, what was decided and promised, each fact with its source.
 - **Connections:** mail, calendar, Slack and your chats, one at a time. Nothing is read until you switch it on.
 
-![The Requests, Releases and Permissions pages with made-up projects](docs/pictures/pages.webp)
+![The Ideas, Requests and Releases pages on a phone, with made-up projects](docs/pictures/pages.webp)
 
 ```sh
 git clone https://github.com/purtzerb/huskyline ~/huskyline
@@ -46,7 +47,7 @@ More: [how it works](docs/how-it-works.md).
 
 | | Needed? | Without it |
 |---|---|---|
-| macOS | yes | It reads the Keychain, `ps` and `lsof` as macOS provides them. |
+| macOS | yes | It does not run on Windows or Linux: it reads the Keychain, `ps` and `lsof` as macOS provides them, and the setup stops there. |
 | Node 22.13 or newer, git | yes | There are no npm packages to install. |
 | [omp](https://omp.sh) | for the lead and task chats | You still get the pages, todo lists, code copies, the queue and your Claude chats. |
 | [Tern](https://stencil.so/tern) | to open chats and panes, and to start at login | You open chats yourself and start the server with `huskyline up`. |

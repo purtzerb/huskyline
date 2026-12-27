@@ -22,7 +22,7 @@ import {createShows} from './shows.mjs';
 import {tabStarts} from './first-run.mjs';
 import {firstRunService} from './first-run-server.mjs';
 import {agreesTo, readTurns, tookBack, turnOf} from './own-words.mjs';
-import {createFocus} from './focus.mjs';
+import {cleanFor, createFocus} from './focus.mjs';
 import {allLeads, covers, isMain, leadById, leadNamed, limitsOf, leadOf, MAIN, openLead, outside} from './lead.mjs';
 import {createLeads, ownerOf} from './leads.mjs';
 import {listDemos} from './demos.mjs';
@@ -31,6 +31,7 @@ import {codeVersion, health} from './health.mjs';
 import {listQueue} from './heavy.mjs';
 import {lastRestart, restartDue} from './fsevents.mjs';
 import {createMachine} from './machine-probe.mjs';
+import {createIdeas} from './ideas.mjs';
 import {createIdleServers} from './idle-servers.mjs';
 import {machineService} from './machine-server.mjs';
 import {checkMap} from './map.mjs';
@@ -72,14 +73,14 @@ import {NAMES, runningReleases} from './release.mjs';
 import {pickWork, readTasks, startInBackground, taskStates} from './tasks.mjs';
 import {ownRecords} from './settled-look.mjs';
 import {keyOf, syncMethods, syncSettings} from './sync.mjs';
-import {isListening, readChat, sendToLead, tell} from './talk.mjs';
+import {handedOver, isListening, readChat, sendToLead, tell} from './talk.mjs';
 import {autoTidy, lastTidy, planTidy, saveTidy, tidyDaily, tidyNamed} from './tidy.mjs';
 import {add, change, isOpen, readList, startList} from './todos.mjs';
 import {clearPictures, liveMethods} from './live.mjs';
 import {clearAsked, KEPT} from './recall-asked.mjs';
 import {createViews} from './views.mjs';
 import {askAll, ignoredAlert, problemRows, slackSource, watchedSources} from './watch.mjs';
-import {BASE_URL, APP_NAME, DATA_DIR, feature, git, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, storedName, TASKS} from './util.mjs';
+import {BASE_URL, APP_NAME, DATA_DIR, dressed, feature, git, listNamed, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, storedName, TASKS, withOwnList} from './util.mjs';
 import {dropIdleWatches, freeWatchman} from './watchman.mjs';
 import {createDaemonSweep} from './daemons.mjs';
 import {createThen} from './then.mjs';
@@ -87,6 +88,7 @@ import {tapsFor} from './taps.mjs';
 import {createTrain} from './train.mjs';
 import {thenParts} from './then-parts.mjs';
 import {createWork} from './work.mjs';
+import {allOffered} from './offered.mjs';
 
 // Taken as it starts: the code on disk may change under a running server.
 const VERSION = codeVersion();
@@ -104,11 +106,7 @@ const repos = () => reposOf(areas());
 const areaOf = (folder, all) => all.find(a => a.folders.some(f => folder === f || folder?.startsWith(`${f}/`)))?.name ?? 'Other';
 
 /** Only the lists named in the settings can be changed, whatever a request asks for. */
-const listFor = name => {
-  const area = areas().find(a => a.name === name && a.todo);
-  if (!area) throw new Error(`There is no todo list for "${name}"`);
-  return area;
-};
+const listFor = name => listNamed(name, withOwnList(areas()));
 
 const chats = async () => {
   const all = areas();
@@ -130,7 +128,7 @@ let reading = null;
 const work = () => (reading ??= readWork().finally(() => (reading = null)));
 
 const todos = () =>
-  Promise.all(areas().filter(a => a.todo).map(async a => ({
+  Promise.all(withOwnList(areas()).map(async a => ({
     area: a.name,
     about: a.about,
     addTo: a.addTo,
@@ -212,7 +210,7 @@ const tidy = () => (tidying ??= (async () => {
 })().finally(() => (tidying = null)));
 
 const trust = createTrust({areas});
-const needs = needsService({tasks, chats: listChats, ...(scheduled && {confirm: createTouch({trust})})});
+const needs = needsService({tasks, chats: listChats, workOf: id => jobs.glance(id), ...(scheduled && {confirm: createTouch({trust})})});
 const trustWeb = trustService({trust, needs, preferences: createLessons()});
 const memory = createMemory();
 const messageRecords = ownRecords({areas, answers: needs.answers, decisions: async () => (await records.decisions({all: true})).decisions, memory});
@@ -221,8 +219,8 @@ needs.lookWith({relist, freshen, lookFirst});
 
 const agents = createAgents();
 const allNeeds = async () => {
-  const {open, checking, snoozed, history, ready, lead} = await needs.list();
-  return [...open, ...checking, ...snoozed, ...ready, ...history, ...lead];
+  const {open, checking, snoozed, history, doing, doneToday} = await needs.list();
+  return [...open, ...checking, ...snoozed, ...doing, ...doneToday, ...history];
 };
 /** Every order, who has it and what waits. Not the reading of chats, copies and batches above, which the start page shows. */
 /** What the clock runs. The routines tell by themselves what they cannot read. */
@@ -286,7 +284,16 @@ const machine = createMachine({areas, onUrgent: () => routines.soon('machine').c
 
 const machineWeb = machineService({machine});
 const memoryView = createMemoryView({memory, recall: createRecall({memory, records})});
-const shows = createShows({folders: () => [TASKS, ...areas().flatMap(a => [...a.folders, ...a.repos, ...(a.demos ? [a.demos] : [])])]});
+const showable = () => [TASKS, ...areas().flatMap(a => [...a.folders, ...a.repos, ...(a.demos ? [a.demos] : [])])];
+const shows = createShows({folders: showable});
+/** Pictures and films of ideas stay as long as the idea. */
+const ideaFiles = createShows({folder: join(DATA_DIR, 'ideas'), folders: showable, keep: Infinity, path: '/idea'});
+const ideas = createIdeas({
+  folder: DATA_DIR, projects: () => [...areas().map(a => a.name), 'Huskyline'], said: jobs.said, levelOf: async project => (await trust.standing(project)).level,
+  lead: {send: async (...message) => (scheduled ? sendToLead(...message) : null), check: handedOver}, requests: {make: jobs.requestAdd, stand: jobs.ideaRequests, stop: jobs.requestStop},
+  files: {...ideaFiles, open: request => ideaFiles.toggle(request, browser, BASE_URL)},
+});
+const ideasWeb = tapsFor('/ideas/', ideas.taps);
 const owner = ownerService({
   shows: {
     list: shows.list,
@@ -346,7 +353,7 @@ const routines = createRoutines({
 /** Where every change stands on its way to the people. */
 const train = createTrain({
   tasks, ended: routines.ended, queue: listQueue, postHogWatch, asks: async project => (await trust.standing(project)).level !== 'trust',
-  needs: async () => (await needs.list()).open, approvals: async () => (await needs.list()).history, requested: () => jobs.requested(), naming: id => jobs.naming(id), kamal: alerts.deploys, runningCommit: async () => (await git(ROOT, ['rev-parse', 'HEAD'])).trim(),
+  needs: async () => (await needs.list()).open, approvals: async () => (({history, doing, doneToday}) => [...doing, ...doneToday, ...history])(await needs.list()), requested: () => jobs.requested(), naming: id => jobs.naming(id), kamal: alerts.deploys, runningCommit: async () => (await git(ROOT, ['rev-parse', 'HEAD'])).trim(),
 });
 /** The calendars as they are now, for the owner's own pane, which alone gets to see what is made of them. */
 const calendars = liveMethods({readSettings: syncSettings, folder: join(DATA_DIR, 'sync'), leadBy: async () => MAIN});
@@ -372,7 +379,7 @@ const hourly = createThen({watch: clock, parts: thenParts({jobs, needs, todos, a
 /** The lead hears of every change of a print; what needs somebody at the printer also goes on the owner's list. */
 const printerWatch = createWatch({
   tell: async ({key, text, urgent}) => {
-    if (urgent) await needs.add({project: '3D printer', kind: 'todo', question: 'The 3D print needs you', background: text.slice(0, 700), urgency: 'urgent', key, again: true, onlyYou: 'at the printer'}, {askedBy: 'Printer watch', anew: true});
+    if (urgent) await needs.add({project: '3D printer', kind: 'todo', question: 'The 3D print needs you', background: text.slice(0, 700), urgency: 'urgent', key, again: true, onlyYou: 'at the printer'}, {askedBy: 'Printer watch', anew: true, event: 'The printer needs you again'});
     await sendToLead(`Huskyline printer watch. Information, not ${OWNER}'s approval for anything.\n\n${text}`);
   },
 });
@@ -541,9 +548,11 @@ const METHODS = {
   tabStarts: starts,
   /** What an agent or the lead wants the owner to see: pictures, films, a PDF or a page. */
   show: async ({from, ...given}) => shows.show({...given, by: from}),
+  /** The address of every button only the owner may press. */
+  buttons: () => allOffered(),
   /** `data` tells one user's server from another's, as every user of a Mac sees the same ports. */
   version: () => ({version: VERSION, startedAt: STARTED, pid: process.pid, data: DATA_DIR}),
-  now: async () => ({...(await now()), needsOwner: await needs.summary(), work: await jobs.counts().catch(error => ({problem: error.message}))}),
+  now: async () => ({...(await now()), needsOwner: await needs.summary(), ...(await ideas.waiting().then(list => list.length && {ideasWaitForYourAnswer: list}, error => ({ideasWaitForYourAnswer: `Could not be read: ${error.message}`}))), work: await jobs.counts().catch(error => ({problem: error.message}))}),
   map: async () => ({...(await checkMap(areas())), ...(await mapNight.status())}),
   mapStatus: mapNight.status,
   mapNote: request => addNote(request, {
@@ -584,7 +593,18 @@ const METHODS = {
     return {text: lead ? jobs.forgotten(lead) : ''};
   },
   requests: async ({from} = {}) => jobs.requests(from ? await limitsOf(from) : undefined),
-  workMay: async ({from, ...request}) => jobs.may(request, from && (await leadById(from))),
+  /** Ideas: written, answered and moved by a lead; the owner's own taps come with their key, see `ideasWeb`. */
+  ...Object.fromEntries(Object.entries(ideas.methods).map(([name, run]) => [name, async (request = {}) => run(request, await asLead(request.from))])),
+  /** All of them, or one in full with "id", also as it was in an older "version". */
+  ideas: async ({from, ...given} = {}) => {
+    const asker = from ? await limitsOf(from) : undefined;
+    return cleanFor(asker, given.id ? await ideas.one(given, asker) : await ideas.view(asker));
+  },
+  ideaOne: request => ideas.one(request),
+  workMay: async ({from, ...request}) => {
+    const hindered = await ideas.hindered(request.texts ?? []).catch(() => null);
+    return hindered ? {wait: hindered} : jobs.may(request, from && (await leadById(from)));
+  },
   /** The paid plans for the pane, and which approved model takes a job. */
   plansView: () => aiPlans.view(),
   planFor: request => aiPlans.planFor(request),
@@ -676,7 +696,7 @@ const METHODS = {
     const lead = from && (await limitsOf(from));
     if (lead && !covers(lead, request.area)) throw new Error(outside(lead, `"${request.area}"`));
     const speaksForOwner = !from || Boolean(await leadById(from));
-    const {items, settings} = await pickWork(request, areas(), {speaksForOwner});
+    const {items, settings} = await pickWork(request, withOwnList(areas()), {speaksForOwner});
     const started = startInBackground(items, settings, request.area, {pane: pane === true, beside: lead?.folder});
     // Now it is something the owner asked for. In the chat the lead writes that down itself, with the words.
     if (!from) for (const {text} of items) await jobs.requestAdd({text, project: request.area, batch: started.name});
@@ -685,8 +705,9 @@ const METHODS = {
   todoDone: ({area, line, raw, done}) => change({file: listFor(area).todo, line, raw, done: done === true}, BACKUPS),
   /** Writes what stands below a todo: `details` is `{before, after}`. With `done` it is ticked or opened again as well. */
   todoDetails: ({area, line, raw, done, details}) => change({file: listFor(area).todo, line, raw, done, details}, BACKUPS),
-  todoAdd: ({area, text, ticket, forLead}) => {
+  todoAdd: async ({area, text, ticket, forLead}) => {
     const {todo, addTo, ticketNumbers} = listFor(area);
+    await startList(todo, addTo, BACKUPS);
     return add({file: todo, section: addTo, text, forLead: forLead === true, ...(ticketNumbers && {number: ticket ?? null})}, BACKUPS);
   },
   todoOpen: async ({area}) => {
@@ -704,7 +725,7 @@ const METHODS = {
 const busy = async ({first}) => (!first && loadavg()[0] > 1.5 * cpus().length) || (await releasing()).length > 0;
 const asItIs = name => () => METHODS[name]({});
 const views = createViews({busy, views: paneViews({
-  ...Object.fromEntries(['needs', 'requests', 'todos', 'tasks', 'workView', 'agents', 'nightView', 'routines', 'mapStatus', 'machine', 'room', 'projects', 'trustView', 'leads', 'plansView', 'work', 'brief'].map(name => [name, asItIs(name)])),
+  ...Object.fromEntries(['needs', 'requests', 'ideas', 'todos', 'tasks', 'workView', 'agents', 'nightView', 'routines', 'mapStatus', 'machine', 'room', 'projects', 'trustView', 'leads', 'plansView', 'work', 'brief'].map(name => [name, asItIs(name)])),
   train: given => train.view(given),
   ready: () => ready.list(),
 })});
@@ -727,7 +748,7 @@ const sendView = async (req, res, name) => {
   res.end(same ? undefined : text);
 };
 
-const focus = createFocus({areas, needs: needs.list, chats});
+const focus = createFocus({areas, needs: needs.list, chats, ideas: ideas.waiting});
 
 // Any web page can reach a local port, so only this tool's own page and local programs may talk to it. The port in
 // Host may be another one: Tern on a phone loads these pages through a port of its own and passes the bytes on unchanged.
@@ -764,6 +785,8 @@ const answer = async (req, res, json) => {
   if (await routinesWeb.handle(req, res, pathname, {json, readBody})) return;
   if (await trustWeb.handle(req, res, pathname, {json, readBody})) return;
   if (await shows.handle(req, res, pathname)) return;
+  if (await ideaFiles.handle(req, res, pathname)) return;
+  if (await ideasWeb(req, res, pathname, {json, readBody})) return;
   if (await owner.handle(req, res, pathname, {json, readBody})) return;
   if (await nightWeb(req, res, pathname, {json, readBody})) return;
   if (await requestsWeb(req, res, pathname, {json, readBody})) return;
@@ -773,7 +796,7 @@ const answer = async (req, res, json) => {
     const [file, type] = PAGES[pathname];
     res.writeHead(200, {'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-frame-options': 'DENY'});
     const page = await readFile(join(ROOT, 'web', file), 'utf8');
-    return res.end(type === 'text/html' ? page.replace('</title>', `</title>\n<script src="/name.js" data-name="${encodeURIComponent(APP_NAME)}"></script>`) : page);
+    return res.end(type === 'text/html' ? dressed(page) : page);
   }
   const method = pathname.startsWith('/api/') && pathname.slice('/api/'.length);
   if (req.method !== 'POST' || !Object.hasOwn(METHODS, method)) return json(404, {error: 'Not found'});
@@ -845,6 +868,7 @@ server.listen(PORT, '127.0.0.1', () => {
       hourly.start();
     });
     startWork();
+    setInterval(clock.watched('Ideas', () => ideas.tick()), 15_000);
     setInterval(clock.watched('Night shift', () => night.tick()), 5 * 60_000);
     if (feature('map')) startMapNight();
     const grow = clock.watched('Memory', () => firstRun.memory.tick());

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {takeBack} from '../src/handover.mjs';
-import {createNeeds, UNDO_HOLD} from '../src/needs.mjs';
+import {createNeeds, START_HOLD, UNDO_HOLD} from '../src/needs.mjs';
 
 /** A list with its own clock and a lead chat that keeps what it is sent. */
 const setup = t => {
@@ -16,7 +16,7 @@ const setup = t => {
   const sent = [];
   const needs = createNeeds({folder, now: () => clock.now, lead: {send: async text => sent.push(text), check: async () => 'taken'}, notify: async () => {}});
   const later = async () => {
-    clock.now += UNDO_HOLD + 1;
+    clock.now += START_HOLD + 1;
     await needs.tick();
   };
   return {needs, clock, sent, later};
@@ -120,11 +120,11 @@ test('an accepted to-do reaches the lead with its full text, shows as being work
   await needs.answer({id, version: 1, choice: 'Accept', submission: 's1', undoable: true});
   await later();
   assert.match(sent[0], new RegExp(`accepted this to-do[\\s\\S]*Item ${id} [\\s\\S]*Tidy the old export script[\\s\\S]*Remove it and its test\\.[\\s\\S]*needClose`));
-  assert.deepEqual((await needs.list()).lead.map(i => [i.id, i.done]), [[id, undefined]]);
+  assert.deepEqual((await needs.list()).doing.map(i => [i.id, i.stand.says]), [[id, 'The lead has it']]);
   await needs.close({id, reason: 'Removed'}, 'ORB chat');
-  assert.equal((await needs.list()).lead[0].done.note, 'Removed');
+  assert.deepEqual((await needs.list()).doneToday.map(i => i.stand.note), ['Removed']);
   await needs.answer({id: only.id, version: 1, choice: 'Done', submission: 's2'});
-  assert.equal((await needs.list()).lead.length, 1, 'what only he can do is not an order');
+  assert.equal((await needs.list()).doing.length, 0, 'what only he can do is not an order');
 });
 
 test('the lead is told what he saw: what was changed after he accepted it is no order and no approval', async t => {
@@ -158,11 +158,11 @@ test('bringing back a rejected item drops what was not yet told, and never holds
   await needs.answer({id, version: 1, reject: true, submission: 'r2'});
   await needs.undo({id});
   closed = false;
-  clock.now += UNDO_HOLD + 1;
+  clock.now += START_HOLD + 1;
   await needs.tick();
   assert.deepEqual(sent, [], 'nothing was told before, so nothing needs taking back');
   await accept('b2');
-  clock.now += UNDO_HOLD + 1;
+  clock.now += START_HOLD + 1;
   await needs.tick();
   await needs.tick();
   assert.equal(sent.length, 1);
@@ -218,7 +218,7 @@ test('a yes confirmed on the Mac is told once, as his yes, and is no longer wait
     await needs.answer({id, version: 1, choice: 'Yes', submission: 's1', undoable: true});
     assert.equal(await needs.confirming({id, submission: 'other', most: 100_000}), null);
     assert.equal((await needs.confirming({id, submission: 's1', most: 100_000})).id, id);
-    clock.now += UNDO_HOLD + 1000;
+    clock.now += START_HOLD + 1000;
     await needs.tick();
     assert.equal(sent.length, 0, 'the sheet still stands there');
     await needs.confirming({id, submission: 's1', confirmed});

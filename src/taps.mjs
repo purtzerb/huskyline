@@ -1,8 +1,9 @@
 import {pageKey, sameKey} from './needs-server.mjs';
 import {DATA_DIR, OWNER} from './util.mjs';
+import {offered} from './offered.mjs';
 
 /** The buttons under one address that only the owner may press, in their own pane. The request's host and origin were already checked. */
-export const tapsFor = (prefix, taps, folder = DATA_DIR) => async (req, res, pathname, {json, readBody}) => {
+export const tapsFor = (prefix, taps, folder = DATA_DIR) => offered(prefix, taps) && (async (req, res, pathname, {json, readBody}) => {
   const action = req.method === 'POST' && pathname.startsWith(prefix) && pathname.slice(prefix.length);
   if (!action || !Object.hasOwn(taps, action)) return false;
   try {
@@ -13,4 +14,4 @@ export const tapsFor = (prefix, taps, folder = DATA_DIR) => async (req, res, pat
     json(400, {error: error.message});
   }
   return true;
-};
+});

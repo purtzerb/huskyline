@@ -190,13 +190,13 @@ test('agreement, talk and what was answered in words need no note; what asks for
     w.mainChat.says('Answered.');
   };
   // Work was going on in each of these turns, so only the words decide.
-  const quiet = ["okay, that's fine", 'did we lose the work tab? the top level one?', "it's the top level tabs by the way", 'I agree with that. and also I like that you just updated the agent already working on it. that was smart'];
-  const wishes = ["releases tab isn't really useful in its current state. I like separation by project, but I need to see a timeline, so I can see when something is about to go out, just went out, or went out today or most recently.",
-    'I should be able to expand to see additional details about the release', 'tabs in tool are starting to overflow on the x axis on mobile.', "the tabs keep changing format, from like tabs to tiles. what's going on?",
-    'I just want consistent, and I don’t want to have to open up a "more" tab. should be single click to navigate'];
+  const quiet = ["okay, that's fine", 'did we lose the photo page? the one with the tomatoes?', "it's the one with the tomatoes by the way", 'I agree with that. and also I like that you asked the one who knows the shop. that was smart'];
+  const wishes = ["the calendar page doesn't help me much as it is. I like the colors, but I need to see a whole week, so I know what is coming up, what is today and what was yesterday.",
+    'I should be able to open an order and see who packed it', 'photos in the shop are starting to overflow the page on a small screen.', "the photos keep changing size, from small to huge. what's going on?",
+    'I just want it simple, and I don’t want to have to scroll for the price. should be right at the top'];
   for (const text of [...quiet, ...wishes]) say(text, true);
   // Short, and only answered in words.
-  say('can you see the tabs?', false);
+  say('can you see the photos?', false);
   w.minute += 20;
   await w.work.look();
   const text = w.work.forgotten(w.main);

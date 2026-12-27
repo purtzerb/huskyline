@@ -13,12 +13,13 @@ local EVERY_MS = 20_000
 -- where the owner was last.
 type View = { title: string, icon: string, at: string?, chat: boolean? }
 
-local ORDER = { "lead", "pane", "today", "needs", "requests", "jobs", "agents", "releases", "chats", "todos", "memory", "decisions", "machine", "routines", "plans", "permissions", "connections", "new-project" }
+local ORDER = { "lead", "pane", "today", "needs", "ideas", "requests", "jobs", "agents", "releases", "chats", "todos", "memory", "decisions", "machine", "routines", "plans", "permissions", "connections", "new-project" }
 local VIEWS: { [string]: View } = {
 	lead = { title = "Lead chat", icon = "sparkle", chat = true },
 	pane = { title = naming.app, icon = "husky" },
 	today = { title = "Today", icon = "globe", at = "today" },
 	needs = { title = "Needs you", icon = "bell", at = "needs" },
+	ideas = { title = "Ideas", icon = "sparkle", at = "ideas" },
 	requests = { title = "Requests", icon = "check", at = "requests" },
 	jobs = { title = "Work", icon = "check", at = "jobs" },
 	agents = { title = "Agents", icon = "list", at = "agents" },
@@ -231,7 +232,7 @@ local function count(then_: (number?) -> ())
 		end
 		seen = result.headers["x-rev"]
 		local ok, answer = pcall(tern.json.decode, result.body or "")
-		then_(if result.status == 200 and ok and answer.open then #answer.open + #(answer.ready or {}) else nil)
+		then_(if result.status == 200 and ok and answer.open then #answer.open else nil)
 	end)
 end
 

@@ -48,6 +48,10 @@ function about.sentence(at: string): any?
 		return nil
 	end
 	local name = name_of(at)
+	-- A page may need its room for something else, and then a few times are enough.
+	if text.visits and (kept("got")[name] or (kept("visits")[name] or 0) > text.visits) then
+		return nil
+	end
 	if not kept("got")[name] then
 		return ui.node("row", { key = "about", gap = "sm", align = "center", max = { w = "80ch" } }, {
 			ui.node("col", { key = "line", grow = 1, basis = 0 }, { words.plain(text.line) }),

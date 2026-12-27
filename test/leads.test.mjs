@@ -10,7 +10,7 @@ import {createFocus} from '../src/focus.mjs';
 import {covers, MAIN} from '../src/lead.mjs';
 import {createLeadMemory} from '../src/lead-memory.mjs';
 import {createLeads, ownerOf, writesMainLead} from '../src/leads.mjs';
-import {createNeeds, UNDO_HOLD} from '../src/needs.mjs';
+import {createNeeds, START_HOLD} from '../src/needs.mjs';
 import {createRoutines} from '../src/routines.mjs';
 import {ROOT} from '../src/util.mjs';
 import {lines, MINUTE, temp, world} from './helpers/leads-world.mjs';
@@ -112,7 +112,7 @@ test('each lead hears Kim\'s answers to its own questions, and cannot settle tho
   const ask = (project, question, lead) => needs.add({project, question, background: 'Some words about it.', kind: 'question', choices: ['A', 'B'], recommended: 'A'}, {askedBy: 'x', lead});
   const [one, two, three] = [await ask('Cards', 'Which label?'), await ask('Pets', 'Which walk?'), await ask('Cards', 'Asked by the main lead?', 'main')];
   await needs.batch({items: [one, two, three].map(n => ({id: n.id, version: 1})), action: 'accept', submission: 's1'});
-  time += UNDO_HOLD + 1;
+  time += START_HOLD + 1;
   await needs.tick();
   assert.deepEqual(sent.map(([to]) => to).sort(), ['cards', 'main']);
   const cards = sent.find(([to]) => to === 'cards')[1];

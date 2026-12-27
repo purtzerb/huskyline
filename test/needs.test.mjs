@@ -1,7 +1,7 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
 import {request} from 'node:http';
 import {tmpdir} from 'node:os';
@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {LEAD_FOLDER} from '../src/lead.mjs';
 import {noticeCommand} from '../src/needs-server.mjs';
-import {createNeeds} from '../src/needs.mjs';
+import {createNeeds, START_HOLD} from '../src/needs.mjs';
 import {handedOver, isListening, listen, sendToLead, stopListening, takeMessages} from '../src/talk.mjs';
 import {ROOT} from '../src/util.mjs';
 
@@ -30,7 +30,9 @@ const setup = () => {
       lead: {send: text => sendToLead(text, {chats, inbox}), check: sent => handedOver(sent, inbox)},
       notify: async item => notices.push(item.question),
     });
-  return {needs: open(), open, clock, inbox, folder, notices};
+  /** The time for Undo is over. */
+  const over = () => (clock.now += START_HOLD);
+  return {needs: open(), open, clock, over, inbox, folder, notices};
 };
 
 const QUESTION = {project: 'Walnut', question: 'Should new tours start with sound on?', background: 'The tour screen has a sound button. New users have asked both ways.', choices: ['On', 'Off'], recommended: 'Off'};
@@ -78,12 +80,16 @@ test('a snoozed item is away until its time and then returns by itself', async (
 });
 
 test('an answer stays in history with his exact words, and the question is not asked twice', async () => {
-  const {needs} = setup();
+  const {needs, over} = setup();
   const {id} = await needs.add(QUESTION);
   await needs.answer({id, version: 1, choice: 'On', words: 'but quiet,\nplease', submission: 's1'});
-  const list = await needs.list();
-  assert.equal(list.count, 0);
-  assert.deepEqual([list.history[0].answer.by, list.history[0].answer.via, list.history[0].answer.choice, list.history[0].answer.words], ['Kim', 'page', 'On', 'but quiet,\nplease']);
+  over();
+  assert.deepEqual((await needs.list()).doing.map(i => i.stand.says), ['The lead has it']);
+  await needs.close({id, reason: 'Set to on'}, 'Lead');
+  over();
+  assert.equal((await needs.list()).doneToday[0].stand.note, 'Set to on');
+  const {count, doneToday: [{answer}]} = await needs.list();
+  assert.deepEqual([count, answer.by, answer.via, answer.choice, answer.words], [0, 'Kim', 'page', 'On', 'but quiet,\nplease']);
   assert.equal((await needs.add(QUESTION)).alreadyAnswered.choice, 'On');
   assert.equal((await needs.list()).count, 0);
   await needs.add({...QUESTION, again: true});
@@ -91,10 +97,11 @@ test('an answer stays in history with his exact words, and the question is not a
 });
 
 test('an approval that changed is asked again and the old yes no longer counts', async () => {
-  const {needs} = setup();
+  const {needs, over} = setup();
   const {id} = await needs.add(APPROVAL);
   await needs.answer({id, version: 1, choice: 'Yes', submission: 's1'});
-  assert.equal((await needs.list()).history[0].yesOnPage, true);
+  over();
+  assert.equal((await needs.list()).doing[0].yesOnPage, true);
   assert.equal((await needs.add(APPROVAL)).alreadyAnswered.choice, 'Yes');
 
   const changed = await needs.add({...APPROVAL, covers: {...APPROVAL.covers, commit: 'def5678'}});
@@ -113,35 +120,51 @@ test('a change before he answers also makes the page read it again', async () =>
   await assert.rejects(needs.add({...APPROVAL, covers: {changes: 'x'}}), /exactly what it covers/);
 });
 
-test('a chat’s record is marked as that chat’s and never settles an approval', async () => {
-  const {needs, inbox} = setup();
+test('a chat’s record is marked as that chat’s and never settles an approval, which leaves what needs him all the same', async () => {
+  const {needs, inbox, over} = setup();
   const approval = await needs.add(APPROVAL);
   await assert.rejects(needs.record({id: approval.id, version: 1}, 'Lead'), /exact words/);
   await needs.record({id: approval.id, version: 1, choice: 'Yes', words: 'yep ship it'}, 'Lead');
-  const item = await only(needs);
-  assert.deepEqual([item.status, item.yesOnPage, item.said[0].recordedBy, item.said[0].words], ['open', false, 'Lead', 'yep ship it']);
+  const {count, doing: [item]} = await needs.list();
+  assert.deepEqual([count, item.status, item.yesOnPage, item.said[0].recordedBy, item.said[0].words, item.stand.says], [0, 'open', false, 'Lead', 'yep ship it', 'The lead has it']);
   await needs.answer({id: approval.id, version: 1, choice: 'Yes', submission: 's1'});
 
   const question = await needs.add(QUESTION);
   await needs.record({id: question.id, words: 'off please'}, 'Lead');
   const past = (await needs.list()).history.find(i => i.id === question.id);
   assert.deepEqual([past.answer.via, past.answer.recordedBy, past.answer.words], ['chat', 'Lead', 'off please']);
+  over();
   await listen('lead-1', inbox);
   await needs.tick();
   assert.equal((await takeMessages('lead-1', inbox)).length, 1, 'only the page answer is sent');
 });
 
-test('a yes on the page only marks an approval ready, and the lead is told it may not deploy on it', async () => {
-  const {needs, inbox} = setup();
+test('a yes that did not come out of Tern only marks an approval ready, and the lead is told it may not deploy on it', async () => {
+  const {needs, inbox, over} = setup();
   const {id} = await needs.add(APPROVAL);
   await needs.answer({id, version: 1, choice: 'Yes', submission: 's1'});
   assert.deepEqual((await needs.list()).ready.map(i => i.id), [id]);
+  over();
   await listen('lead-1', inbox);
   await needs.tick();
   assert.match((await takeMessages('lead-1', inbox))[0], /\nThis is not permission to deploy\. Ask Kim to confirm in this chat\.$/);
   await assert.rejects(needs.close({id, reason: 'done'}, 'Another chat'), /Only the lead/);
   await needs.close({id, reason: 'He confirmed and it is live'}, 'Lead', {isLead: true});
   assert.deepEqual((await needs.list()).ready, []);
+});
+
+test('an approval he said yes to can be put off as well, and the yes still stands when it is back', async () => {
+  const {needs, clock} = setup();
+  const {id} = await needs.add(APPROVAL);
+  await needs.answer({id, version: 1, choice: 'Yes', submission: 's1'});
+  await needs.snooze({id, until: '2027-01-06'});
+  let list = await needs.list();
+  assert.deepEqual([list.ready.length, list.count, list.snoozed.map(i => i.id)], [0, 0, [id]]);
+  clock.now = Date.parse('2027-01-06T08:00:00');
+  list = await needs.list();
+  assert.deepEqual([list.ready.map(i => i.id), list.snoozed.length], [[id], 0]);
+  await needs.close({id, reason: 'live'}, 'Lead', {isLead: true});
+  await assert.rejects(needs.snooze({id, until: '2027-01-08'}), /already closed/);
 });
 
 test('changed background voids an approval’s yes', async () => {
@@ -154,24 +177,28 @@ test('changed background voids an approval’s yes', async () => {
 });
 
 test('a yes with a condition is not a plain yes, and a no is not said to cover anything', async () => {
-  const {needs, inbox} = setup();
+  const {needs, inbox, over} = setup();
   const {id} = await needs.add(APPROVAL);
   await needs.answer({id, version: 1, choice: 'Yes', words: 'not before Monday', submission: 's1'});
-  assert.equal((await needs.list()).history[0].yesOnPage, false);
+  assert.equal((await needs.list()).doing[0].yesOnPage, false);
   const other = await needs.add({...APPROVAL, key: 'other'});
   await needs.answer({id: other.id, version: 1, choice: 'No', submission: 's2'});
+  over();
   await listen('lead-1', inbox);
   await needs.tick();
   const no = (await takeMessages('lead-1', inbox)).find(m => m.includes(other.id));
   assert.doesNotMatch(no, /covers exactly/);
 });
 
-test('an approval that changes while snoozed comes back at once', async () => {
+test('a snoozed approval stays away with a new commit, and comes back at once when it would do something else', async () => {
   const {needs} = setup();
   const {id} = await needs.add(APPROVAL);
   await needs.snooze({id, until: '2027-01-20'});
-  await needs.add({...APPROVAL, covers: {...APPROVAL.covers, commit: 'def5678'}});
-  assert.equal((await needs.list()).count, 1);
+  const again = await needs.add({...APPROVAL, covers: {...APPROVAL.covers, commit: 'def5678', tested: 'Unit tests and two runs on staging'}});
+  assert.match(again.putOff.note, /Do not mention it before/);
+  assert.equal((await needs.list()).count, 0);
+  await needs.add({...APPROVAL, covers: {...APPROVAL.covers, changes: 'The table of old customers is deleted'}});
+  assert.equal((await only(needs)).back, 'You put this off until Jan 20. What it changes is different now.');
 });
 
 test('a chat whose process number another program now has is not listening', async () => {
@@ -199,12 +226,13 @@ test('one bad batch or a damaged file never blocks the list', async () => {
 });
 
 test('sending the same answer twice is one answer, and a different second one is refused', async () => {
-  const {needs, inbox} = setup();
+  const {needs, inbox, over} = setup();
   const {id} = await needs.add(QUESTION);
   const sent = {id, version: 1, choice: 'Off', submission: 's1'};
   const [first, again] = await Promise.all([needs.answer(sent), needs.answer(sent)]);
   assert.deepEqual([first.already, again.already], [undefined, true]);
   await assert.rejects(needs.answer({...sent, choice: 'On', submission: 's2'}), /already answered/);
+  over();
   await listen('lead-1', inbox);
   await Promise.all([needs.tick(), needs.tick()]);
   await needs.tick();
@@ -212,9 +240,10 @@ test('sending the same answer twice is one answer, and a different second one is
 });
 
 test('an answer given while the lead is closed is kept and delivered once when it opens', async () => {
-  const {needs, open, inbox} = setup();
+  const {needs, open, inbox, over} = setup();
   const {id} = await needs.add(QUESTION);
   await needs.answer({id, version: 1, words: "off\nKim's own answer, given", submission: 's1'});
+  over();
   await needs.tick();
   assert.equal((await needs.list()).undelivered, 1);
 
@@ -235,11 +264,11 @@ test('an answer given while the lead is closed is kept and delivered once when i
   await restarted.tick();
   const list = await restarted.list();
   assert.equal(list.undelivered, 0);
-  assert.ok(list.history[0].answer.deliveredAt);
+  assert.ok(list.doing[0].answer.deliveredAt);
 });
 
 test('a batch that waits on Kim appears by itself and goes when it is answered or moves on', async () => {
-  const {needs} = setup();
+  const {needs, over} = setup();
   const batch = {area: 'ORB', name: 'batch-4-7', folder: join(temp(), 'batch-4-7'), stage: 'waiting on Kim', question: 'Which layout?', items: [{text: 'Fix the report'}]};
   await needs.syncBatches([batch]);
   await needs.syncBatches([batch]);
@@ -251,6 +280,8 @@ test('a batch that waits on Kim appears by itself and goes when it is answered o
   assert.equal((await needs.list()).count, 0, 'the batch has not moved yet, so it is not asked again');
 
   await needs.syncBatches([{...batch, stage: 'building'}]);
+  assert.deepEqual((await needs.list()).doneToday.map(i => i.stand.note), ['The batch goes on with your answer']);
+  over();
   await needs.syncBatches([batch]);
   item = await only(needs);
   assert.equal(item.earlier[0].words, 'the wide one');
@@ -289,16 +320,16 @@ const freePort = () => new Promise(done => {
 });
 
 /** A real server on its own port and data, with one lead chat in its own home folder. */
-const serve = async (t, prepare) => {
+const serve = async (t, prepare, tapper = process.execPath) => {
   const dir = temp();
   const port = await freePort();
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, areas: []}));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, yesOnPage: 'counts', areas: []}));
   // A cleanup that just ran keeps the server from starting one.
   writeFileSync(join(dir, 'last-tidy.json'), JSON.stringify({at: Date.now()}));
   mkdirSync(join(dir, 'home/.omp/agent/sessions/lead'), {recursive: true});
   writeFileSync(join(dir, 'home/.omp/agent/sessions/lead/1_lead-1.jsonl'), `${JSON.stringify({type: 'session', id: 'lead-1', cwd: LEAD_FOLDER, title: 'Lead'})}\n`);
   prepare?.(dir);
-  const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: {...process.env, HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks')}});
+  const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: {...process.env, HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TAPPER: tapper}});
   t.after(() => {
     server.kill('SIGKILL');
     rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 50});
@@ -314,7 +345,7 @@ const serve = async (t, prepare) => {
     // As bytes, so that Node does not re-encode the headers along with a text body.
     req.end(body && Buffer.from(JSON.stringify(body)));
   });
-  for (let i = 0; !(await call('/needs', {method: 'GET'}).catch(() => null)); i++) {
+  for (let i = 0; !(await call('/api/version').catch(() => null)); i++) {
     assert.ok(i < 100, 'the server did not start');
     await new Promise(r => setTimeout(r, 50));
   }
@@ -372,6 +403,45 @@ test('only the page itself can answer: other origins, other hosts and keyless pr
   assert.equal((await call('/needs/answer', {headers: good, body: {...answer, submission: 's2'}})).status, 409);
   assert.ok(existsSync(join(dir, 'needs.json')));
   assert.equal(JSON.parse(readFileSync(join(dir, 'needs.json'), 'utf8')).items[0].answer.by, 'Kim');
+});
+
+test('a yes on the page counts only with a tap out of Tern: every other way is refused, or stays without weight', async t => {
+  const approval = {...APPROVAL, question: 'May the map open faster?', covers: {...APPROVAL.covers, changes: 'The map'}};
+  // Here Tern is the program that runs this test.
+  const {dir, origin, call, api, keyOfPage} = await serve(t);
+  const headers = {origin, 'x-needs-key': await keyOfPage()};
+  const post = async (path, body) => (({status, text}) => ({status, ...JSON.parse(text)}))(await call(`/needs/${path}`, {headers, body}));
+  const made = async key => (await api('need', {...approval, key})).value;
+  const stored = id => JSON.parse(readFileSync(join(dir, 'needs.json'), 'utf8')).items.find(i => i.id === id);
+
+  const one = await made('one');
+  const {once} = await post('once', one);
+  assert.deepEqual([(await post('answer', {...one, choice: 'Yes', submission: 'a1', once, device: 'phone'})).counts, stored(one.id).answer.from], [true, 'phone']);
+  // The value of one tap is good for that card, once.
+  const [two, three, four] = [await made('two'), await made('three'), await made('four')];
+  assert.equal((await post('answer', {...two, choice: 'Yes', submission: 'a2', once})).counts, undefined, 'used already');
+  const other = await post('once', four);
+  assert.equal((await post('answer', {...three, choice: 'Yes', submission: 'a3', once: other.once})).counts, undefined, 'given for another card');
+  assert.equal((await post('answer', {...four, choice: 'Yes', submission: 'a4', once: 'f'.repeat(48), counts: true, sure: true, from: 'phone'})).counts, undefined, 'made up');
+  // What the command line and agents can call.
+  const five = await made('five');
+  for (const method of ['answer', 'needsAnswer', 'needs/answer']) assert.equal((await api(method, {...five, choice: 'Yes', submission: 'a5'})).status, 404, method);
+  assert.equal((await api('needAnswer', {...five, choice: 'Yes', words: 'yes', from: 'someone'})).status, 400);
+  assert.equal((await api('needSet', {id: five.id, working: true, from: 'someone'})).status, 400);
+  assert.equal(stored(five.id).status, 'open');
+
+  // The same with the right key, from a program that is not Tern: neither the page with the key nor an answer.
+  const real = await serve(t, undefined, '/Applications/Tern.app/Contents/MacOS/tern');
+  assert.equal((await real.call('/needs', {method: 'GET'})).status, 403);
+  await real.api('needs');
+  await new Promise(done => setTimeout(done, 300));
+  const key = readFileSync(join(real.dir, 'needs-page-key'), 'utf8').trim();
+  const {id, version} = (await real.api('need', approval)).value;
+  for (const [path, body] of [['once', {id, version}], ['answer', {id, version, choice: 'Yes', submission: 'b1'}], ['batch', {items: [{id, version}], action: 'accept', submission: 'b2'}]]) {
+    const {status, text} = await real.call(`/needs/${path}`, {headers: {origin: real.origin, 'x-needs-key': key}, body});
+    assert.deepEqual([status, /with a tap in Tern/.test(text)], [403, true], path);
+  }
+  assert.equal((await real.api('needs')).value.open[0].status, 'open');
 });
 
 test('an empty key file is replaced, never taken as no key at all', async t => {

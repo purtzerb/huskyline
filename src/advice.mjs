@@ -19,6 +19,8 @@ const CRITICAL = /\b(?:money|payments?|billing|invoices?|refunds?|stripe|paywall
 const SECRET = /\b(?:customer|user|patient|client)s?'? (?:data|records?|details)|\bdatabase dump|\bsecrets?\b|\.env\b|\bpasswords?\b|\bcredentials?\b|\bproduction data\b/i;
 /** Three numbered wishes or more are a long job, and a weak model forgets one of them. */
 const WISH = /^\s*(?:#+\s*)?\(?\d+[.)]\s/gm;
+/** Research in the web, not in a folder. */
+const WEB = /\b(?:the web|online|internet|competitors?|app store|what people (?:say|write)|on x\b|twitter|reddit)/i;
 const DECISION = /\bdecision records?\b|\bdocs\/decisions\b|\b(?:written|earlier|standing) decisions?\b/i;
 const KIND = [
   ['review', /\breview|\bsecond opinion/i],
@@ -39,6 +41,7 @@ export const classify = ({title = '', text = ''}) => {
     ...(SECRET.test(asked) && {private: true}),
     ...((text.match(WISH) ?? []).length >= 3 && {long: true}),
     ...(DECISION.test(text) && {decision: true}),
+    ...(WEB.test(head) && {web: true}),
   };
 };
 
@@ -85,20 +88,22 @@ export const createLedger = ({folder = DATA_DIR, now = Date.now} = {}) => {
 
 /** The advice for orders as the `task` tool takes them: one line for each that names no model or another than advised. */
 export const createAdvice = ({planFor, ledger}) => {
-  const choose = async ({title = '', text = ''}) => {
+  const choose = async ({title = '', text = ''}, orderable = true) => {
     const failed = await ledger.failedAt(title);
-    return planFor({...classify({title, text}), ...(failed && {failed}), orderable: true});
+    return planFor({...classify({title, text}), ...(failed && {failed}), orderable});
   };
   const advise = async ({orders = []} = {}) => {
     const lines = [];
     for (const order of orders) {
       if (REASON.test(order.text ?? '')) continue;
-      const advice = await choose(order);
+      // Who goes first for this kind may be one that the task tool cannot start: then that is the better advice.
+      const any = await choose(order, false);
+      const advice = any.preferred ? any : await choose(order);
       const named = String(order.model ?? '').split(':')[0];
       if (!advice.model || named === advice.model) continue;
-      lines.push(`“${order.title || 'This order'}”: ${advice.model} would do (${advice.why})${advice.reviewer ? `, with a review by ${advice.reviewer}` : ''}${named ? `, not ${named}` : ''}.`);
+      lines.push(`“${order.title || 'This order'}”: ${advice.run ?? advice.model} would do (${advice.why})${advice.reviewer ? `, with a review by ${advice.reviewer}` : ''}${named ? `, not ${named}` : ''}.`);
     }
-    return lines.length ? {advice: `${lines.join('\n')}\nOrder it with that model, or keep yours and say why in a line "Model reason: …" in the task.`} : {};
+    return lines.length ? {advice: `${lines.join('\n')}\nOrder it with that model (or run “huskyline agy” where that is named), or keep yours and say why in a line "Model reason: …" in the task.`} : {};
   };
   return {choose, advise};
 };

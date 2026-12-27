@@ -6,7 +6,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {listCopies, removeCopy, reposOf} from '../src/copies.mjs';
-import {loadConfig} from '../src/util.mjs';
 import {autoTidy, planTidy, runTidy, tidyNamed} from '../src/tidy.mjs';
 
 const daysAgo = days => Date.now() - days * 86_400_000;

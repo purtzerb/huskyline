@@ -220,7 +220,6 @@ try {
   // Both agents tell their commands which chat they belong to, so a message carries its sender by itself.
   // Claude's comes first: a Claude started from an omp chat's shell still has that chat's id around.
   const from = process.env.CLAUDE_CODE_SESSION_ID || process.env.PI_SESSION_ID;
-  const signed = ['show', 'firstRun', 'firstLook', 'firstAllow', 'firstPrepare', 'firstAnswer', 'firstLeave', 'firstMemory', 'dataPlan', 'dataApply', 'dataUndo', 'dataLog', 'printer', 'taskStart', 'tell', 'need', 'needs', 'needAnswer', 'needClose', 'needLooked', 'routineSet', 'routineRemove', 'routineRun', 'remindMe', 'remindCancel', 'slackRecent', 'slackRead', 'slackSearch', 'slackImage', 'mailSearch', 'mailRead', 'calendarDay', 'driveSearch', 'driveRead', 'mapNote', 'mapSync', 'mapAllow', 'mapSettled', 'googleAdmin', 'handover', 'decide', 'contradictionFine', 'recall', 'memory', 'remember', 'correct', 'topics', 'forget', 'memoryExport', 'memoryRestore', 'memoryRead', 'memoryExam', 'memoryAudit', 'memoryMissed', 'memoryWeek', 'available', 'offers', 'lesson', 'prefer', 'preferences', 'undo', 'trustSetup', 'workPage', 'workAdd', 'workSet', 'workDue', 'workSent', 'workMay', 'request', 'requestSet', 'requests', 'lineAnswer', 'nightPropose', 'nightStart', 'leadNew', 'leadSet', 'leadRemove', 'leadHand', 'releasePlan'].includes(method);
   // A lead for some projects says who it is with every command, as most of them answer it with less.
   const {isMain, limitsOf} = from ? await import('./lead.mjs') : {};
   const lead = from && (await limitsOf(from));
@@ -231,7 +230,8 @@ try {
     if (method === 'startPage') given = JSON.stringify(await readsOf(lead, JSON.parse(given)));
     if (!OPEN_HERE.has(method)) throw new Error(mainsOnly(lead, method));
   }
-  const params = signed || focused ? JSON.stringify({...JSON.parse(given), from}) : given;
+  // Every command says who sends it. A list of those that want to know was forgotten with each new one, which then took the lead for nobody.
+  const params = JSON.stringify({...JSON.parse(given), from});
   if (method === 'heavy') {
     // Runs here, in the caller's own shell, so that it needs no server and the command keeps its folder and environment.
     const {listQueue, runHeavy} = await import('./heavy.mjs');

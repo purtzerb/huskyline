@@ -8,6 +8,7 @@ local leads = require("./leads")
 local naming = require("./name")
 local connections = require("./connections")
 local starts = require("./starts")
+local compose = require("./compose")
 local look_at = require("./look")
 local line = require("./line")
 local server = require("./server")
@@ -19,9 +20,15 @@ local LOOK_HIDDEN_MS = 30_000
 local IN_USE_MS = 120_000
 --- How long Undo is offered. The server takes it for a few seconds longer.
 local UNDO_MS = 10_000
+--- A sign that something was done stands this long, and then only a small Undo as long as it can be taken back.
+local SIGN_MS = 6_000
+--- A glide begins this long after the jump near its end, and is over by then.
+local NEAR_MS, GLIDED_MS = 34, 600
 --- When something else has come under the finger, by an answer or because a list changed, a tap already on its way must
 --- not decide on it.
 local MOVED_MS = 700
+--- As many columns as no phone upright has.
+local PHONE_COLS = 58
 --- A reading this old got lost, and the next one may start. A `slow` view asks for more than its files.
 local LOST_MS = 30_000
 local LOST_SLOW_MS = 150_000
@@ -94,17 +101,38 @@ local function list_name(s): string?
 	return view.label
 end
 
+--- Whether something that stood there for a while is over by the clock. It is asked for once.
+local function over_due(s): boolean
+	local now, left = words.now(), {}
+	for _, at in s.dues do
+		if at > now then
+			table.insert(left, at)
+		end
+	end
+	local over = #left < #s.dues
+	s.dues = left
+	return over
+end
+
 --- What a view may use. `h` belongs to one open pane.
 local function helpers(s, cx)
-	local h = { wide = true }
+	local h = { sign_ms = SIGN_MS, wide = true, tight = false }
 
 	--- Draws the pane again. Left out while an answer comes in that says nothing new.
 	function h.render()
 		local now = tern.now()
-		if s.closed or (s.nothing_new and now - s.drawn_at < REDRAW_MS and now - (s.used_at or 0) > TOUCHED_MS) then
+		-- What was to go by itself goes, also when nothing else is new.
+		if s.closed or (not over_due(s) and s.nothing_new and now - s.drawn_at < REDRAW_MS and now - (s.used_at or 0) > TOUCHED_MS) then
 			return
 		end
 		cx:render()
+	end
+
+	--- What stands there only for a while: the pane is drawn again when that is over. A timer alone is not enough, as it may come
+	--- while nobody is attached or everything sleeps, so each look at the server compares with the clock as well.
+	function h.for_a_while(ms: number)
+		table.insert(s.dues, words.now() + ms)
+		tern.timer(ms + 1_000, h.render)
 	end
 
 	--- Runs a part of the loading of a view. What it asks for belongs to that loading, also when the answers come later.
@@ -196,18 +224,22 @@ local function helpers(s, cx)
 	--- should stay in sight over the phone's keyboard: the buttons that send what is typed.
 	function h.field(name: string, opts)
 		local f = s.fields[name]
-		s.below[name] = opts.below
+		s.below[name] = { key = opts.below, up = opts.up or 0 }
 		return ui.node(if opts.one then "input" else "editor", {
 			key = `field-{name}`,
 			text = if f then f.text else "",
 			cursor = if f then f.cursor else 0,
+			role = opts.role,
 			placeholder = opts.placeholder,
 			aria = opts.aria or opts.placeholder,
 			readonly = opts.readonly,
 			variant = "field",
 			maxLines = opts.lines or 8,
 			icon = opts.icon,
+			-- Never wider than its place: Tern gives a field the width of its text, unless it may shrink.
 			grow = opts.grow,
+			shrink = 1,
+			basis = if opts.grow then 0 else nil,
 		})
 	end
 
@@ -220,15 +252,20 @@ local function helpers(s, cx)
 		local f = s.fields[name] or field.new()
 		s.fields[name] = f
 		field.put(f, text)
+		compose.changed(s, name)
 	end
 
 	--- Puts a text in a field that was there before they typed, so there is nothing to undo.
 	function h.fill(name: string, text: string)
 		s.fields[name] = field.new(text)
+		s.filled[name] = text
+		compose.changed(s, name)
 	end
 
 	function h.clear(name: string)
 		s.fields[name] = nil
+		s.unsent[name] = nil
+		compose.changed(s, name)
 		if s.focus == name then
 			h.stop_typing()
 		end
@@ -249,12 +286,127 @@ local function helpers(s, cx)
 	function h.in_sight()
 		if s.focus then
 			local below = s.below[s.focus]
-			cx:frame({ { "reveal", if below then `{string.match(s.focus_id, "^(.*%.)")}{below}` else s.focus_id, "nearest" } })
+			local writer = s.writers[s.focus]
+			if writer and writer.talk and not writer.about then
+				h.to_end()
+			end
+			-- The field may lie in boxes of its own; what is below it stands beside those.
+			local whole = s.focus_id
+			for _ = 1, if below then below.up else 0 do
+				whole = string.match(whole, "^(.*)%.") or whole
+			end
+			cx:frame({ { "reveal", if below and below.key then (string.gsub(whole, "[^.]*$", "")) .. below.key else whole, "nearest" } })
 		end
+	end
+
+	--- The place to write something in, and what sends it: see `compose.luau`.
+	function h.write(name: string, opts): any
+		return compose.draw(s, h, name, opts)
+	end
+
+	--- Sends what they wrote there to an address of the server, or to a command. `body(text)` is what goes along.
+	function h.post(name: string, where: string, body: (string) -> any, after: ((any) -> ())?, about: string?)
+		compose.post(s, h, name, about, function(text, done)
+			local ask = if string.sub(where, 1, 1) == "/" then h.as_owner else h.ask
+			ask(where, body(text), function(result, problem, _refused, gone)
+				done(problem, gone, result)
+			end, 60_000)
+		end, after)
+	end
+
+	--- What is on its way from there, for the end of a talk.
+	function h.posted(name: string, there: (string) -> boolean): any?
+		return compose.bubble(s, h, name, there)
+	end
+
+	--- To the end of the page, where the newest of a talk stands: once it is drawn.
+	function h.to_end()
+		tern.timer(60, function()
+			if s.page and not s.closed then
+				cx:frame({ { "scroll", `main.{s.page}`, "end" } })
+			end
+		end)
+	end
+
+	--- On a phone Return begins a new line. A pane so narrow is one, or as good as one.
+	function h.phone(): boolean
+		return cx.cols < PHONE_COLS
+	end
+
+	--- Beside a field at the foot: in sight only over a phone's keyboard, see `pane.css`.
+	function h.keyboard_down(name: string): any?
+		return if s.focus ~= name then nil else ui.button("", { key = "down", role = "huskyline.down", hidden = true, icon = "keyboard", variant = "quiet", title = "Put the keyboard away", aria = "Put the keyboard away", actions = { click = "dismiss" } })
+	end
+
+	--- Glides to the top or the end of the page on screen. Tern takes longer the further it is, so what is far away is reached with a
+	--- jump first, and only the last bit is a glide: the same short time from anywhere. Tern stops it when a finger moves the page,
+	--- and jumps for whoever wants no motion; see `huskyline.mark` in pane.css.
+	local function glide(to: string, at: string)
+		local page = s.page
+		if not page then
+			return
+		end
+		local mark = `main.{page}.{to}`
+		local function later(ms: number, work: () -> ())
+			tern.timer(ms, function()
+				if not s.closed and s.page == page then
+					work()
+				end
+			end)
+		end
+		-- After the drawing that follows the tap, which takes its time in a long list: the jump needs a frame of its own.
+		later(0, function()
+			cx:frame({ { "set", mark, { role = "huskyline.mark" } }, { "reveal", `{mark}.near`, "nearest" } })
+			later(NEAR_MS, function()
+				cx:frame({ { "set", mark, { role = "huskyline.mark.glide" } } })
+				-- A move takes the style that stood there when it came.
+				later(NEAR_MS / 2, function()
+					cx:frame({ { "reveal", mark, at } })
+				end)
+				-- Only a way up or down glides: what brings a field in sight does not.
+				tern.timer(GLIDED_MS, function()
+					if not s.closed and table.find(s.pages, page) then
+						cx:frame({ { "set", mark, { role = "huskyline.mark" } } })
+					end
+				end)
+			end)
+		end)
+	end
+
+	function h.to_top()
+		glide("way-top", "start")
+	end
+
+	--- To what is newest in a talk.
+	function h.to_newest()
+		glide("way-end", "end")
 	end
 
 	function h.reveal(id: string)
 		cx:frame({ { "reveal", id, "start" } })
+	end
+
+	--- A button that brings up a field to write in. A phone shows its keyboard only when a finger touches a field, so one that nobody
+	--- sees lies over the button (tern/pane.css); the click then goes to what holds both.
+	function h.raising(act: string, value: string, role: string?, label: string, opts): any
+		opts.key, opts.actions = "button", { click = `{act}={value}` }
+		return ui.node("col", { key = `raising-{act}`, role = role or "huskyline.raising", actions = opts.actions }, {
+			ui.button(label, opts),
+			ui.node("editor", { key = "raise", role = "huskyline.raise", hidden = true, text = "", aria = label }),
+		})
+	end
+
+	--- Begins to write in a field a tap has just brought up. `at` is its place in the pane, by the keys above it; without a region it
+	--- is on the page on screen.
+	function h.start_typing(name: string, at: string)
+		h.render()
+		tern.timer(80, function()
+			local id = if string.sub(at, 1, 5) == "dock." then at else `main.{s.page}.{at}`
+			s.focus, s.focus_id = name, id
+			cx:frame({ { "focus", id } })
+			h.in_sight()
+			h.render()
+		end)
 	end
 
 	--- Puts the phone's keyboard away.
@@ -267,9 +419,10 @@ local function helpers(s, cx)
 
 	--- The name of something, what is known about it, and its buttons.
 	function h.heading(title: string, meta: string?, buttons: { any }?, tone: string?)
-		return ui.node("row", { key = "head", justify = "between", align = "center", gap = "sm" }, {
-			ui.node("text", { spans = { ui.span(title, if tone then `title {tone}` else "title"), ui.span(if meta and meta ~= "" then (if title == "" then meta else `   {meta}`) else "", "muted") }, grow = 1, basis = 0 }),
-			if buttons then ui.node("row", { key = "end", gap = "sm" }, buttons) else nil,
+		-- A short title stays on one line, a long one keeps room for its words: where the buttons do not fit beside that, they go below.
+		return ui.node("row", { key = "head", justify = "between", align = "center", gap = "sm", wrap = true }, {
+			ui.node("text", { spans = { ui.span(title, if tone then `title {tone}` else "title"), ui.span(if meta and meta ~= "" then (if title == "" then meta else `   {meta}`) else "", "muted") }, grow = 1, basis = 0, min = { w = `{math.min(utf8.len(title) or 0, 20)}ch` } }),
+			if buttons then ui.node("row", { key = "end", gap = "sm", wrap = true }, buttons) else nil,
 		})
 	end
 
@@ -329,16 +482,17 @@ local function helpers(s, cx)
 		s.confirm = { question = question, detail = detail, label = label, go = go }
 	end
 
-	--- Offers to take back what one tap did.
-	function h.offer_undo(text: string, undo: () -> ())
-		local offer = { text = text, undo = undo }
+	--- Offers to take back what one tap did. What it gives takes the offer away again, when the tap came to nothing.
+	function h.offer_undo(text: string, undo: () -> ()): () -> ()
+		local offer = { text = text, undo = undo, at = words.now() }
 		s.offer = offer
-		tern.timer(UNDO_MS, function()
+		h.for_a_while(SIGN_MS)
+		h.for_a_while(UNDO_MS)
+		return function()
 			if s.offer == offer then
 				s.offer = nil
-				h.render()
 			end
-		end)
+		end
 	end
 
 	--- Whether a fold is open, remembered while the pane lives.
@@ -519,6 +673,7 @@ local function show(s, h, tab: string)
 		if old.leave then
 			old.leave(s.views[old.id])
 		end
+		s.offer = nil
 		s.tab = tab
 		s.last[TAB_OF[tab].id] = tab
 		s.tries = 0
@@ -583,8 +738,9 @@ local function waiting(s, tab): number
 end
 
 --- The tabs, the same on every screen and always all in sight: an icon with its count over a word. Each takes an equal part of
---- the width, whoever looks, so none can push another off the screen.
-local function tab_row(s, tight: boolean): any
+--- the width, whoever looks, so none can push another off the screen. They stand on top, and on a phone in the bar at the bottom
+--- instead: both are always there, and `pane.css` shows the one for the screen it is on.
+local function tab_row(s, bar: boolean, tight: boolean): any
 	local nodes, now = {}, TAB_OF[s.tab]
 	for i, tab in TABS do
 		local on, n = tab == now, waiting(s, tab)
@@ -596,7 +752,10 @@ local function tab_row(s, tight: boolean): any
 			if on or not tight then ui.node("text", { key = "word", spans = { ui.span(tab.label, if on then "accent" else "muted") }, lines = 1 }) else nil
 		))
 	end
-	return ui.node("row", { key = "tabs", gap = "none", align = "start", max = { w = "110ch" } }, nodes)
+	if bar then
+		return ui.node("row", { key = "bar", role = "huskyline.bar", hidden = true, gap = "none", align = "start" }, nodes)
+	end
+	return ui.node("row", { key = "tabs", role = "huskyline.tabs", gap = "none", align = "start", max = { w = "110ch" } }, nodes)
 end
 
 --- Whether the width passed a limit for good. The first time it is taken as it is.
@@ -618,19 +777,57 @@ local function passed(s, h, name: string, cols: number, limit: number): boolean
 	return s.widths[name]
 end
 
+--- The page on screen, which scrolls by itself. Those they were on before stay as they were, unseen: Tern keeps the place in
+--- them, and one that is shown again stands where they left it. One that may hold something private stays only as an empty box.
+local function pages(s, key: string, content: { any }, private: boolean?, report: boolean?): { any }
+	-- One that was open over a list is not kept.
+	for i = #s.pages, 1, -1 do
+		if s.pages[i] ~= key and string.find(s.pages[i], "-in-", 1, true) then
+			s.kept[table.remove(s.pages, i)] = nil
+		end
+	end
+	if not table.find(s.pages, key) then
+		table.insert(s.pages, key)
+	end
+	s.page = key
+	-- While they write on a phone, Tern puts the keyboard away as soon as a finger moves on anything that takes no typing. So a field
+	-- nobody sees lies behind the page: a drag on it scrolls and the keyboard stays, a tap on it puts the keyboard away.
+	table.insert(content, 1, ui.node("col", { key = "page-under", role = "huskyline.behind.page", hidden = true, actions = { click = "dismiss" } }, { ui.node("editor", { key = "catch", role = "huskyline.catch", text = "", aria = "The page" }) }))
+	-- Where a way up or down ends, and how near to it the page jumps first.
+	table.insert(content, 1, ui.node("col", { key = "way-top", role = "huskyline.mark" }, { ui.el("i", { key = "near", role = "huskyline.near" }) }))
+	table.insert(content, ui.node("col", { key = "way-end", role = "huskyline.mark" }, { ui.el("i", { key = "near", role = "huskyline.near.end" }) }))
+	s.kept[key] = if private then {} else content
+	local boxes = {}
+	for i, known in s.pages do
+		boxes[i] = ui.node("scroll", { key = known, role = "huskyline.page", gap = "lg", report = report == true, hidden = known ~= key }, if known == key then content else s.kept[known])
+	end
+	return boxes
+end
+
+--- Around every page: the one way to the top. Where it stands and when is a matter of the style sheet alone (`huskyline.up` in pane.css),
+--- as Tern tells a program where a page is only once it rests.
+local function framed(nodes: { any }): any
+	table.insert(nodes, ui.node("col", { key = "up", role = "huskyline.up" }, {
+		ui.node("col", { key = "shown", role = "huskyline.up.shown" }, { ui.button("", { key = "button", icon = "arrow-up", title = "To the top", aria = "To the top", actions = { click = "top" } }) }),
+	}))
+	return ui.node("col", {}, nodes)
+end
+
 local function draw(s, h, cx)
 	s.drawn_at = tern.now()
 	h.wide, h.broad = passed(s, h, "wide", cx.cols, WIDE_COLS), passed(s, h, "broad", cx.cols, BROAD_COLS)
 	local view = BY_ID[s.tab]
 	local main = line.top(s.line, h, { leads.button(s.leads, h), ui.button("?", { key = "help", title = "What is this page?", actions = { click = "pop=help" } }) })
-	table.insert(main, 2, tab_row(s, not passed(s, h, "word", cx.cols, TIGHT_COLS)))
+	h.tight = not passed(s, h, "word", cx.cols, TIGHT_COLS)
+	table.insert(main, 2, tab_row(s, false, h.tight))
+	local content = {}
 	local below, now = subs(s, TAB_OF[s.tab]), place(s)
 	if #below > 1 then
 		for i, sub in below do
 			below[i] = ui.button(sub.label, { key = `s{i}`, size = "sm", variant = "quiet", icon = sub.icon, on = sub.at == now, actions = { click = `sub={sub.at}` } })
 		end
 		-- They wrap: a strip would cut off what does not fit on a phone, and a list to open would cost a second tap.
-		table.insert(main, ui.node("row", { key = "subs", gap = "xs", wrap = true }, below))
+		table.insert(content, ui.node("row", { key = "subs", gap = "xs", wrap = true }, below))
 	end
 	local layer
 	if s.pop == "help" then
@@ -639,17 +836,29 @@ local function draw(s, h, cx)
 		layer = ui.col({ starts.sample(s.starts, h) })
 	elseif s.pop == "leads" then
 		layer = ui.col({ leads.pop(s.leads, h) })
+	elseif s.pop == "view" and view.pop then
+		layer = ui.col({ view.pop(s.views[view.id], h) })
 	end
 	local found = line.results(s.line, h)
 	if found then
-		return { layer = layer, main = ui.node("col", { gap = "lg" }, { main[1], ui.node("col", { key = "found", gap = "lg", max = { w = "110ch" } }, found) }) }
+		return { layer = layer, main = framed({ main[1], table.unpack(pages(s, "found", { ui.node("col", { key = "all", gap = "lg", max = { w = "110ch" } }, found) })) }) }
 	end
-	local content, start = body(s, h, view), starts.card(s.starts, h, view.id)
+	local nodes, start = body(s, h, view), starts.card(s.starts, h, view.id)
 	if start then
 		-- Below what the page is for, where it has such a line.
-		table.insert(content, if #content > 1 then 2 else 1, start)
+		table.insert(nodes, if #nodes > 1 then 2 else 1, start)
 	end
-	table.insert(main, ui.node("col", { key = view.id, gap = "lg" }, content))
+	table.move(nodes, 1, #nodes, #content + 1, content)
+	-- What is opened over a list is a page of its own, so the list stands where it was when they come back.
+	local inner = view.inner and view.inner(s.views[view.id])
+	local key = string.gsub(place(s), "/", "-")
+	for _, box in pages(s, if inner then `{key}-in-{string.gsub(inner, "%W", "-")}` else key, content, view.private, view.scrolled ~= nil) do
+		table.insert(main, box)
+	end
+	local foot = if view.foot and s.views[view.id].data then view.foot(s.views[view.id], h) else nil
+	if foot then
+		table.insert(main, foot)
+	end
 	local dock = if view.dock and s.views[view.id].data then view.dock(s.views[view.id], h) else {}
 	if s.confirm then
 		table.insert(dock, 1, ui.node("card", { key = "confirm", tone = "error", head = s.confirm.question }, {
@@ -660,13 +869,20 @@ local function draw(s, h, cx)
 			}),
 		}))
 	end
-	if s.offer then
-		table.insert(dock, 1, ui.node("row", { key = "undo", gap = "sm", justify = "between", align = "center" }, {
-			words.plain(s.offer.text, "strong"),
-			ui.button("Undo", { icon = "undo", actions = { click = h.tap("undo") } }),
-		}))
+	local stood = if s.offer then words.now() - s.offer.at else 0
+	if stood >= UNDO_MS then
+		s.offer = nil
 	end
-	return { layer = layer, main = ui.node("col", { gap = "lg" }, main), dock = if #dock > 0 then ui.node("col", { gap = "sm" }, dock) else nil }
+	if s.offer then
+		local full = stood < SIGN_MS
+		table.insert(dock, 1, ui.node("row", { key = "undo", gap = "sm", justify = if full then "between" else "end", align = "center", actions = { swipe = { left = "unsign", right = "unsign" } } }, words.nodes(
+			if full then ui.node("text", { key = "what", spans = { ui.span(s.offer.text, "strong") }, grow = 1, basis = 0 }) else nil,
+			ui.button("Undo", { icon = "undo", size = if full then nil else "sm", actions = { click = h.tap("undo") } }),
+			if full then ui.button("", { key = "none", icon = "x", variant = "quiet", title = "Close", aria = "Close", actions = { click = "unsign" } }) else nil
+		)))
+	end
+	table.insert(dock, tab_row(s, true, false))
+	return { layer = layer, main = framed(main), dock = ui.node("col", { gap = "sm" }, dock) }
 end
 
 --- A tap on a button made with `h.tap`.
@@ -703,7 +919,12 @@ local function tapped(s, h, value: string)
 			return
 		end
 	end
-	if verb == "line" then
+	if verb == "resend" then
+		if s.posts[arg] and s.posts[arg].failed then
+			s.posts[arg].again()
+		end
+		return
+	elseif verb == "line" then
 		line.tap(s.line, h, arg)
 		return
 	elseif verb == "leadchat" then
@@ -736,14 +957,32 @@ local function on_event(s, h, ev, cx)
 	elseif ev.ev == "edit" and name then
 		s.fields[name] = s.fields[name] or field.new()
 		field.edit(s.fields[name], ev)
+		compose.changed(s, name)
 	elseif ev.ev == "undo" and name and s.fields[name] then
 		field.undo(s.fields[name])
+		compose.changed(s, name)
+	elseif ev.ev == "action" and ev.act == "dismiss" then
+		s.focus = nil
+		cx:frame({ { "focus", tern.json.null } })
+	elseif ev.ev == "action" and ev.act == "unsend" then
+		compose.back(s, h, ev.value or "")
+	elseif ev.ev == "action" and ev.act == "unsign" then
+		s.offer = nil
+	elseif ev.ev == "action" and ev.act == "top" then
+		h.to_top()
 	elseif ev.ev == "action" and ev.act == "tab" then
 		for _, tab in TABS do
-			if tab.id == ev.value then
+			if tab.id == ev.value and tab == TAB_OF[s.tab] then
+				h.to_top()
+			elseif tab.id == ev.value then
 				show(s, h, s.last[tab.id] or tab.views[1].id)
 				remember(s)
 			end
+		end
+	elseif ev.ev == "scroll" and s.page and ev.id == `main.{s.page}` and type(ev.value) == "table" then
+		local view = BY_ID[s.tab]
+		if view.scrolled then
+			view.scrolled(s.views[view.id], ev.value.top, ev.value)
 		end
 	elseif ev.ev == "select" and type(ev.id) == "string" and type(ev.item) == "string" then
 		local view = BY_ID[s.tab]
@@ -810,9 +1049,16 @@ local function on_key(s, h, key): boolean
 		elseif key.name == "enter" and view.enter and view.enter(s.views[view.id], h, s.focus) then
 			return true
 		end
+		local writer = s.writers[s.focus]
+		-- What decides nothing is sent with Return, as in every chat; Shift and Return is a new line. On a phone it always is one.
+		if key.name == "enter" and not key.shift and writer and not writer.tap and not writer.off and not h.phone() then
+			view.tap(s.views[view.id], h, writer.verb, writer.arg or "")
+			return true
+		end
 		local f = s.fields[s.focus] or field.new()
 		s.fields[s.focus] = f
 		if field.key(f, key) then
+			compose.changed(s, s.focus)
 			h.in_sight()
 			return true
 		end
@@ -862,10 +1108,16 @@ local function definition(first: string?)
 			saved = if type(saved) == "table" then saved else {}
 			local s = {
 				pane = cx.pane,
+				pages = {},
+				kept = {},
 				tab = if BY_ID[saved.tab] then saved.tab else first or "today",
 				last = saved.last or {},
 				views = {},
 				fields = {},
+				writers = {},
+				posts = {},
+				filled = {}, unsent = {},
+				dirty = {},
 				line = line.new(),
 				leads = leads.new(),
 				starts = starts.new(),
@@ -884,11 +1136,13 @@ local function definition(first: string?)
 				got = {},
 				aged = {},
 				drawn_at = 0,
+				dues = {},
 				secret = server.secret_word(tostring(cx.pane)),
 			}
 			for name, text in saved.fields or {} do
 				s.fields[name] = field.new(text)
 			end
+			compose.load(s)
 			for _, view in VIEWS do
 				s.views[view.id] = view.new((saved.views or {})[view.id])
 			end
@@ -961,6 +1215,7 @@ local function definition(first: string?)
 			return { tab = s.tab, last = s.last, fields = fields, views = views }
 		end,
 		unmount = function(s)
+			compose.write(s)
 			s.closed = true
 			if s.timer then
 				s.timer:cancel()

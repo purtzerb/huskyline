@@ -30,4 +30,8 @@ test('a message is from the Claude that runs the command, and no spelling of tel
   assert.equal(await cli('tell', '{"to":"x","text":"hi","from":"the-lead"}'), true);
   assert.equal(await cli('tell?', '{"to":"x","text":"hi","from":"the-lead"}'), false);
   assert.deepEqual(sent, [['/api/tell', {to: 'x', text: 'hi', from: 'a-claude'}]]);
+  // Whoever asks for something only the lead may do is known in every command, whatever it is called.
+  sent.length = 0;
+  for (const name of ['agentHandled', 'userDone', 'todoAdd', 'aNewOne']) await cli(name, '{"id":"x","from":"the-lead"}');
+  assert.deepEqual(sent.map(([, body]) => body), Array(4).fill({id: 'x', from: 'a-claude'}));
 });

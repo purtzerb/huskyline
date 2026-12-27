@@ -21,13 +21,13 @@ export const thenParts = ({jobs, needs, todos, areas, releases, queue, machine, 
     ...(i.waitsFor && {waitsFor: i.waitsFor}), since: day(i.since),
   })),
   needs: async () => {
-    const {open, checking = [], snoozed, ready, history, lead, rejected} = await needs.list();
+    const {open, checking = [], snoozed, doing = [], doneToday = [], history, rejected} = await needs.list();
     const row = state => i => ({id: i.id, project: i.project, kind: i.kind, ...(i.fromMessage ? {fromMessage: true} : {question: plainLine(i.question)}), state, urgency: i.urgency});
     const lately = list => list.filter(i => now() - i.updatedAt < LATELY);
     return [
-      ...open.map(row('open')), ...snoozed.map(row('later')), ...ready.map(row('yes on the page')), ...[...checking, ...lead.filter(i => !i.done)].map(row('with the lead')),
+      ...open.map(row('open')), ...snoozed.map(row('later')), ...doing.map(i => row(i.stand.state === 'word' ? 'yes on the page' : 'with the lead')(i)), ...checking.map(row('with the lead')),
       // Only which of the offered answers they chose, never their words.
-      ...lately([...history, ...rejected]).map(i => ({...row(i.closed ? 'closed' : 'answered')(i), ...(!i.fromMessage && i.answer?.choice && {choice: plainLine(i.answer.choice)})})),
+      ...lately([...doneToday, ...history, ...rejected]).map(i => ({...row(i.closed ? 'closed' : 'answered')(i), ...(!i.fromMessage && i.answer?.choice && {choice: plainLine(i.answer.choice)})})),
     ];
   },
   todos: async () => (await todos()).map(l => ({

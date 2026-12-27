@@ -1,0 +1,311 @@
+/* The page of ideas (panes/ideas.luau). Without this sheet all of it stays readable: the cards stand one below the other. */
+
+/* One lies in front, the next looks out from under it. */
+[data-role='huskyline.front'],
+[data-role='huskyline.front.back'] {
+	position: relative;
+	z-index: 1;
+	animation: huskyline-next 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+[data-role='huskyline.front.back'] {
+	animation-name: huskyline-before;
+}
+@keyframes huskyline-next {
+	from {
+		opacity: 0.4;
+		transform: translateY(26px) scale(0.95);
+	}
+}
+@keyframes huskyline-before {
+	from {
+		opacity: 0.4;
+		transform: translateX(-48px) rotate(-2deg);
+	}
+}
+[data-role='huskyline.idea'] {
+	border-radius: 16px !important;
+	background: var(--bg-6);
+	box-shadow: 0 0 0 1px var(--l2), 0 10px 30px rgb(0 0 0 / 16%);
+}
+[data-role='huskyline.behind'] {
+	align-self: center;
+	width: calc(100% - 28px) !important;
+	margin-bottom: -12px;
+	padding-bottom: 14px;
+	border-radius: 14px 14px 0 0 !important;
+	background: var(--bg-4);
+	opacity: 0.85;
+	transition: width 0.2s ease-out, opacity 0.2s ease-out;
+}
+/* While the front one is dragged away, the next comes nearer. */
+[data-role='huskyline.deck']:has(.sf-swiping) > [data-role='huskyline.behind'] {
+	width: calc(100% - 10px) !important;
+	opacity: 1;
+}
+
+[data-role='huskyline.big'] .sf-t-title {
+	font-size: 21px;
+	line-height: 27px;
+	letter-spacing: -0.02em;
+}
+
+/* A drawing without the frame of a code block. A tap makes it large. */
+[data-role='huskyline.figure'] .mfig-head {
+	display: none;
+}
+[data-role='huskyline.figure'] .mfig {
+	margin: 0;
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+}
+/* Words on a filled button of a sketch are written in the color of the paper, so that has to be a full one. */
+.sf-md[data-role='huskyline.figure'],
+.sf-md[data-role='huskyline.figure'] .md {
+	--fig-surface: var(--bg-6);
+	--fig-border: var(--l4);
+}
+[data-role='huskyline.figure'] .mfig .mfig-body {
+	padding: 4px !important;
+}
+[data-role='huskyline.look'] {
+	max-height: 270px;
+	overflow: hidden;
+}
+
+/* The wall: one column on a phone with the drawing beside the words, two or three where there is room, and the drawing above them. */
+[data-role='huskyline.wall'] {
+	display: grid !important;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+	gap: 12px !important;
+	max-width: 1240px;
+}
+[data-role='huskyline.tile'] {
+	border-radius: 14px !important;
+	transition: box-shadow 0.15s ease-out, transform 0.15s ease-out;
+}
+[data-role='huskyline.tile']:hover {
+	box-shadow: 0 0 0 1px var(--l4), 0 6px 18px rgb(0 0 0 / 14%);
+}
+[data-role='huskyline.thumb'] {
+	flex: none !important;
+	width: 112px;
+	max-width: none !important;
+	height: 96px;
+	overflow: hidden;
+	border-radius: 9px;
+	background: var(--bg-4);
+	/* A tap on the drawing opens the idea like one beside it. */
+	pointer-events: none;
+}
+html:not(.tn-phone) [data-role='huskyline.tile.in'] {
+	flex-direction: column;
+	flex-wrap: nowrap !important;
+	align-items: stretch !important;
+}
+html:not(.tn-phone) [data-role='huskyline.thumb'] {
+	width: 100%;
+	height: 170px;
+}
+html:not(.tn-phone) [data-role='huskyline.tile.in'] > .sf-col:not([data-role='huskyline.thumb']) {
+	flex: none !important;
+}
+[data-role='huskyline.thumb'] :is(.sf-md, .md, .mfig, .mfig-body) {
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+}
+[data-role='huskyline.thumb'] .mfig-body {
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+}
+[data-role='huskyline.thumb'] .mfig svg {
+	display: block;
+	width: auto !important;
+	height: auto !important;
+	max-width: 100% !important;
+	max-height: 92px !important;
+}
+html:not(.tn-phone) [data-role='huskyline.thumb'] .mfig svg {
+	max-height: 164px !important;
+}
+[data-role='huskyline.thumb'] img {
+	width: 100% !important;
+	height: 100% !important;
+	max-height: none !important;
+	object-fit: cover;
+}
+/* What takes no decision, always at the same place: quiet, with a line above it. */
+[data-role='huskyline.light'] {
+	margin: auto -4px 0;
+	padding-top: 4px;
+	border-top: 1px solid var(--l1);
+}
+[data-role='huskyline.light']:last-child {
+	margin-bottom: -8px;
+}
+[data-role='huskyline.light'] > .sf-col {
+	flex: 1 1 auto !important;
+}
+[data-role='huskyline.light'] .sf-button {
+	flex: 1 1 auto;
+	min-height: 32px;
+	justify-content: center;
+}
+html.tn-phone [data-role='huskyline.light'] .sf-button {
+	min-height: 44px;
+	padding: 0 6px !important;
+}
+[data-role='huskyline.tile.all'] {
+	height: 100%;
+}
+
+/* By the thumb, over the wall, and it takes no room from it. */
+.sf-dock:has(:is([data-role='huskyline.new'], [data-role='huskyline.new.round'])) {
+	overflow: visible !important;
+}
+[data-role='huskyline.new'],
+[data-role='huskyline.new.round'] {
+	position: absolute !important;
+	/* In the middle, as the way to the top stands at the right. */
+	left: 50%;
+	transform: translateX(-50%);
+	bottom: calc(100% + 6px);
+	z-index: 3;
+	width: max-content;
+}
+:is([data-role='huskyline.new'], [data-role='huskyline.new.round']) .sf-button {
+	min-width: 48px;
+	min-height: 48px;
+	justify-content: center;
+	border-radius: 24px !important;
+	/* Only Go is filled with color. */
+	background: var(--bg-6) !important;
+	box-shadow: 0 0 0 1px var(--l3), 0 4px 16px rgb(0 0 0 / 28%);
+}
+[data-role='huskyline.new'] .sf-button {
+	padding: 0 20px;
+}
+[data-role='huskyline.new.round'] .sf-button {
+	padding: 0 !important;
+}
+#panel.ph-typing :is([data-role='huskyline.new'], [data-role='huskyline.new.round']),
+.sf-covered :is([data-role='huskyline.new'], [data-role='huskyline.new.round']) {
+	display: none !important;
+}
+/* The way an idea takes, filling up. */
+.huskyline-way {
+	display: flex;
+	gap: 4px;
+	width: 100%;
+	max-width: 420px;
+}
+.huskyline-step {
+	flex: 1 1 0px;
+	min-width: 0px;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+.huskyline-bar {
+	display: block;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--l3);
+}
+.huskyline-step.on .huskyline-bar {
+	background: var(--accent);
+	animation: huskyline-fill 0.5s ease-out both;
+	transform-origin: left center;
+}
+@keyframes huskyline-fill {
+	from {
+		transform: scaleX(0);
+	}
+}
+.huskyline-word {
+	font-size: 11px;
+	line-height: 14px;
+	font-weight: 400;
+	color: var(--t4);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.huskyline-step.now .huskyline-word {
+	color: var(--t1);
+	font-weight: 600;
+	overflow: visible;
+}
+
+[data-role='huskyline.changed'] {
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--accent-tint);
+}
+
+/* The ideas around one, on a line that runs through it. */
+[data-role='huskyline.tie'],
+[data-role='huskyline.here'] {
+	margin-left: 6px;
+	padding: 8px 0 8px 16px;
+	border-left: 2px solid var(--l3);
+}
+[data-role='huskyline.here'] {
+	border-left-color: var(--accent);
+}
+
+html.tn-phone [data-role='huskyline.taps'] {
+	gap: 6px !important;
+}
+html.tn-phone [data-role='huskyline.taps'] .sf-button {
+	min-height: 42px;
+	padding: 0 9px !important;
+	flex: 1 1 auto;
+	justify-content: center;
+}
+/* The same choices above the field while they talk: small, all in one row, and still large enough for a thumb. */
+html.tn-phone [data-role='huskyline.quick'] {
+	gap: 6px !important;
+}
+html.tn-phone [data-role='huskyline.quick'] .sf-button {
+	min-height: 36px;
+	padding: 0 8px !important;
+	flex: 1 1 auto;
+	justify-content: center;
+}
+html.tn-phone [data-role='huskyline.chips'] .sf-button {
+	min-height: 36px;
+	padding: 0 10px !important;
+}
+/* While they write, a drag on what was said scrolls and keeps the keyboard, as on any other words. */
+#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view .sf-act[data-role='huskyline.said'] {
+	pointer-events: none !important;
+	position: static !important;
+}
+/* The ways up and down in a long talk: round and small, and away while they write. */
+[data-role='huskyline.ways'] {
+	min-height: 44px;
+	margin: calc(-1 * var(--sf-block-gap)) 0 6px;
+	padding-right: 52px;
+}
+[data-role='huskyline.page']:has(~ [data-role='huskyline.ways']) > .sf-scroll-view::after {
+	flex-basis: 0px;
+	margin-top: -16px;
+}
+[data-role='huskyline.ways'] .sf-button {
+	min-width: 32px;
+	min-height: 32px;
+	justify-content: center;
+	border-radius: 16px !important;
+}
+html.tn-phone [data-role='huskyline.ways'] .sf-button {
+	min-width: 44px;
+	min-height: 36px;
+	border-radius: 18px !important;
+}
+#panel.ph-typing [data-role='huskyline.ways'] {
+	display: none !important;
+}

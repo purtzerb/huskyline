@@ -476,7 +476,10 @@ export const createWork = ({
       } else if (one.startsWith('need-')) {
         const need = asked?.find(n => n.id === one);
         if (!asked) return {why: 'The Needs list could not be read'};
-        if (need?.status === 'open') return {why: `Waits for your answer: ${need.question}`, owner: true};
+        // They can still undo it, so nobody is told that they answered.
+        if (need?.stand?.hold) return {why: 'Its question is on the Needs list'};
+        if (need?.status === 'open' && need.snoozed) return {why: `You put this question off: ${need.question}`};
+        if (need?.status === 'open' && !need.stand) return {why: `Waits for your answer: ${need.question}`, owner: true};
         // It may be a no, and a yes on the page permits nothing by itself: the lead reads it and decides.
         return {why: need ? `${OWNER} has answered “${need.question}”: the lead decides how it goes on` : `${one} is no longer on the Needs list: the lead decides how it goes on`};
       } else {
@@ -604,7 +607,7 @@ export const createWork = ({
     await inBatches(items.filter(i => i.requests?.length && i.reached === undefined && !live.includes(i) && i.branch && i.branch !== 'none'), 4, async i => {
       i.reached = (await landingOf(i.branch).catch(() => null))?.where ?? 'gone';
     });
-    await requests.look({needs: (around.asked ?? []).filter(n => n.status === 'open')});
+    await requests.look({needs: (around.asked ?? []).filter(n => n.status === 'open' && !n.stand)});
     await tellQueue(items);
     await handOn(items.filter(i => i.wait && state.items[i.id]), around, open);
     await passOn(items.filter(i => i.handedAt && state.items[i.id]), chats);
@@ -1028,6 +1031,13 @@ export const createWork = ({
     requests: asker => inTurn(() => cleanFor(asker, requests.view(asker))),
     /** The code behind each request, for what a release answers: [{id, title, project, repo, commit}]. Work without a commit is missing. */
     requested: () => inTurn(() => requests.requested()),
+    /** The owner's words as they typed them in a chat, for what is written down beside the requests. */
+    said: ({message, words}, asker, from) => inTurn(async () => {
+      await gather();
+      return requests.quoted(message === undefined || words === undefined ? message ?? (words === undefined ? undefined : {words}) : {id: message, words}, from, asker);
+    }),
+    ideaRequests: () => inTurn(() => requests.ofIdeas()),
+    requestStop: ids => inTurn(() => requests.stop(ids)),
     requestAdd: request => inTurn(() => requests.add(request).id),
     requestTaps: Object.fromEntries(Object.entries(requests.taps).map(([name, tap]) => [name, request => inTurn(() => tap(request))])),
     page: options => inTurn(() => page(options)),
@@ -1045,6 +1055,8 @@ export const createWork = ({
       return Boolean(last && !DONE.has(last.state) && (last.wait || last.go || ['owner', 'slot', 'waiting'].includes(last.state)));
     },
     naming: name => inTurn(() => naming(name)),
+    /** One piece as it is known now, not in turn: the Needs list asks, which each look here reads itself. */
+    glance: id => (item => item && {state: item.state, agent: item.ref})(state?.items?.[id]),
     items: () => inTurn(() => Object.values(state.items).map(brief)),
     /** How agents' jobs ended, for what is learned about the models. One the owner stopped or that was never needed says nothing. */
     outcomes: () => inTurn(() =>

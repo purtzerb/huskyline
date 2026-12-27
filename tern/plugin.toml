@@ -6,6 +6,7 @@ description = "Your chats, agents, todos and what is waiting on you."
 icon = "husky"
 host = "host.luau"
 window = "window.luau"
+styles = ["pane.css", "ideas.css"]
 
 [icons]
 husky = "icons/husky.svg"

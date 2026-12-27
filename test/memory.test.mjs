@@ -349,15 +349,15 @@ test('what a run could not settle is settled by the next one, and nobody else en
 test('a mark is only taken back when the second look says so', async t => {
   const w = world(t);
   const store = w.memory.store();
-  await store.absorb([fact('Ada Vale', 'Ada Vale paints fences.', {at: NOW - 9 * DAY}), fact('Ada Vale', 'Ada Vale paints fences in blue too.', {at: NOW - 8 * DAY}), fact('Ada Vale', 'Ada Vale works in Salem.', {at: NOW - 7 * DAY}), fact('Ada Vale', 'Ada Vale moved to Bend.', {at: NOW - 6 * DAY})]);
+  await store.absorb([fact('Ada Vale', 'Ada Vale paints fences.', {at: NOW - 9 * DAY}), fact('Ada Vale', 'Ada Vale paints fences in blue too.', {at: NOW - 8 * DAY}), fact('Ada Vale', 'Ada Vale works in Larkmoor.', {at: NOW - 7 * DAY}), fact('Ada Vale', 'Ada Vale moved to Fernhill.', {at: NOW - 6 * DAY})]);
   const [paints, blue, salem, bend] = await store.factsOf('person-ada-vale');
   store.end(paints.id, {at: blue.at, how: 'changed', by: blue.id});
   store.end(salem.id, {at: bend.at, how: 'changed', by: bend.id});
-  const {read} = reader(w, {messages: [mail('m1', 'I bring the posts')], confirm: ({old}) => (/Salem/.test(old.text) ? undefined : 'no'), answer: q => (q.system.startsWith('You keep')
+  const {read} = reader(w, {messages: [mail('m1', 'I bring the posts')], confirm: ({old}) => (/Larkmoor/.test(old.text) ? undefined : 'no'), answer: q => (q.system.startsWith('You keep')
     ? {pages: [{p: 0, over: [{f: 0, by: 1, how: 'changed'}]}]}
     : {facts: [{t: 0, m: [0], text: 'Ada Vale brings the posts.', type: 'said', about: [{name: 'Ada Vale', kind: 'person'}]}]})});
   const {sources} = await read();
-  assert.deepEqual((await store.factsOf('person-ada-vale')).filter(f => f.over_at).map(f => f.text), ['Ada Vale works in Salem.']);
+  assert.deepEqual((await store.factsOf('person-ada-vale')).filter(f => f.over_at).map(f => f.text), ['Ada Vale works in Larkmoor.']);
   assert.equal(sources.find(s => s.trueAgain !== undefined).trueAgain, 1);
 });
 
@@ -366,9 +366,9 @@ test('what is read anew takes the place of the old notes on the same messages, a
   const w = world(t, {now: () => clock});
   const store = w.memory.store();
   const note = (text, more) => fact('Ada Vale', text, {place: 'mail example.com', at: NOW - 5 * DAY, learned: NOW - 5 * DAY, ...more});
-  await store.absorb([note('Ada Vale sells gates.', {source: 'm1'}), note('Ada Vale has her home in Bend.', {source: 'm1'}), note('Ada Vale was in town.', {source: 'gone'}), note('Kim likes the fence.', {place: 'noted by the lead'}), note('Ada Vale sold a gate.', {place: 'Slack, dev'})]);
-  const home = (await store.factsOf('person-ada-vale')).find(f => /Bend/.test(f.text));
-  await w.memory.correct({fact: home.id.slice(5, 12), words: 'she lives in Salem', right: 'Ada Vale lives in Salem.'});
+  await store.absorb([note('Ada Vale sells gates.', {source: 'm1'}), note('Ada Vale has her home in Fernhill.', {source: 'm1'}), note('Ada Vale was in town.', {source: 'gone'}), note('Kim likes the fence.', {place: 'noted by the lead'}), note('Ada Vale sold a gate.', {place: 'Slack, dev'})]);
+  const home = (await store.factsOf('person-ada-vale')).find(f => /Fernhill/.test(f.text));
+  await w.memory.correct({fact: home.id.slice(5, 12), words: 'she lives in Larkmoor', right: 'Ada Vale lives in Larkmoor.'});
   store.setState('mail:x', {at: NOW});
   let works = false;
   clock = NOW;
@@ -377,7 +377,7 @@ test('what is read anew takes the place of the old notes on the same messages, a
     sources: {mail: {fetch: async ({since}) => ({conversations: since < NOW - 300 * DAY ? [{id: 'c', title: 'Fence', messages: [mail('m1', 'I sell fences now')]}] : [], marker: {at: NOW}})}},
     model: async q => {
       if (!works) return {text: '{}', usage};
-      return {text: JSON.stringify(q.system.startsWith('You keep') ? {pages: []} : {facts: ['Ada Vale sells fences.', 'Ada Vale has a home in Bend.'].map(text => ({t: 0, m: [0], text, type: 'said', about: [{name: 'Ada Vale', kind: 'person'}]}))}), usage};
+      return {text: JSON.stringify(q.system.startsWith('You keep') ? {pages: []} : {facts: ['Ada Vale sells fences.', 'Ada Vale has a home in Fernhill.'].map(text => ({t: 0, m: [0], text, type: 'said', about: [{name: 'Ada Vale', kind: 'person'}]}))}), usage};
     },
   });
   const texts = async () => (await store.factsOf('person-ada-vale')).filter(f => !f.over_at).map(f => f.text).sort();
@@ -385,7 +385,7 @@ test('what is read anew takes the place of the old notes on the same messages, a
   assert.equal((await texts()).length, 5, 'nothing goes while the new reading is not through');
   works = true;
   await run.read();
-  assert.deepEqual(await texts(), ['Ada Vale lives in Salem.', 'Ada Vale sells fences.', 'Ada Vale sold a gate.', 'Ada Vale was in town.', 'Kim likes the fence.']);
+  assert.deepEqual(await texts(), ['Ada Vale lives in Larkmoor.', 'Ada Vale sells fences.', 'Ada Vale sold a gate.', 'Ada Vale was in town.', 'Kim likes the fence.']);
 });
 
 test('what is over is found from the old side as well, also where only the project holds it', async t => {
@@ -720,7 +720,7 @@ test('words that only happen to be in a text are no answer', async t => {
 test('what Kim corrects is wrong for good, with his words as the source', async t => {
   const w = world(t);
   const store = w.memory.store();
-  await store.absorb([fact('Ada Vale', 'Ada Vale opened her fence shop in November.'), fact('Ada Vale', 'Ada Vale opened the fence shop in November.', {source: 'other'}), fact('Ada Vale', 'Ada Vale opened a second fence shop in Salem.')]);
+  await store.absorb([fact('Ada Vale', 'Ada Vale opened her fence shop in November.'), fact('Ada Vale', 'Ada Vale opened the fence shop in November.', {source: 'other'}), fact('Ada Vale', 'Ada Vale opened a second fence shop in Larkmoor.')]);
   const line = (await w.recall({about: 'Ada Vale'})).split('\n').find(l => l.includes('her fence shop'));
   const result = await w.memory.correct({fact: line.match(/#\w+$/)[0], words: "that's wrong, it was in October", right: 'Ada Vale opened her fence shop in October.', at: '2027-06-01'});
   assert.deepEqual([result.alsoClosed.length, result.similar.length], [1, 1]);
@@ -751,7 +751,7 @@ test('the page Kim looks at gets plain data, and a private fact without its word
   assert.match((await view.reveal({fact: locked.id})).text, /tax return/);
   assert.equal(row.openFirst, 'Ada Vale brings the posts.');
   store.describe(row.id, {now: 'Kim is asked to pay 40 posts to Kim Quillon.'});
-  await store.absorb([fact('Ada Vale', 'Kim sends the two long and heavy green gates to Ada Vale in Salem tomorrow.', {type: 'promised', by: 'Kim', at: NOW - 9 * DAY})]);
+  await store.absorb([fact('Ada Vale', 'Kim sends the two long and heavy green gates to Ada Vale in Larkmoor tomorrow.', {type: 'promised', by: 'Kim', at: NOW - 9 * DAY})]);
   const asked = [];
   const ask = async ({prompt}) => {
     asked.push(prompt);
@@ -762,11 +762,11 @@ test('the page Kim looks at gets plain data, and a private fact without its word
   assert.equal(asked.length, 1, 'written once');
   const [told] = await view.list({kind: 'person', find: 'ada'});
   assert.deepEqual([told.line, told.openFirst], ['You are asked to pay 40 posts to Kim Quillon.', 'You send the two long and heavy green gates to Ada Vale…']);
-  await store.absorb([fact('Ada Vale', 'Commit 0f6abc36 on task/gates: every gate of 2027 is counted.'), fact('Ada Vale', 'Commit 1666fc30 failed its test job.'), fact('Ada Vale', 'Kim bought 12 posts.')]);
-  await wordsForHim(store, async ({prompt}) => ({lines: prompt.split('\n').map(l => JSON.parse(l)).map(({n, text}) => ({n, text: /failed/.test(text) ? null : /0f6abc36/.test(text) ? 'All gates of 2027 are counted now.' : 'You bought 15 posts.'}))}));
+  await store.absorb([fact('Ada Vale', 'Commit e5f6a7b8 on task/gates: every gate of 2027 is counted.'), fact('Ada Vale', 'Commit f6a7b8c9 failed its test job.'), fact('Ada Vale', 'Kim bought 12 posts.')]);
+  await wordsForHim(store, async ({prompt}) => ({lines: prompt.split('\n').map(l => JSON.parse(l)).map(({n, text}) => ({n, text: /failed/.test(text) ? null : /e5f6a7b8/.test(text) ? 'All gates of 2027 are counted now.' : 'You bought 15 posts.'}))}));
   const plain = await view.page({id: row.id});
   assert.match(JSON.stringify(plain.facts), /All gates of 2027 are counted now/);
-  assert.doesNotMatch(JSON.stringify(plain), /0f6abc36|1666fc30/);
+  assert.doesNotMatch(JSON.stringify(plain), /e5f6a7b8|f6a7b8c9/);
   assert.match(JSON.stringify(plain.facts), /Kim bought 12 posts/, 'a number that changed is not taken');
   assert.equal(plain.leftOut, 1);
   assert.equal((await view.search({text: 'zorbulator'})).nothing, true);
@@ -1023,7 +1023,7 @@ test('a talk is read back to the start of the time that is meant, and a note lea
     if (method === 'slackSearch') return {found: []};
     if (method === 'mailSearch') return {threads: []};
     if (method === 'mailRead') return {messages: [message('the hinges cost 40', 'https://mail/9')]};
-    if (params.link) return {conversation: '#garden', messages: [message('the latch comes from Bend', 'https://chat/5')]};
+    if (params.link) return {conversation: '#garden', messages: [message('the latch comes from Fernhill', 'https://chat/5')]};
     if (params.channel === 'C0AB') return {conversation: '#garden', messages: [message('and it is brass', 'https://chat/6')]};
     const page = calls.filter(c => c.who).length;
     return {conversation: 'Direct: Ada Vale', messages: [message(`page ${page}`, `https://chat/p${page}`)], older: `There is more: ask again with "before":"${at(2027, 5, 9 - page * 4) / 1000}.000000"`};
@@ -1034,11 +1034,11 @@ test('a talk is read back to the start of the time that is meant, and a note lea
   const ask = async given => (given.system.includes('You write searches') ? {usage: {dollars: 0}, text: '{"talks":[{"who":"Ada Vale"}]}'} : given.system.includes('Put them in the order') ? {usage: {dollars: 0}, text: JSON.stringify({order: Array.from({length: 20}, (_, i) => i)})} : findsAll([])(given));
   const found = await w.recall({asked: 'what about the latch and hinges around june 3?'}, {ask, early: text => parts.push(text)});
   assert.equal(calls.filter(c => c.who).length, 3, 'three pages reach back to the end of May');
-  for (const text of [/the latch comes from Bend/, /and it is brass/, /the hinges cost 40/, /page 3/]) assert.match(found, text);
+  for (const text of [/the latch comes from Fernhill/, /and it is brass/, /the hinges cost 40/, /page 3/]) assert.match(found, text);
   assert.equal(parts.length, 1);
   assert.match(parts[0], /The latch is ordered[\s\S]*/);
   assert.match(parts[0], /still being searched/);
-  assert.doesNotMatch(parts[0], /comes from Bend|NOT searched/);
+  assert.doesNotMatch(parts[0], /comes from Fernhill|NOT searched/);
 });
 
 test('of many hits the best is shown, also when it came last', async t => {
@@ -1131,7 +1131,7 @@ test('the export can be read without us and leaves private words out', async t =
 
 test('no other chat is given the memory', async () => {
   for (const method of ['recall', 'memory', 'forget', 'memoryRead']) {
-    await assert.rejects(promisify(execFile)(process.execPath, [join(ROOT, 'src/cli.mjs'), method, '{"about":"x","name":"x"}'], {env: {...process.env, CLAUDE_CODE_SESSION_ID: '', PI_SESSION_ID: '01a2abd5-0000-7000-8000-aaf9def5064e'}}), /Only the lead chat/);
+    await assert.rejects(promisify(execFile)(process.execPath, [join(ROOT, 'src/cli.mjs'), method, '{"about":"x","name":"x"}'], {env: {...process.env, CLAUDE_CODE_SESSION_ID: '', PI_SESSION_ID: '01a00000-0000-7000-8000-000000000002'}}), /Only the lead chat/);
   }
 });
 

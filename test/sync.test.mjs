@@ -6,13 +6,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {askModel, denied, NotConnected, READS} from '../src/claude.mjs';
+import {denied, NotConnected, READS} from '../src/claude.mjs';
 import {openBudget} from '../src/budget.mjs';
 import {writePrivate} from '../src/files.mjs';
 import {makeInbox, pokeId, sortInbox, workingDays} from '../src/inbox.mjs';
-import {createNeeds} from '../src/needs.mjs';
+import {createNeeds, UNDO_HOLD} from '../src/needs.mjs';
 import {connect, disconnect, readAccounts, SLACK_SCOPES} from '../src/accounts.mjs';
-import {pickRoute, readSearch, readThread, TEMPORARY} from '../src/routes.mjs';
+import {readSearch, readThread, TEMPORARY} from '../src/routes.mjs';
 import {isPrivate} from '../src/private.mjs';
 import {prepare} from '../src/sync-read.mjs';
 import {newWords, readBody, readEvents, SOURCES, ticketOf} from '../src/sync-sources.mjs';
@@ -25,7 +25,7 @@ const NOW = new Date(2026, 10, 10, 9, 0).getTime();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const WALNUT = '================ USER ================\n1. -[] Fix the map card\n2. -[x] Old thing that is done now\n';
-const ORB = '================ MINE ================\n629. -[] Packing table scanning fixes\n';
+const ORB = '================ MINE ================\n629. -[] Greenhouse door fixes\n';
 
 const talk = (id, text, more = {}) => ({id, title: 'A talk', messages: [{id: `${id}-1`, at: NOW - HOUR, me: false, from: 'Dana', text, url: `https://example.com/${id}`}], ...more});
 const item = (what, more = {}) => ({kind: 'ask', what, who: 'Dana', why: '', by: null, priority: 'normal', project: 'ORB', sure: true, ticket: null, integration: null, m: [0], ...more});
@@ -84,13 +84,13 @@ test('the same request from Slack and email is one todo with both sources', asyn
 
 test('a request goes to its own project; unclear ones and doubtful ones are only asked about', async () => {
   const t = setup({texts: ['app', 'office', 'home', 'riddle', 'maybe'].map(w => talk(w, `${w} thing`))}, {answers: {
-    app: {items: [item('Add a dark icon to the pet app', {project: 'Walnut'})]}, office: {items: [item('Send the scanner invoice to Dana', {ticket: 631})]},
+    app: {items: [item('Add a dark icon to the pet app', {project: 'Walnut'})]}, office: {items: [item('Send the ladder invoice to Dana', {ticket: 631})]},
     home: {items: [item('Book the plumber for Friday morning', {project: 'Personal'})]}, riddle: {items: [item('Decide on the blue version', {project: 'unknown'})]},
     maybe: {items: [item('Look at the new drawing someday', {sure: false})]},
   }});
   const result = await t.run();
   assert.match(t.list('Walnut'), /3\. -\[\] Add a dark icon to the pet app \(from a message: Dana/);
-  assert.match(t.list('ORB'), /^-\[\] Send the scanner invoice/m, 'a ticket number the message does not show is not used');
+  assert.match(t.list('ORB'), /^-\[\] Send the ladder invoice/m, 'a ticket number the message does not show is not used');
   assert.deepEqual(result.inbox.more, {onYourLists: 2, unsure: 3, older: 0, pokes: 0, looksFinished: 0, laterMeetings: 0, forProgram: 0});
   const check = t.state().items.filter(i => i.place === 'check').map(i => i.doubt);
   assert.deepEqual(check, ['Which project is this for?', 'Which project is this for?', 'Is this really something for you?']);
@@ -100,7 +100,7 @@ test('a ticket keeps its number, and one that is on the list already is not adde
   const tickets = [talk('a', '634. label printer', {ticket: 634}), talk('b', '629. scanning', {ticket: 629})];
   const t = setup({slack: tickets}, {answers: {printer: {items: [item('Fix the label printer margins', {ticket: 634})]}, scanning: {items: [item('Repair what the scanners do', {ticket: 629})]}}});
   await t.run();
-  assert.match(t.list('ORB'), /629\. -\[\] Packing table scanning fixes\n634\. -\[\] Fix the label printer margins/);
+  assert.match(t.list('ORB'), /629\. -\[\] Greenhouse door fixes\n634\. -\[\] Fix the label printer margins/);
   assert.equal(parse(t.list('ORB')).length, 2);
 });
 
@@ -341,7 +341,7 @@ test('with its own Slack sign-in Huskyline reads chats, mentions and tickets, an
     return json({ok: true, ...{
       'auth.test': () => ({user_id: 'U2', url: 'https://x.slack.com/'}),
       'users.info': () => ({user: {profile: {email: 'kim@example.com'}}}),
-      'users.list': () => ({members: [{id: 'U1', profile: {real_name: 'Dana Lee'}}, {id: 'U2', profile: {real_name: 'Kim P'}}]}),
+      'users.list': () => ({members: [{id: 'U1', profile: {real_name: 'Dana Lee'}}, {id: 'U2', profile: {real_name: 'Kim Moss'}}]}),
       'users.conversations': () => ({channels: [{id: 'D1', is_im: true, user: 'U1'}, {id: 'D2', is_im: true, user: 'U1'}]}),
       'conversations.history': () => ({messages: {D1: [{ts: ts(HOUR), user: 'U1', text: 'Can you send it?'}, {ts: ts(HOUR), bot_id: 'B1', text: 'beep'}], D2: [], C1: [parent]}[params.channel]}),
       'conversations.replies': () => ({messages: [parent, {ts: ts(HOUR), user: 'U1', text: 'One more thing'}]}),
@@ -368,7 +368,7 @@ test('a chat Slack does not open costs only itself, and is named without whose i
     if (method.startsWith('conversations.') && channel !== 'D1') return json({ok: false, error: refuse});
     return json({ok: true, ...{
       'auth.test': () => ({user_id: 'U2', url: 'https://x.slack.com/'}), 'users.info': () => ({user: {profile: {email: 'kim@example.com'}}}),
-      'users.list': () => ({members: [{id: 'U1', profile: {real_name: 'Dana Lee'}}, {id: 'U2', profile: {real_name: 'Kim P'}}, {id: 'U3', deleted: true, profile: {real_name: 'Gone Person'}}]}),
+      'users.list': () => ({members: [{id: 'U1', profile: {real_name: 'Dana Lee'}}, {id: 'U2', profile: {real_name: 'Kim Moss'}}, {id: 'U3', deleted: true, profile: {real_name: 'Gone Person'}}]}),
       'users.conversations': () => ({channels: chats}), 'conversations.history': () => ({messages: [{ts: ts(HOUR), user: 'U1', text: 'Can you send it?'}]}),
       'search.messages': () => ({messages: {paging: {pages: 1}, matches: [{ts: ts(HOUR), user: 'U1', text: 'Kim?', channel: {id: 'C2', name: 'secret-client'}, permalink: 'https://x.slack.com/archives/C2/p1'}]}}),
     }[method]()});
@@ -524,7 +524,8 @@ const together = (items, {integrations = {}, partners = [], ...more} = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'together-'));
   const areas = ['ORB', 'Walnut', 'Personal'].map(name => ({name, addTo: 'TODO', todo: join(dir, `${name}.txt`), ticketNumbers: name === 'ORB'}));
   for (const a of areas) writeFileSync(a.todo, `==== TODO ====\n${items.filter(i => i.todo?.area === a.name).map(i => `-[] ${i.todo.text}\n`).join('')}`);
-  const list = createNeeds({folder: dir, lead: {send: async () => 'x', check: async () => 'waiting'}, notify: () => assert.fail('nothing here may ring his phone')});
+  let ago = 0;
+  const list = createNeeds({folder: dir, now: () => Date.now() - ago, lead: {send: async () => 'x', check: async () => 'waiting'}, notify: () => assert.fail('nothing here may ring his phone')});
   const needs = {add: list.fromInbox, items: list.inInbox, checked: list.checked, close: (id, reason, proof) => list.close({id, reason}, 'Huskyline', {proof})};
   const settings = {integrations: partners, sources: [], off: [], pokeAfterWorkingDays: 3, maxNeedsPerDay: 5, maxAsidesPerDay: 3, maxDollars: {run: 1, day: 1}, ...more};
   const methods = syncMethods({areas: () => areas, readTodos: () => Promise.all(areas.map(async a => ({area: a.name, ...(await readList(a.todo))}))), backups: join(dir, 'b'), needs, folder: join(dir, 'sync'), readSettings: () => settings, look: nothingNew, model: stillOpen});
@@ -534,7 +535,10 @@ const together = (items, {integrations = {}, partners = [], ...more} = {}) => {
   const open = async () => (await list.list()).open;
   const reply = async (question, choice, words) => {
     const need = (await open()).find(i => i.question.includes(question));
+    // He answered so long ago that he can no longer undo it.
+    ago = UNDO_HOLD + 1;
     await list.answer({id: need.id, version: need.version, choice, words, submission: `${need.id}-${need.version}-${choice ?? words}`});
+    ago = 0;
     await methods.settle();
   };
   return {ready, list, methods, open, reply, state: () => JSON.parse(readFileSync(file, 'utf8')), file: name => readFileSync(join(dir, `${name}.txt`), 'utf8'), write: (name, text) => writeFileSync(join(dir, `${name}.txt`), text), change: edit => { const s = JSON.parse(readFileSync(file, 'utf8')); edit(s); writeFileSync(file, JSON.stringify(s)); }};

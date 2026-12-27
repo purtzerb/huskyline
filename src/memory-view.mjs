@@ -48,7 +48,7 @@ export const createMemoryView = ({memory, recall, topics = readTopics, now = Dat
       if (kind && !KINDS[kind]) throw new Error('"kind" is person, topic or goal');
       const weight = store.lately();
       const pages = find?.trim() ? store.pagesNamed(find).map(p => store.page(p.id)) : store.pages().sort((a, b) => (weight.get(b.id) ?? 0) - (weight.get(a.id) ?? 0));
-      return Promise.all(pages.filter(p => !kind || KINDS[kind].includes(p.kind)).slice(0, MOST).map(p => brief(store, p)));
+      return Promise.all(pages.filter(p => !kind || KINDS[kind].includes(p.kind)).map(p => brief(store, p)));
     },
     /**
      * The topics by project and group: [{name, id, groups: [{name, pages, smaller}]}], each page as in `list`, with `facts`. One of

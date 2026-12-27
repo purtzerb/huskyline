@@ -166,7 +166,7 @@ test('the pane is given the chat list as it is after one was archived and brough
   assert.deepEqual(patches.chatRestore({id: 'a'}, without).chats, work.chats);
   assert.deepEqual(patches.copyRemove({path: '/x'}, work).copies, []);
   assert.deepEqual(changedBy('needs/answer'), ['needs', 'workView', 'ready', 'requests']);
-  assert.deepEqual(changedBy('requests/top'), ['requests']);
+  assert.deepEqual(changedBy('requests/top'), ['requests', 'ideas']);
   assert.deepEqual(changedBy('needs'), []);
 });
 
@@ -266,7 +266,7 @@ test(`with 500 agents, 2,000 todos and 100 branches every view of the pane answe
   assert.ok(ok, out);
   const {views} = JSON.parse(out);
   const asked = Object.keys(askedByPane(readFileSync(join(ROOT, 'tern/panes/server.luau'), 'utf8')));
-  for (const name of [...asked.filter(n => !['todoDetails', 'agentView', 'workOne', 'releaseOne'].includes(n)), 'ready']) assert.ok(views[name].again <= LIMIT, `${name}: ${out}`);
+  for (const name of [...asked.filter(n => !['todoDetails', 'ideaOne', 'agentView', 'workOne', 'releaseOne'].includes(n)), 'ready']) assert.ok(views[name].again <= LIMIT, `${name}: ${out}`);
   assert.ok(views.agents.atStart <= LIMIT, 'right after the start');
   assert.ok(views.agents.bytes > 50_000 && views.todos.bytes > 200_000, 'it was as big as said');
   assert.deepEqual(readdirSync(data), before, 'the real data is untouched');
@@ -274,7 +274,7 @@ test(`with 500 agents, 2,000 todos and 100 branches every view of the pane answe
 });
 
 /** The views the pane asks for, by the way it asks for them. */
-const VIEWS = Object.keys(askedByPane(readFileSync(join(ROOT, 'tern/panes/server.luau'), 'utf8'))).filter(n => !['todoDetails', 'agentView', 'workOne', 'releaseOne'].includes(n));
+const VIEWS = Object.keys(askedByPane(readFileSync(join(ROOT, 'tern/panes/server.luau'), 'utf8'))).filter(n => !['todoDetails', 'ideaOne', 'agentView', 'workOne', 'releaseOne'].includes(n));
 
 test('a server that was ended and started again answers every view at once, while no source answers yet', {timeout: 150_000}, async t => {
   const {home, data, env: base} = bigHome(t, {agents: 50, todos: 200, branches: 10});

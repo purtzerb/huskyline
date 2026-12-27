@@ -8,10 +8,10 @@ local releases = require("./releases")
 local rows = require("./rows")
 local words = require("./words")
 
---- Of what is running, only the first few.
+--- Of what is running, and of what is being done with their answers, only the first few.
 local RUNNING = 5
 
-local today = { id = "today", label = "Today", title = "Today", slow = true, holds = "needs" }
+local today = { id = "today", label = "Today", title = "Today", slow = true, holds = "needs", private = true }
 
 function today.new(saved)
 	local vs = { busy = {}, read = {}, data = {}, cards = {} }
@@ -183,6 +183,7 @@ function today.view(vs, h): { any }
 			table.insert(nodes, ui.button(`{waits - 1} more for you`, { key = "more", icon = "arrow-right", variant = "quiet", actions = { click = "go=needs" } }))
 		end
 	end
+	table.insert(nodes, needs.doing(h.state("needs"), h, RUNNING))
 	table.insert(nodes, look.card(h.look(), h))
 	for _, card in CARDS do
 		local node = card.card(vs.cards[card.id], own(h, card))

@@ -4,7 +4,7 @@
   "codeFolder": "~/Documents/coding",
   "features": {"map": true, "cleanup": true, "watchman": true, "daemons": true, "simulators": true, "gemini": true, "printer": true, "data": true, "memory": true, "queue": true},
   "machines": ["hermes", "anvil"],
-  "map": {"short": {"folders": {"F": "~/Documents/coding/walnut-v2", "M": "~/Documents/coding/orbitworks"}, "memory": {"fv2": "walnut-v2"}}},
+  "map": {"short": {"folders": {"W": "~/Documents/coding/walnut-v2", "O": "~/Documents/coding/orbitworks"}, "memory": {"wv2": "walnut-v2"}}},
   "data": {"name": "Walnut", "production": "walnut-api", "staging": "walnut-api-stg"},
   "sentry": {"watchdog": "anvil-health", "topics": {"anvil containers": "\\banvil\\b|anvil-health|\\bcontainer\\b", "medicine": "medicine|medication|\\bmeds?\\b"}},
   "googleAdmin": {"account": "kim@walnut.example.com"},

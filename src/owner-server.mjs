@@ -6,6 +6,7 @@ import {createFit} from './recall.mjs';
 import {handedOver, sendToLead} from './talk.mjs';
 import {isOpen} from './todos.mjs';
 import {APP_NAME, DATA_DIR, OWNER, underAllNames} from './util.mjs';
+import {offered} from './offered.mjs';
 
 /**
  * What the owner does in the pane themselves and no chat may do for them: searching all of their things, telling the lead something, and
@@ -109,6 +110,7 @@ export const ownerService = ({todos, needs, work, chats, memory, decisions, send
     source: request => connected.set(request),
   };
 
+  offered('/owner/', PAGE);
   return {
     /** When they last looked, on whichever device. */
     lastLooked: async () => (await read()).seen?.at ?? now() - DAY,

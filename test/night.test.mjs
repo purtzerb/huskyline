@@ -126,6 +126,28 @@ test('planFor: the bench cuts who is weak at this very kind, and tells of the fr
   assert.deepEqual(names({kind: 'build'}, {tasks, models: {[sonnet]: half, [haiku]: scores.models[haiku]}}), [haiku, grok, sonnet]);
 });
 
+test('planFor: Antigravity goes first for reviews while enough of its week is left, and Gemini in omp last or not at all', () => {
+  const [agy, carbon, omp, claude, sonnet] = ['agy/gemini-4-neon-high', 'agy/gemini-4-carbon-high', 'google-ai-ultra/gemini-4-neon', 'anthropic/claude-opus-5-6', 'anthropic/claude-sonnet-5-6'];
+  const rules = {
+    approved: [agy, carbon, omp, claude, sonnet], first: {models: {review: agy, 'review:hard': carbon, read: agy, research: agy}, above: 30}, last: {gemini: 40}, unproven: [agy], bars: {build: 10},
+    fits: {review: [omp, claude, agy], 'review:hard': [omp, claude, carbon], read: [omp, claude, agy], research: [omp, claude, agy], build: [sonnet, agy], critical: [claude]},
+  };
+  // Much would be lost at the others, so that only the rule can put Antigravity first.
+  const plans = (week, month) => [{maker: 'agy-gemini', left: week, resetsAt: NOON + 160 * HOUR}, {maker: 'gemini', left: month, resetsAt: NOON + 3 * HOUR}, {maker: 'claude', left: 90, resetsAt: NOON + 9 * HOUR}];
+  const ask = (request, accounts = plans(99, 80), scores = bench) => { const p = pickModel(request, {accounts, config: rules, bench: scores, now: NOON}); return [p.model, ...(p.others ?? [])]; };
+  for (const kind of ['review', 'read', 'research']) assert.deepEqual(ask({kind}), [agy, claude, omp]);
+  assert.deepEqual(ask({kind: 'review'}, plans(30, 80)), [claude, agy, omp], 'at 30% it is one like the others');
+  assert.deepEqual(ask({kind: 'review'}, plans(99, 39)), [agy, claude], 'below 40% Gemini in omp is left alone');
+  assert.deepEqual(ask({kind: 'review'}, plans(99, 40)), [agy, claude, omp]);
+  assert.deepEqual(ask({kind: 'research', web: true}), [claude, omp], 'huskyline agy has no web');
+  assert.deepEqual(ask({kind: 'review', private: true}), [claude]);
+  assert.equal(pickModel({kind: 'build', critical: true}, {accounts: plans(99, 80), config: rules, bench, now: NOON}).reviewer, carbon);
+  assert.equal(pickModel({kind: 'build', critical: true}, {accounts: plans(20, 80), config: rules, bench, now: NOON}).reviewer, omp);
+  // For building it needs points, and enough of them.
+  const scores = points => ({tasks: {bug: {kind: 'bug', long: false}}, models: {[sonnet]: {bug: 100}, [agy]: {bug: points}}});
+  assert.deepEqual([ask({kind: 'build'}), ask({kind: 'build'}, plans(99, 80), scores(89)), ask({kind: 'build'}, plans(99, 80), scores(95))], [[sonnet], [sonnet], [sonnet, agy]]);
+});
+
 test('bench: the newest version counts, without held-back tasks and setups of several models', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'huskyline-bench-'));
   t.after(() => rmSync(folder, {recursive: true, force: true}));
@@ -157,6 +179,9 @@ test('advice: the order is held once with a better model, a reason lets it throu
   assert.deepEqual(classify({title: 'Tidy the docs', text: 'Release nothing and do not deploy.'}), {kind: 'mechanical'});
   assert.deepEqual(classify({title: 'Three things on the map', text: 'Please:\n1. Faster.\n2. Bigger dots.\n3. As in docs/decisions/0004.'}), {kind: 'build', long: true, decision: true});
   const {advise} = createAdvice({ledger, planFor: async () => ({model: 'xai-oauth/grok-4.7', why: 'Grok: 42% would go unused 3 PM'})});
+  const agy = createAdvice({ledger, planFor: async ({orderable}) => (orderable ? {model: 'xai-oauth/grok-4.7', why: 'x'} : {model: 'agy/gemini-4-neon-high', preferred: true, run: 'huskyline agy with "model": "gemini-4-neon-high"', why: 'y'})});
+  assert.match((await agy.advise({orders: [{title: 'Review the map', text: 'Look.', model: 'xai-oauth/grok-4.7'}]})).advice, /“Review the map”: huskyline agy with "model": "gemini-4-neon-high" would do/);
+  assert.equal((await agy.choose({title: 'Review the map', text: 'Look.'})).model, 'xai-oauth/grok-4.7', 'what the task tool starts by itself has to be one it can start');
   const order = {title: 'Read the reviews', text: 'Look.', model: ''};
   assert.match((await advise({orders: [order]})).advice, /grok-4.7 would do \(Grok: 42%/);
   assert.deepEqual(await advise({orders: [{...order, model: 'xai-oauth/grok-4.7:high'}, {...order, text: 'Look.\nModel reason: Kim asked for Opus', model: 'anthropic/claude-opus-5-6'}]}), {});

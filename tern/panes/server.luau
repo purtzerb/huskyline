@@ -10,11 +10,13 @@ local ANEW_MS = 120_000
 --- The parts an answer has to have before a pane draws it. A new part a pane relies on goes in here. `huskyline smoke` asks the
 --- server for each of these.
 local PARTS = {
-	needs = { "open", "snoozed", "ready", "history", "rejected", "lead" },
+	needs = { "open", "snoozed", "ready", "doing", "doneToday", "history", "rejected" },
 	todos = {},
 	todoDetails = {},
 	tabStarts = { "tabs" },
 	requests = { "projects", "open", "done" },
+	ideas = { "projects", "ideas", "reasons" },
+	ideaOne = { "sections", "files", "talk", "changes", "versions", "links" },
 	workView = { "now", "waiting", "needsYou", "done", "todos", "more" },
 	tasks = {},
 	work = { "chats", "copies", "tasks" },

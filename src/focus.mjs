@@ -12,8 +12,8 @@ import {loadConfig, OWNER} from './util.mjs';
 
 /** Open as they are: they tell nothing of the owner, or look themselves at who asks and for what. */
 const OPEN = new Set(['show', 
-  'version', 'room', 'projects', 'tasks', 'mistake', 'mapNote', 'remindMe', 'tell', 'need', 'needAnswer', 'needClose', 'decide', 'agentHandled',
-  'workPage', 'workOne', 'workAdd', 'workSet', 'workMay', 'request', 'requestSet', 'requestsForgotten', 'requests', 'planFor', 'advise', 'workDue', 'workSent', 'nudgeDue', 'nudgeSent', 'taskStart', 'slackRecent', 'slackRead', 'slackSearch', 'slackImage', 'mailSearch', 'mailRead', 'driveSearch', 'driveRead',
+  'version', 'room', 'projects', 'tasks', 'mistake', 'mapNote', 'remindMe', 'tell', 'need', 'needAnswer', 'needSet', 'needClose', 'decide', 'agentHandled',
+  'workPage', 'workOne', 'workAdd', 'workSet', 'workMay', 'request', 'requestSet', 'requestsForgotten', 'requests', 'idea', 'ideas', 'ideaSay', 'ideaMove', 'planFor', 'advise', 'workDue', 'workSent', 'nudgeDue', 'nudgeSent', 'taskStart', 'slackRecent', 'slackRead', 'slackSearch', 'slackImage', 'mailSearch', 'mailRead', 'driveSearch', 'driveRead',
   'leadSet', 'leadHand', 'leadOpen',
 ]);
 /** Those that change a list of one project, and where they name it. */
@@ -45,7 +45,7 @@ export const readsOf = async (lead, {project}) => {
   return {project};
 };
 
-export const createFocus = ({areas, needs, chats}) => {
+export const createFocus = ({areas, needs, chats, ideas = async () => []}) => {
   /** What it may read about: its own, and every project that holds code. Lists without code are the owner's private ones. */
   const sees = (lead, project) => seenBy(lead, project, areas());
 
@@ -60,16 +60,18 @@ export const createFocus = ({areas, needs, chats}) => {
       return {...shown, count: shown.open.length};
     },
     needSnooze: async (lead, run, given) => {
-      const {open, snoozed} = await needs();
-      if (!covers(lead, [...open, ...snoozed].find(i => i.id === given.id)?.project)) throw new Error(outside(lead, given.id));
+      const {open, snoozed, ready} = await needs();
+      if (!covers(lead, given.project ?? [...open, ...snoozed, ...ready].find(i => i.id === given.id)?.project)) throw new Error(outside(lead, given.project ?? given.id));
       return run(given);
     },
     now: async (lead, run, given) => {
       // What is wrong with the Mac and Huskyline names chats and files of every kind, and is the main lead's to mend.
-      const {map, needsOwner, contradictions, machine, problems, ...all} = await run(given);
-      const mine = (await needs()).open.filter(i => covers(lead, i.project));
+      const {map, needsOwner, contradictions, machine, problems, ideasWaitForYourAnswer, ...all} = await run(given);
+      const [{open, putOff}, asked] = await Promise.all([needs(), ideas(lead)]);
+      const mine = open.filter(i => covers(lead, i.project));
+      const away = putOff.filter(p => covers(lead, p.project)).map(p => p.note);
       return {
-        ...all, needsOwner: {open: mine.length, items: mine.slice(0, 5).map(i => i.question)},
+        ...all, ...(asked.length && {ideasWaitForYourAnswer: asked}), needsOwner: {open: mine.length, items: mine.slice(0, 5).map(i => i.question), ...(away.length && {putOff: away})},
         waiting: all.waiting.filter(w => !w.project || sees(lead, w.project)), tasks: all.tasks.filter(t => sees(lead, t.area)), starting: all.starting.filter(t => sees(lead, t.area)),
         chats: all.chats.filter(c => sees(lead, c.area) || leadAt(c.folder)?.id === lead.id),
       };

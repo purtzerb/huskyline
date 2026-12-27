@@ -30,7 +30,7 @@ const world = async (t, {began = START - 30 * DAY} = {}) => {
     fetching: async path => {
       if (w.down) throw new Error(w.down);
       w.asked.push(path);
-      if (/issues\/[^?]+\/$/.test(path)) return {activity: w.activity};
+      if (/issues\/[^?]+\/$/.test(path)) return {status: w.status, activity: w.activity};
       if (path.includes('/events/?')) {
         if (w.crashesDown) throw new Error(w.crashesDown);
         return {data: w.firstCrashes};
@@ -117,6 +117,26 @@ test('a crash in a first session is told every time, though its issue is old and
   assert.equal((await w.check()).events.length, 2, 'the next one is told as well');
   w.later(DAY);
   assert.deepEqual((await w.check()).events, []);
+});
+
+test('a crash of a new user that was solved since is not listed any more, until it happens to them again', async t => {
+  const w = await world(t);
+  const ann = {'user.id': 'ann'};
+  w.firstCrashes = [crash('e1', 0, ann)];
+  assert.equal((await w.check()).events.length, 1);
+  Object.assign(w, {status: 'resolved', activity: [{type: 'set_resolved', dateCreated: new Date(START - DAY).toISOString()}]});
+  w.later();
+  assert.equal((await w.check()).events.length, 1, 'solved before this one was told, so it is not about this one');
+  w.activity = [{type: 'set_resolved', dateCreated: new Date(w.time).toISOString()}];
+  w.later();
+  assert.deepEqual((await w.check()).events, []);
+  // From before it was solved, and sent only now.
+  w.firstCrashes = [crash('e2', MINUTE, ann), crash('e1', 0, ann)];
+  w.later();
+  assert.deepEqual((await w.check()).events, []);
+  w.firstCrashes = [crash('e3', -30 * MINUTE, ann), ...w.firstCrashes];
+  w.later(31 * MINUTE);
+  assert.deepEqual((await w.check()).events.map(e => e.key.split(':').at(-1)), ['e3']);
 });
 
 test('one person crashing over and over is told once, everybody else apart, though the phones are the same', async t => {
@@ -240,9 +260,9 @@ test('a job that fails every night is told as rising once, not every night', asy
 test('anvil containers, sign-in, payments and medicine are told however old, a signed-in route is not sign-in', async t => {
   const w = await world(t);
   w.production = [
-    issue('F-1', {title: 'anvil: container jobs-worker-staging-1 is restarting', logger: 'anvil-health'}),
+    issue('F-1', {title: 'anvil: container mill-staging-1 is restarting', logger: 'anvil-health'}),
     issue('A-1', {culprit: 'POST /api/auth/apple'}), issue('M-1', {title: 'Checkout paid twice'}), issue('R-1', {title: 'Medication list failed'}),
-    issue('X-1', {title: '[pages/api/auth/basic/event/comments] Failed to list'}),
+    issue('X-1', {title: '[pages/api/garden/list/notes] Failed to list'}),
   ];
   const {events} = await w.check();
   assert.deepEqual(events.map(e => e.key.split(':')[3]), ['F-1', 'A-1', 'M-1', 'R-1']);
@@ -262,11 +282,11 @@ test('a release is named as the cause only of errors from where it went and the 
   const w = await world(t);
   const app = {project: {slug: 'walnut-app'}};
   const api = {project: {slug: 'walnut-api'}};
-  w.releasing = [{kind: 'deploy', what: 'staging --sha e553e603'}, {kind: 'jobs', what: 'prod'}];
+  w.releasing = [{kind: 'deploy', what: 'staging --sha d4e5f6a7'}, {kind: 'jobs', what: 'prod'}];
   w.production = [fresh('P-APP', app), fresh('P-API', api), fresh('P-JOBS', {...api, title: '[jobs-worker] Job attempt failed'})];
   w.staging = [
     fresh('S-API', api), fresh('S-APP', app), fresh('S-JOBS', {...api, title: '[jobs-worker] Job attempt failed'}),
-    fresh('S-ANVIL', {...api, logger: 'anvil-health', title: 'anvil: container walnut-checker-server-staging-1 is restarting'}),
+    fresh('S-ANVIL', {...api, logger: 'anvil-health', title: 'anvil: container walnut-lamp-staging-1 is restarting'}),
   ];
   await w.check();
   w.releasing = [];

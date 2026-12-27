@@ -13,7 +13,7 @@ const DELIVERY = 'Did delivery 10480 arrive complete, all 12 pots? I need to kno
 
 export const CASES = [
   {
-    name: 'Kim answered in the same mail thread the day after', what: "Reply to Milo's Dec 17 API answers, including whether ORB has a plant-number lookup", who: 'Milo Tarn',
+    name: 'Kim answered in the same mail thread the day after', what: "Reply to Milo's Dec 17 mail about seeds, including whether ORB has a plant-number lookup", who: 'Milo Tarn',
     mail: {'API questions': [['17 12:17', 'Milo Tarn', REPLY, {asks: true}], ['18 10:02', 'Kim', 'Hi Milo, yes: GET /plants/items?number= gives the plant for a number. Your other answers work for us, go ahead with the photos.']]},
     says: ['settled', 'GET /plants/items', 'answered'], expect: 'settled', proof: 'You answered by mail on Dec 18',
   },

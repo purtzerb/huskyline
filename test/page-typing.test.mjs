@@ -228,6 +228,58 @@ test('Needs: an answered or snoozed card leaves although its button still has th
   }
 });
 
+test('Needs: one tap answers and the card goes at once; not sent, it comes back and says so; sent, the minute runs under Being done', async () => {
+  const lists = {open: [item('a', {kind: 'approval', accepts: 'Yes', choices: ['Yes', 'No'], covers: {}})], ready: [], snoozed: [], history: [], doing: [], doneToday: [], count: 1};
+  const posts = [];
+  let answer;
+  const needs = await open('needs.html', (path, body) => {
+    if (path === '/api/needs') return lists;
+    posts.push([path, body]);
+    if (path === '/needs/once') return answer();
+    if (path === '/needs/answer') Object.assign(lists, {open: [], count: 0, doing: [{...item('a'), answer: {choice: 'Yes'}, stand: {state: 'lead', says: 'The lead has it', hold: {until: Date.now() + 48_500, submission: body.submission}}}]});
+    return {};
+  });
+  const accept = () => needs.$('open').all('button').find(b => b.textContent === 'Accept').onclick();
+  answer = () => { throw new Error('no net'); };
+  accept();
+  assert.equal(needs.$('open').children.length, 0, 'gone in the same moment');
+  await settle();
+  assert.deepEqual([needs.$('open').children.length, needs.$('toast').textContent, needs.$('undo').hidden], [1, 'Your answer was not sent. The question is back on the list.', true]);
+  answer = () => ({once: 'v1'});
+  accept();
+  await settle();
+  const sent = posts.at(-1)[1];
+  assert.deepEqual([posts.map(([path]) => path), sent.once, sent.choice, sent.submission === lists.doing[0].stand.hold.submission], [['/needs/once', '/needs/once', '/needs/answer'], 'v1', 'Yes', true]);
+  assert.match(needs.$('doing').all('p')[1].textContent, /^Starts in 0:4[78] · Walnut$/);
+  await needs.$('doing').all('button').find(b => b.textContent === 'Undo').onclick();
+  assert.deepEqual(posts.at(-1), ['/needs/undo', {submission: sent.submission, id: 'a'}]);
+});
+
+test('Needs: on the days off one tap puts a thing or its whole project off, and both can be undone', async () => {
+  const work = [{project: 'ORB', label: 'Monday', direct: true, until: '2099-01-05T16:00:00.000Z', open: 2}];
+  const lists = {open: [item('a', {project: 'ORB', work: 'ORB'}), item('b', {project: 'Walnut'})], ready: [], snoozed: [], history: [], count: 2, work, putOff: []};
+  const posts = [];
+  const needs = await open('needs.html', (path, body) => {
+    if (path === '/api/needs') return lists;
+    posts.push([path, body.until && new Date(body.until).toISOString()]);
+    return {said: 'Until Monday'};
+  });
+  const [a, b] = needs.$('open').children.map(c => c.all('button').map(n => n.textContent));
+  assert.ok(a.includes('Monday') && a.includes('All ORB until Monday'));
+  assert.ok(!b.includes('Monday') && b.includes('Next week'));
+  await needs.$('open').all('button').find(n => n.textContent === 'Monday').onclick();
+  assert.deepEqual([needs.$('undo').hidden, needs.$('undo-text').textContent], [false, 'Until Monday']);
+  await needs.$('days-off').all('button')[0].onclick();
+  assert.deepEqual(posts, [['/needs/snooze', work[0].until], ['/needs/put-off', work[0].until]]);
+
+  lists.open = [];
+  lists.snoozed = [{...item('a', {project: 'ORB'}), snoozedUntil: 1, heldBy: 'ORB'}];
+  lists.putOff = [{project: 'ORB', things: 1, day: 'Monday', until: 1}];
+  await needs.poll();
+  assert.equal(needs.$('put-off').all('summary')[0].textContent, '1 ORB thing waits until Monday');
+  assert.equal(needs.$('snoozed-box').hidden, true);
+});
+
 test('Todos: the field to add one keeps the keyboard through a refresh, and its words outlive a reload', async () => {
   const list = {area: 'Walnut', addTo: 'Now', items: [], repos: [], changedAt: 1};
   const answers = path => ({'/api/todos': [list], '/api/work': {chats: [], copies: []}, '/api/tasks': {}})[path] ?? {};

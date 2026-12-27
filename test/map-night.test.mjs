@@ -21,8 +21,8 @@ test('every bullet, row and paragraph is a fact with a date, and old ones are du
 });
 
 test('only real paths count: not patterns, web addresses or places on another machine', () => {
-  const text = '`src/a.ts:12` `M/shop/README.md` `mem:adm/note.md` `hermes:~/x.yml` `origin/main` `/api/v1/x.json` `https://a.example/b.md` `docs/*.md` `npm run fix`';
-  assert.deepEqual(pathsIn(text), ['src/a.ts', 'M/shop/README.md', 'mem:adm/note.md']);
+  const text = '`src/a.ts:12` `O/shop/README.md` `mem:adm/note.md` `hermes:~/x.yml` `origin/main` `/api/v1/x.json` `https://a.example/b.md` `docs/*.md` `npm run fix`';
+  assert.deepEqual(pathsIn(text), ['src/a.ts', 'O/shop/README.md', 'mem:adm/note.md']);
 });
 
 test('a runbook that names secrets without holding them is still readable', () => {
@@ -189,7 +189,7 @@ test('logins, addresses, ports and phone numbers never get into the map, and sec
   await w.note('Email goes through Postmark.');
   for (const text of [
     'the password is correcthorsebattery', 'login: admin / hunter2secret', 'the box is [2001:db8::17]:8443',
-    'get in with ssh root@anvil', 'call (541) 555-0134',
+    'get in with ssh root@anvil', 'call (555) 555-0134',
   ]) {
     w.add(`- ${text} (\`shop/README.md\`) ✓2027-01-04`);
     assert.match((await w.night.run()).result, /private/, text);

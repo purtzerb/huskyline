@@ -12,6 +12,11 @@ function words.trim(text: string?): string
 end
 
 --- "today 14:05", "Fri, Dec 25, 14:05"
+--- The time of day in milliseconds. It goes on while the Mac or the phone sleeps, which `tern.now()` does not.
+function words.now(): number
+	return os.time() * 1000
+end
+
 function words.when(ms: number): string
 	local at = os.date("*t", ms // 1000)
 	local now = os.date("*t")

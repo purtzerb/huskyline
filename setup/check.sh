@@ -21,7 +21,7 @@ look() { # name, program, the words that print its version
   if command -v "$2" > /dev/null 2>&1; then there "$1" "$("$2" $3 2> /dev/null | head -1)"; else missing "$1" "$4"; fi
 }
 
-[ "$(uname)" = Darwin ] || { echo 'This is not a Mac, and Huskyline needs one.' >&2; exit 1; }
+[ "$(uname)" = Darwin ] || { echo 'This is not a Mac. Huskyline runs only there so far; omp and Tern run on Windows and Linux too.' >&2; exit 1; }
 there mac "macOS $(sw_vers -productVersion), $(uname -m), $(($(/usr/sbin/sysctl -n hw.memsize) / 1073741824)) GB memory, $(df -g "$HOME" | awk 'NR==2 {print $4}') GB free"
 if xcode-select -p > /dev/null 2>&1; then there tools "git and Apple's command line tools"; else missing tools "Apple's command line tools (git)"; fi
 look homebrew brew --version 'installs the rest'
@@ -46,6 +46,7 @@ if command -v op > /dev/null 2>&1; then
   if security find-generic-password -s huskyline-op-agents > /dev/null 2>&1; then there 1password 'the command, and a token for agents in the Keychain'; else missing 1password 'a token for agents'; fi
 else missing 1password 'the op command'; fi
 if [ -f "$settings/config.json" ]; then there huskyline "settings in $settings"; else missing huskyline "sh $root/install.sh"; fi
+if [ -d "$settings/.git" ] && git -C "$settings" remote get-url origin > /dev/null 2>&1; then there copy 'the settings have a copy on GitHub; check that it is private'; else missing copy 'a private copy of the settings on GitHub, only if you want one'; fi
 if [ -f "$settings/lead/rules.md" ] && grep -q '^## How to talk' "$settings/lead/rules.md"; then there talk 'rules from the first talk'; else missing talk 'the first talk with the lead'; fi
 
 echo

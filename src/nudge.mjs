@@ -56,7 +56,8 @@ export const createNudges = ({folder = DATA_DIR, agents, waits = () => false, no
       if (!still(a)) return false;
       if (waits(a)) return true;
       const t = before(a);
-      if (!t) return now() - a.lastAt < STILL + NOBODY_ASKED;
+      // One whose wait was over long after its last word is due from then on.
+      if (!t) return a.dueAt ? now() - a.dueAt < NOBODY_ASKED : now() - a.lastAt < STILL + NOBODY_ASKED;
       if (t.failed) return false;
       return t.sentAt ? now() - t.sentAt < HELPS_WITHIN : now() - t.at < SENDING;
     },

@@ -2,7 +2,9 @@
 
 Paste this line into a fresh chat with omp or Claude Code:
 
-> Clone https://github.com/purtzerb/huskyline to ~/huskyline unless it is there, read ~/huskyline/setup/AGENT.md, and set me up. One step at a time.
+> Read https://raw.githubusercontent.com/purtzerb/huskyline/main/setup/AGENT.md and set up Huskyline with me, one step at a time.
+
+You need no GitHub account and no key for that: the repository is public. A GitHub account comes later, if you want a private copy of your settings.
 
 No agent yet? Open Terminal, run `curl -fsSL https://omp.sh/install | sh`, then `omp`, type `/login` and choose the plan you have. Then paste the line.
 
@@ -17,13 +19,14 @@ You can stop at any point. The same line in another chat picks up where you left
 
 ## What you need
 
-- A Mac with macOS. It was made on a large one (128 GB); it also allows for smaller ones, but that has only been tried by simulating one.
+- A Mac with macOS. **Not Windows and not Linux, yet:** omp and Tern run there, Huskyline does not.
+  Huskyline was made on a large one (128 GB); it also allows for smaller ones, but that has only been tried by simulating one.
 - An hour or two in which you can answer now and then. Nobody has measured it on a new Mac yet. The downloads and the sign-ins take most of it.
 - A plan for one AI model. **One is enough to begin.**
 
 ## What it costs
 
-Huskyline, omp and Tern cost nothing. The models and 1Password do. As the makers' pages said on December 25, 2026, in dollars a month, without tax. Look again before you buy:
+Huskyline, omp, Tern and a GitHub account cost nothing. The models and 1Password do. As the makers' pages said on December 25, 2026, in dollars a month, without tax. Look again before you buy:
 
 | | Smallest that works | More |
 |---|---|---|

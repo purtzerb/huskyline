@@ -69,6 +69,7 @@ const world = (t, start = at('08:00')) => {
         if (w.refuses(input)) throw new Error('The list cannot take it');
         w.reminded.push([input, about]);
       },
+      awayFor: async () => null,
     },
     releases: async () => w.releases,
     outcome: async () => ({shipped: w.shipped}),
@@ -423,7 +424,7 @@ test('a wake in whose middle Kim wrote is not told as unfinished', async t => {
 
 test('a release without its tag is no failure while it still runs in another process, nor in the minutes after', async t => {
   const w = world(t, at('10:00'));
-  const release = pid => ({kind: 'promote', pid, minutes: 1, what: '7fe048c0 --yes'});
+  const release = pid => ({kind: 'promote', pid, minutes: 1, what: 'c3d4e5f6 --yes'});
   w.shipped = false;
   w.releases = [release(5), release(6)];
   await w.engine.tick();

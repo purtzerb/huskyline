@@ -4,6 +4,7 @@ import {readJsonFile, writePrivate} from './files.mjs';
 import {pageKey, sameKey} from './needs-server.mjs';
 import {wordsIn} from './names.mjs';
 import {DATA_DIR, OWNER, OWNS} from './util.mjs';
+import {offered} from './offered.mjs';
 
 /**
  * What the owner needs next, prepared before they ask: the next meeting with who is there and what is open between them, a new crash
@@ -202,6 +203,7 @@ export const createReady = ({folder = DATA_DIR, meetings, store, crashes, naming
       return {facts};
     },
   };
+  offered('/ready/', PANE);
 
   return {
     list,

@@ -2,7 +2,7 @@
 
 ## Before
 
-macOS, git and Node 22.13 or newer (`brew install node`). For the lead chat, also omp; for panes and starting at login, also Tern.
+macOS, git (`xcode-select --install`) and Node 22.13 or newer (`brew install node`). Not Windows, not Linux. For the lead chat, also omp; for panes and starting at login, also Tern.
 
 ## Install
 

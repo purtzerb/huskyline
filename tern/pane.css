@@ -1,0 +1,274 @@
+/* The frame of the pane (panes/shell.luau). Tern uses this sheet where the pane is looked at, on an attached phone too, so each
+   screen gets its own layout at the same time. Without it all stays usable: the tabs stand on top and the whole pane scrolls. */
+
+/* Each page scrolls by itself, under the line on top, and so keeps its place while another one is shown. It takes all that is left
+   down to what stands at the bottom, however little is on it, with nothing in between: Tern's own box ends where its content does,
+   and there is a rim below the whole. */
+.sf-main:has(> [data-role='huskyline.page']) {
+	padding-bottom: 0px;
+}
+.sf-main > [data-role='huskyline.page'] {
+	flex: 1 1 0px !important;
+	min-height: 0px !important;
+	overflow: hidden;
+}
+[data-role='huskyline.page'] > .sf-scroll-view {
+	flex: 1 1 0px !important;
+}
+
+/* What stays in reach while a page scrolls: the way back, and the field that looks through a long list. */
+[data-role='huskyline.stay'] {
+	position: sticky;
+	top: 0px;
+	z-index: 2;
+	padding: 4px 0;
+	background: var(--bg-3);
+	/* Also over the strip above it, where the page shows through. */
+	box-shadow: 0 -12px 0 var(--bg-3);
+}
+
+/* Tern does not draw what is far away from its place in a long page. */
+[data-role='huskyline.stay'],
+[data-role='huskyline.stay'] * {
+	content-visibility: visible !important;
+}
+
+/* Where a way up or down ends. It takes no room: the space between two parts of a page is taken back. */
+[data-role='huskyline.page'] > .sf-scroll-view > :is([data-role='huskyline.mark'], [data-role='huskyline.mark.glide']) {
+	position: relative;
+	flex: none;
+	height: 0px;
+	margin-bottom: -16px;
+	pointer-events: none;
+	content-visibility: visible !important;
+}
+[data-role='huskyline.page'] > .sf-scroll-view > :is([data-role='huskyline.mark'], [data-role='huskyline.mark.glide']):last-child {
+	margin: -16px 0 0;
+}
+/* 560 pixels are a glide of 390 ms in Tern. */
+[data-role='huskyline.near'],
+[data-role='huskyline.near.end'] {
+	position: absolute;
+	top: 560px;
+	width: 8px;
+	height: 8px;
+}
+[data-role='huskyline.near.end'] {
+	top: auto;
+	bottom: 560px;
+}
+[data-role='huskyline.page']:has([data-role='huskyline.mark.glide']) > .sf-scroll-view {
+	scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-role='huskyline.page'] > .sf-scroll-view {
+		scroll-behavior: auto !important;
+	}
+}
+
+/* The way to the top, one for every page and always at the same place. It comes once the page is 1200 pixels down, about one and a half
+   screens of a phone, and stays until it is nearer to the top than 400. Tern tells a program only where a page rests, so all of it
+   is here: how far the page is makes the box around it a pixel or two wider, and that gives `huskyline-show` a name and lets it run. What
+   has run stays as it is, however the page moves, until the name goes. */
+.sf-main:has(> [data-role='huskyline.up']) {
+	position: relative;
+	/* Only the page scrolls: a drag beside it moves nothing. */
+	overflow: clip !important;
+	timeline-scope: --huskyline-page;
+}
+[data-role='huskyline.page']:not(.sf-hidden) > .sf-scroll-view {
+	scroll-timeline-name: --huskyline-page;
+}
+[data-role='huskyline.up'] {
+	position: absolute !important;
+	right: 2px;
+	bottom: 6px;
+	z-index: 3;
+	width: 44px;
+	/* It takes no taps while there is no button. */
+	height: 0px;
+	container: huskyline-up / inline-size;
+	animation: huskyline-place linear both;
+	animation-timeline: --huskyline-page;
+	animation-range: 0px 2000px;
+}
+[data-role='huskyline.up.shown'] {
+	position: absolute;
+	right: 0px;
+	bottom: 0px;
+	height: 0px;
+	opacity: 0;
+	visibility: hidden;
+}
+@container huskyline-up (min-width: 45px) {
+	[data-role='huskyline.up.shown'] {
+		animation: huskyline-show 150ms ease-out both paused;
+	}
+}
+@container huskyline-up (min-width: 46px) {
+	[data-role='huskyline.up.shown'] {
+		animation-play-state: running;
+	}
+}
+[data-role='huskyline.up.shown'] .sf-button {
+	width: 44px !important;
+	height: 44px !important;
+	padding: 0 !important;
+	justify-content: center;
+	border-radius: 22px;
+	background: var(--bg-6);
+	backdrop-filter: blur(14px);
+	box-shadow: 0 0 0 1px var(--l2), 0 4px 14px rgb(0 0 0 / 25%);
+}
+@keyframes huskyline-place {
+	0%,
+	20% {
+		width: 44px;
+		opacity: 0;
+	}
+	20.01% {
+		width: 45px;
+	}
+	/* On the way back it goes softly. */
+	24% {
+		opacity: 1;
+	}
+	60% {
+		width: 45px;
+	}
+	60.01%,
+	100% {
+		width: 46px;
+		opacity: 1;
+	}
+}
+@keyframes huskyline-show {
+	from {
+		height: 0px;
+		opacity: 0;
+		visibility: hidden;
+	}
+	1% {
+		height: 44px;
+		visibility: visible;
+	}
+	to {
+		height: 44px;
+		opacity: 1;
+		visibility: visible;
+	}
+}
+/* At the end nothing stays covered. On a short page it reaches down to the end of the box and half a pixel on, too little for a scroll
+   bar: so a finger can pull that page from anywhere as well. */
+[data-role='huskyline.page'] > .sf-scroll-view::after {
+	content: '';
+	flex: 1 0 36px;
+	position: relative;
+	top: 0.5px;
+}
+
+/* The one place to write in: a rounded field, a round button beside its last line. */
+[data-role='huskyline.say'] {
+	min-height: 36px;
+	padding: 8px 14px !important;
+	border-radius: 18px !important;
+}
+[data-role='huskyline.send'] {
+	flex: none !important;
+	width: 36px !important;
+	height: 36px !important;
+	padding: 0 !important;
+	border-radius: 18px !important;
+	justify-content: center;
+}
+html.tn-phone [data-role='huskyline.say'] {
+	min-height: 44px;
+	padding: 12px 16px !important;
+	border-radius: 22px !important;
+}
+/* As large as a thumb needs it, and no larger with large text: the room is for the words. */
+html.tn-phone [data-role='huskyline.send'] {
+	width: min(44px, 12.2vw) !important;
+	height: min(44px, 12.2vw) !important;
+	border-radius: 22px !important;
+}
+/* While they write on a phone: see `pages` in panes/shell.luau. The words let a finger through to the field behind them; what
+   does something with a tap keeps it. */
+#panel.ph-typing .sf-hidden[data-role='huskyline.behind.page'] {
+	display: flex !important;
+	position: absolute;
+	inset: 0px;
+	z-index: 0;
+	opacity: 0;
+}
+#panel.ph-typing [data-role='huskyline.catch'] {
+	flex: 1 1 auto !important;
+}
+#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view {
+	pointer-events: none;
+}
+#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view :is(button, a, .sf-swipe, .sf-act, .sf-link, .sf-editor, .sf-input, .sf-section-head, [role='button'], [role='tab'], [data-role='huskyline.catch']) {
+	pointer-events: auto;
+}
+#panel.ph-typing [data-role='huskyline.page'] > .sf-scroll-view :is(button, a, .sf-swipe, .sf-act:not([data-role='huskyline.behind.page']), .sf-link, .sf-input, .sf-section-head, [role='button'], [role='tab']) {
+	position: relative;
+	z-index: 1;
+}
+#panel.ph-typing .sf-hidden[data-role='huskyline.down'] {
+	display: flex !important;
+	flex: none !important;
+	width: min(36px, 10vw) !important;
+	height: min(44px, 12.2vw) !important;
+	padding: 0 !important;
+	justify-content: center;
+}
+
+/* While they write nothing may lie over the words. */
+#panel.ph-typing [data-role='huskyline.up'] {
+	display: none !important;
+}
+
+/* On a phone the tabs are a bar at the bottom, like in any app. */
+html.tn-phone [data-role='huskyline.tabs'] {
+	display: none !important;
+}
+html.tn-phone .sf-hidden[data-role='huskyline.bar'] {
+	display: flex !important;
+	padding-top: 6px;
+	box-shadow: 0 -1px 0 var(--l1);
+}
+/* Over the keyboard there is no room for it. */
+html.tn-phone #panel.ph-typing .sf-hidden[data-role='huskyline.bar'] {
+	display: none !important;
+}
+html.tn-phone [data-role='huskyline.bar'] > .sf-col {
+	min-height: 46px;
+	justify-content: center;
+}
+/* Its words keep to their place with large text, as in every app: seven of them fit 360 points. */
+html.tn-phone [data-role='huskyline.bar'] .sf-text {
+	font-size: min(11px, 3.1vw);
+	line-height: 15px;
+	letter-spacing: 0;
+}
+
+/* What raises the keyboard of a phone: a field over the button that brings up another one, see `raising` in panes/shell.luau. */
+[data-role='huskyline.raising'] {
+	position: relative;
+}
+.sf-hidden[data-role='huskyline.raise'] {
+	display: flex !important;
+	position: absolute;
+	inset: 0px;
+	z-index: 1;
+	min-height: 0px;
+	opacity: 0;
+	cursor: pointer;
+}
+/* Under a window it must not catch a tap that is meant for the window, and what stays on top goes under it as well. */
+.sf-covered .sf-hidden[data-role='huskyline.raise'] {
+	display: none !important;
+}
+.sf-covered [data-role='huskyline.stay'] {
+	z-index: 0;
+}

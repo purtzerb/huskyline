@@ -28,13 +28,13 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
   for (const folder of ['home', 'config', 'fix/tern', 'fix/tern-plugins/fixtures', 'shots']) mkdirSync(join(dir, folder), {recursive: true});
   // Tern 1.0.1 loads no plugin of ours without a window, except from where its own test plugins would be.
   for (const [name, folder] of [['huskyline', plugin], ['faker', join(ROOT, 'test/fixtures/faker')]]) writeFileSync(join(dir, `fix/tern-plugins/fixtures/${name}.path`), `${folder}\n`);
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, ...(typeof config === 'function' ? config(dir) : config)}));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, yesOnPage: 'counts', ...(typeof config === 'function' ? config(dir) : config)}));
   writeFileSync(join(dir, 'last-tidy.json'), JSON.stringify({at: Date.now()}));
   await prepare?.(dir);
   const port = await freePort();
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('TERN'))),
-    HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TERN: '/usr/bin/false', FAKED: join(dir, 'faked'),
+    HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_TAPPER: process.execPath, HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TERN: '/usr/bin/false', FAKED: join(dir, 'faked'),
   };
   const started = [];
   const own = {...env, ...(typeof more === 'function' ? more(dir) : more)};
@@ -136,6 +136,28 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
     if (!reply.ok) throw new Error(`${line}: ${reply.error}`);
     return reply;
   };
+  const hit = ([x, y, w, h]) => tell(`${phone ? 'touch tap 1' : 'click'} ${Math.round(x + w / 2)} ${Math.round(y + h / 2)}`);
+  /** Whether it is in what stands at the bottom, and not in the page behind that. */
+  const standsBelow = async at => (await tell("tree .sf-dock .sf, [data-role='huskyline.ways'] .sf")).nodes.some(n => n.rect.join() === at.rect.join());
+  /** Presses what `find` gives of the screen. Whoever has it above or below their phone's screen scrolls there first. */
+  const reach = async find => {
+    // Below this stands what does not scroll, as does the line on top.
+    const tops = phone && (await tell("tree .sf-dock, [data-role='huskyline.ways']")).nodes.map(n => n.rect[1]);
+    const foot = phone && (tops.length ? Math.min(...tops) : 800);
+    for (let i = 0; ; i++) {
+      // Tern draws nothing that is far out of sight: a drag went past it on a long page, so it is above.
+      const at = (await find()) ?? (i ? {rect: [0, -1000, 0, 0]} : undefined);
+      const middle = at.rect[1] + at.rect[3] / 2;
+      if (!phone || (middle > 60 && middle < foot) || (middle > foot && middle < 805 && await standsBelow(at)) || i === 12) return hit(at.rect);
+      const [from, to] = middle > 60 ? [560, 260] : [260, 560];
+      for (const line of [`touch down 1 ${width / 2} ${from}`, `touch move 1 ${width / 2} ${to} steps 8`, `touch up 1 ${width / 2} ${to}`, 'wait 900']) await tell(line);
+    }
+  };
+  /** A click, and on a phone a finger: a click there counts as typing, and the bar at the bottom goes for the keyboard. */
+  const tap = selector => {
+    if (!phone) return tell(`click "${selector}"`);
+    return reach(async () => (await tell(`tree ${selector}`)).nodes[0]);
+  };
   /** Tern cuts the text of each element short, so all of them are asked for. */
   const drawn = async () => (await tell('tree .sf')).nodes.map(n => `${n.text ?? ''}${n.value ?? ''}`).join('\n');
   const node = key => `[data-id$='${key}']`;
@@ -150,18 +172,23 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
       await until(async () => (await tell(`tree ${node(key)}`)).nodes.length > 0, `${key} is there`).catch(async error => {
         throw new Error(`${error.message}\n${(await drawn()).slice(0, 4000)}`);
       });
-      await tell(`click "${node(key)}"`);
+      await tap(node(key));
     },
+    /** Presses what stands there: [x, y, width, height]. */
+    hit,
+    reach,
     /** Goes to a tab, or to what stands below it: `jobs/done`, `machine`. */
     tab: async id => {
-      await tell(`click "${node(`tabs.${id}`)}"`);
+      // On a phone they are the bar at the bottom, which is back as soon as the keyboard is away.
+      const there = node(`${phone ? 'bar' : 'tabs'}.${id}`);
+      if (phone) await until(async () => (await tell(`tree ${there}`)).nodes.length > 0, `the bar with ${id}`);
+      await tap(there);
       // What stands below it follows a moment later.
       await new Promise(done => setTimeout(done, 200));
       await tell('wait 100');
     },
     sub: async label => {
-      const [x, y, w, h] = (await until(async () => (await tell(`tree [data-id*='subs.']`)).nodes.find(n => n.text === label), `a sub-tab ${label}`)).rect;
-      await tell(`click ${Math.round(x + w / 2)} ${Math.round(y + h / 2)}`);
+      await hit((await until(async () => (await tell(`tree [data-id*='subs.']`)).nodes.find(n => n.text === label), `a sub-tab ${label}`)).rect);
       await new Promise(done => setTimeout(done, 100));
     },
     lose: pattern => (lost = pattern),

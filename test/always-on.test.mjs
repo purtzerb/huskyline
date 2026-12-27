@@ -148,7 +148,7 @@ test('another program on the port is told apart from a server of ours', async t 
 test('the listener lasts exactly as long as whoever started it holds it open', {timeout: 20_000}, async t => {
   const folder = temp(t);
   const fake = join(folder, 'tern');
-  writeFileSync(fake, `#!/bin/sh\necho $$ > '${folder}/pid'\nexec sleep 60\n`, {mode: 0o700});
+  writeFileSync(fake, `#!/bin/sh\necho $$ > '${folder}/pid'\necho "$@"\nexec sleep 60\n`, {mode: 0o700});
   const alive = pid => {
     try {
       return process.kill(pid, 0);
@@ -157,7 +157,8 @@ test('the listener lasts exactly as long as whoever started it holds it open', {
     }
   };
   const listener = async () => {
-    const wrapper = spawn('/bin/sh', [join(ROOT, 'tern-server/hold.sh'), fake], {stdio: ['pipe', 'ignore', 'ignore']});
+    const wrapper = spawn('/bin/sh', [join(ROOT, 'tern-server/hold.sh'), fake], {stdio: ['pipe', 'pipe', 'ignore']});
+    wrapper.stdout.once('data', line => assert.equal(String(line), 'events --filter client_connected\n', 'what it says is passed on'));
     const ended = new Promise(done => wrapper.on('exit', done));
     while (!existsSync(join(folder, 'pid')) || !readFileSync(join(folder, 'pid'), 'utf8').endsWith('\n')) await new Promise(r => setTimeout(r, 20));
     const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'));

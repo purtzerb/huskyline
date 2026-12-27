@@ -9,7 +9,8 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA_DIR = process.env.HUSKYLINE_DATA ?? join(HOME, '.local/state/huskyline');
 export const PORT = Number(process.env.HUSKYLINE_PORT ?? 4737);
 export const BASE_URL = `http://127.0.0.1:${PORT}`;
-export const TERN = process.env.HUSKYLINE_TERN ?? '/Applications/Tern.app/Contents/MacOS/tern';
+/** Tern's installer takes the home folder's Applications where the Mac's own cannot be written. */
+export const TERN = process.env.HUSKYLINE_TERN ?? join(existsSync('/Applications/Tern.app') || !existsSync(join(HOME, 'Applications/Tern.app')) ? '/' : HOME, 'Applications/Tern.app/Contents/MacOS/tern');
 /** How a chat calls Huskyline. */
 export const WB = `node ${ROOT}/src/cli.mjs`;
 
@@ -39,6 +40,8 @@ export const APP_NAME = SETTINGS.appName ?? 'Huskyline';
 const STORED = 'Huskyline';
 const STORED_NAME = new RegExp(`(?<!\\b(?:project|called) )\\b${STORED}\\b(?! (?:reader|Mail)\\b)`, 'g');
 export const shown = text => text.replace(STORED_NAME, () => APP_NAME);
+/** A page as it is sent: with what every page has (`web/name.js`). */
+export const dressed = html => html.replace('</title>', `</title>\n<script src="/name.js" data-name="${encodeURIComponent(APP_NAME)}"></script>`);
 const CALLED = new Set([APP_NAME, 'Husky', 'Huskyline'].map(n => n.toLowerCase()));
 /** A project named the way they call it is the one that is stored. */
 export const storedName = name => (typeof name === 'string' && CALLED.has(name.trim().toLowerCase()) ? STORED : name);
@@ -79,7 +82,7 @@ const BIN = [join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', jo
 /** A program by its full path. One started at login has a short PATH, so the usual folders are looked in first. */
 export const program = name => BIN.map(folder => join(folder, name)).find(existsSync) ?? (name === 'node' ? process.execPath : name);
 
-/** Only name, folders and repos are needed. `extraRepos` are copied for a batch only when picked; `demos` is where videos go; `liveUnknown` names repos whose copies are never removed unasked; `branches` say where each repo is live and what is next: `tags` begin the names of its production releases, `errors` says where its errors are seen and `back` how a release is taken back; `workers` are parts of a repo that go out on their own, by tags; `data` marks the project whose database `huskyline dataPlan` changes; `switches` is the file of one repo that says what each feature switch is for; `ships` names what else goes live for it: `repos` no batch copies, and `hosts` reached by ssh. */
+/** Only name, folders and repos are needed. `extraRepos` are copied for a batch only when picked; `demos` is where videos go; `liveUnknown` names repos whose copies are never removed unasked; `branches` say where each repo is live and what is next: `tags` begin the names of its production releases, `errors` says where its errors are seen and `back` how a release is taken back; `workers` are parts of a repo that go out on their own, by tags; `workDays` are the days somebody works on it, like "weekdays", so that its questions can wait until they begin again; `data` marks the project whose database `huskyline dataPlan` changes; `switches` is the file of one repo that says what each feature switch is for; `ships` names what else goes live for it: `repos` no batch copies, and `hosts` reached by ssh. */
 export const loadConfig = (file = CONFIG) => {
   if (!existsSync(file)) throw new Error(`Huskyline is not set up yet: there is no ${file}. Run: ${ROOT}/install.sh`);
   const {areas = []} = JSON.parse(readFileSync(file, 'utf8'));
@@ -97,6 +100,18 @@ export const loadConfig = (file = CONFIG) => {
     workers: a.workers?.map(w => ({...w, repo: expand(w.repo)})),
     tidy: a.tidy && {...a.tidy, testRuns: a.tidy.testRuns?.map(expand)},
   }));
+};
+
+/** The lists of todos: those of the projects, and the one for this tool itself, when `ownList` in the settings says where it is. */
+export const withOwnList = (areas, own = SETTINGS.ownList) => [
+  ...areas,
+  ...(own && !areas.some(a => a.name === STORED) ? [{name: STORED, about: 'This tool itself.', addTo: 'TODO', ...own, todo: expand(own.todo), tasks: join(TASKS, 'huskyline'), folders: [], repos: [ROOT], extraRepos: []}] : []),
+].filter(a => a.todo);
+/** The list of that name, or what there is instead. */
+export const listNamed = (name, lists) => {
+  const found = lists.find(a => a.name === name);
+  if (!found) throw new Error(`There is no todo list for "${name}". There ${lists.length ? `are lists for: ${lists.map(a => a.name).join(', ')}` : 'is none yet'}`);
+  return found;
 };
 
 export const run = (command, args, {allowFailure = false, timeout = 60_000, cwd, env} = {}) =>

@@ -29,6 +29,11 @@ function memory.parts()
 	return { { id = "person", label = "People" }, { id = "goal", label = "Goals" }, { id = "topic", label = "Topics" } }
 end
 
+--- The page that is open over the list, if any.
+function memory.inner(vs): string?
+	return vs.open
+end
+
 --- Nothing private stays behind.
 function memory.leave(vs)
 	vs.shown = {}
@@ -159,7 +164,7 @@ local function goes_with(page): any
 end
 
 local function page_view(vs, h): { any }
-	local back = ui.button(if vs.part == "person" then "People" elseif vs.part == "goal" then "Goals" else "Topics", { key = "back", icon = "arrow-left", variant = "quiet", actions = { click = "open=" } })
+	local back = ui.node("row", { key = "back-row", role = "huskyline.stay" }, { ui.button(if vs.part == "person" then "People" elseif vs.part == "goal" then "Goals" else "Topics", { key = "back", icon = "arrow-left", variant = "quiet", actions = { click = "open=" } }) })
 	local page = vs.page
 	if not page then
 		return { back, if vs.trouble then words.plain(vs.trouble) else ui.node("skeleton", { key = "wait", shape = "rows", rows = 5 }) }
@@ -280,7 +285,7 @@ function memory.view(vs, h): { any }
 	else
 		local topics = vs.part == "topic"
 		local list = if topics then vs.tree else vs.lists[vs.part]
-		nodes = { h.head("Memory", nil, { h.refresh() }), h.field("find-memory", { one = true, icon = "search", placeholder = "Find a name" }) }
+		nodes = { h.head("Memory", nil, { h.refresh() }), ui.node("col", { key = "find", role = "huskyline.stay" }, { h.field("find-memory", { one = true, icon = "search", placeholder = "Find a name" }) }) }
 		if not list then
 			table.insert(nodes, if vs.problem then words.plain(vs.problem) else ui.node("skeleton", { key = "wait", shape = "rows", rows = 5 }))
 		else

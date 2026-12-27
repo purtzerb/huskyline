@@ -25,7 +25,7 @@ const CONFIG = {me: {name: 'Kim'}, features: Object.fromEntries(Object.keys(FEAT
   },
   {
     name: 'ORB', folders: ['~/orb'], repos: ['~/orb/rails'], liveUnknown: ['~/orb/rails'],
-    watch: {slack: {address: 'b@example.com', channels: [{id: 'C1', name: 'alerts', kind: 'alerts'}]}, vercel: {project: 'admin', scope: 't'}, posthog: {project: 1, environment: 'production'}, ignore: [{text: 'x', why: 'y'}]},
+    watch: {slack: {address: 'arlo@example.com', channels: [{id: 'C1', name: 'alerts', kind: 'alerts'}]}, vercel: {project: 'admin', scope: 't'}, posthog: {project: 1, environment: 'production'}, ignore: [{text: 'x', why: 'y'}]},
   },
 ]};
 

@@ -177,11 +177,25 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
     if ((ship.rewrites || ship.behind) && !yes.rewrites) return false;
     if (yes.command) {
       if (!command || yes.command !== marked(command) || now() - yes.at >= COMMAND_LASTS) return false;
+      if (yes.by === 'page') return pageHolds(yes, await leadFor(who, project));
       return yes.by === 'touch' ? yes.command === marked(yes.runs) && cardHolds(yes, await leadFor(who, project)) : stillMeant(yes, chat);
     }
     if (!yes.commit || yes.commit !== ship.commit || ship.deletes || ship.act === 'always') return false;
     if (yes.to !== 'live' && ship.to !== 'staging') return false;
+    if (yes.by === 'page') return pageHolds(yes, await leadFor(who, project));
     return yes.by === 'touch' ? cardHolds(yes, await leadFor(who, project)) : stillMeant(yes, chat);
+  };
+  /**
+   * Whether a card holds a plain Yes that was tapped in Tern and counts by itself (needs.mjs), with the time for Undo over. It is as
+   * safe as the list's own file, no more: whoever can write that as this user could write this record too.
+   */
+  const countedYes = (item, lead) => Boolean(item && item.kind === 'approval' && item.status !== 'open' && !item.closed?.rejected && (!item.lead || item.lead === lead?.id)
+    && item.answer?.via === 'page' && item.answer.counts === true && item.answer.choice === 'Yes' && !item.answer.words && item.answer.version === item.version
+    && !(item.undo && now() < item.undo.at + (item.undo.hold ?? 0)));
+  /** It ends when they take it back or the card changes. */
+  const pageHolds = async (yes, lead) => {
+    const item = (await needs()).items.find(i => i.id === yes.need);
+    return countedYes(item, lead) && item.version === yes.version && item.answer.submission === yes.submission;
   };
   /** What was typed since may end it. A chat that cannot be read says nothing, and that is no yes. */
   const stillMeant = async (yes, chat) => yes.by !== 'chat' || chat().then(all => !tookBack(all, yes.saidAt, yes.usedAt), () => false);
@@ -288,6 +302,24 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
       return yes;
     });
 
+    if (!words && need && !no) {
+      const lead = await leadFor(who, project);
+      if (!lead) throw new Error(`Only the lead of ${project} uses a yes from a card`);
+      const item = (await needs()).items.find(i => i.id === need);
+      if (!countedYes(item, lead) || flat(item.project).toLowerCase() !== project.toLowerCase()) throw new Error('This card holds no plain yes that counts by itself: it waits for the word in the chat, can still be undone, was changed or has a condition. Ask here, and give the "words" of the answer.');
+      if (rewrites) throw new Error('Replacing what is there now needs an answer in this chat');
+      const {covers: about_, version, answer} = item;
+      if (commit) {
+        const commits = about_.commit?.toLowerCase().match(/\b[\da-f]{7,40}\b/g) ?? [];
+        if (!commits.some(n => held.commit.startsWith(n))) throw new Error(`That card is not about the commit ${short(held.commit)}`);
+        if (to === 'live' && /staging/i.test(about_.target ?? '')) throw new Error('That card is for staging only');
+      } else {
+        if (flat(about_.command) !== flat(command) || shipsIn(command, {cwd: dir}).some(takesCommit)) throw new Error('That card does not name exactly this command, or it takes a commit out: then the card has to name the commit');
+        if (now() - answer.at > COMMAND_LASTS) throw new Error('That was said more than an hour ago. Ask again.');
+      }
+      const yes = await keep({...base, by: 'page', need, version, submission: answer.submission, ...(commit ? {commit: held.commit, to} : {command: marked(command)})});
+      return {approved: yes.id, project, ...(commit ? {commit: held.commit, to} : {for: 'exactly this command, within the hour'})};
+    }
     if (!words) {
       if (no || command || !kind || !setting.alone.includes(kind)) throw new Error('Give the "words" of the answer, word for word');
       if (!(await leadFor(who, project))) throw new Error('Only the lead lets something go by itself');

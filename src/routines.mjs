@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {dayOf} from './backup.mjs';
 import {byCause, uncheckedKey} from './findings.mjs';
 import {timeOf} from './needs.mjs';
+import {weekdaysOf, whenBack} from './put-off.mjs';
 import {DATA_DIR, OWNER} from './util.mjs';
 
 /**
@@ -48,8 +49,6 @@ const ofProduction = item => cannotWait(item) && PRODUCTION.includes(item.check)
 const TAG_WITHIN = 3 * MINUTE;
 /** How pressing something is, carried along while it waits. */
 const weight = item => ({urgent: Boolean(item.urgent), ...(item.night && {night: true}), ...(item.exempt && {exempt: true}), ...(item.project && {project: item.project}), ...(item.lead && {lead: item.lead})});
-const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const GROUPS = {daily: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekends: [0, 6]};
 export const WAKE = ['always', 'changes', 'never'];
 export const CHECKS = ['needs', 'agents', 'releases', 'health', 'crashes', 'errors', 'alerts', 'brief', 'inbox', 'sync', 'machine', 'mistakes', 'facts'];
 /** The checks that can say something changed; the others only give facts. */
@@ -93,13 +92,6 @@ const minutesOf = text => {
   const [, hour, minute] = /^(\d{1,2}):(\d{2})$/.exec(text) ?? [];
   if (!(hour < 24 && minute < 60)) throw new Error(`"${text}" is not a time like 09:00`);
   return Number(hour) * 60 + Number(minute);
-};
-
-const weekdaysOf = days => {
-  if (typeof days === 'string' && GROUPS[days]) return GROUPS[days];
-  const found = Array.isArray(days) ? days.map(d => DAYS.indexOf(String(d).toLowerCase().slice(0, 3))) : [-1];
-  if (!found.length || found.includes(-1)) throw new Error('"days" is daily, weekdays, weekends, or a list like ["mon","thu"]');
-  return found;
 };
 
 /** The moment `time` falls on the local day `offset` days from `now`. A time the clock skips in spring moves an hour on. */
@@ -934,13 +926,19 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
       try {
         // A reminder the lead set for itself starts with "Lead:" or "Lead,": it is told, and nothing goes on the owner's list.
         const forLead = /^Lead[:,]/.test(flat(reminder.text));
-        if (!forLead) await needs.add(
+        const away = forLead && !reminder.asked && (await needs.awayFor({question: reminder.text, project: reminder.project}));
+        if (away) {
+          await edit(stored => (stored.reminders.find(r => r.id === reminder.id).at = away.until));
+          await note({type: 'reminder', text: `The lead's reminder “${flat(reminder.text)}” waits until ${whenBack(away.until)}: ${OWNER} put that off`});
+          continue;
+        }
+        const added = forLead ? null : await needs.add(
           {project: reminder.project || 'Reminder', question: reminder.text, background: `A reminder set for ${when(reminder.at)}${reminder.by ? ` by the chat “${reminder.by}”` : ''}.`, kind: 'todo', due: dayOf(reminder.at), key: `reminder:${reminder.id}`},
-          {askedBy: reminder.by ? `Reminder from ${reminder.by}` : 'Reminder', source: {type: 'reminder', key: `reminder:${reminder.id}`}},
+          {askedBy: reminder.by ? `Reminder from ${reminder.by}` : 'Reminder', source: {type: 'reminder', key: `reminder:${reminder.id}`}, ...(reminder.asked && {asked: true})},
         );
-        await tell(reminder.by ? `From the chat “${reminder.by}”: ${reminder.text}` : reminder.text);
+        if (!added?.putOff) await tell(reminder.by ? `From the chat “${reminder.by}”: ${reminder.text}` : reminder.text);
         await edit(stored => (stored.reminders = (stored.reminders ?? []).filter(r => r.id !== reminder.id)));
-        await note({type: 'reminder', text: `Reminded ${forLead ? 'the lead' : OWNER}: ${flat(reminder.text)}`});
+        await note({type: 'reminder', text: added?.putOff ? `“${flat(reminder.text)}” waits until ${whenBack(added.putOff.until)}, as ${OWNER} put that off` : `Reminded ${forLead ? 'the lead' : OWNER}: ${flat(reminder.text)}`});
       } catch (error) {
         failing[reminder.id] = flat(error.message, 160);
         if (state.badReminders[reminder.id] !== failing[reminder.id]) await note({type: 'reminder', ok: false, text: `Could not remind ${OWNER} of “${flat(reminder.text)}”: ${failing[reminder.id]}`});
@@ -1087,7 +1085,7 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
     }),
 
     /** `by` is who asked; `mark` is set when that is neither the lead nor the page, and then stays on the reminder. */
-    remindMe: ({text, at, project} = {}, by = 'Huskyline', {mark = false} = {}) => {
+    remindMe: async ({text, at, project, words: said} = {}, by = 'Huskyline', {mark = false} = {}) => {
       const words = flat(text, 1000);
       if (!words) throw new Error('Say what to remind of, in "text"');
       if (words.length > 200) throw new Error('Keep the reminder under 200 characters');
@@ -1101,11 +1099,13 @@ export const createRoutines = ({folder = DATA_DIR, checks, lead, notify, needs, 
         }
       }
       if (time <= now()) throw new Error('That time has passed');
+      const asked = flat(said, 300);
+      const away = asked ? null : await needs.awayFor({question: words, project: flat(project, 40)});
       return edit(async stored => {
-        const reminder = {id: newId('rem'), text: words, at: time, project: flat(project, 40) || 'Reminder', ...(mark && {by: flat(by, 60)})};
+        const reminder = {id: newId('rem'), text: words, at: time, project: flat(project, 40) || 'Reminder', ...(asked && {asked}), ...(mark && {by: flat(by, 60)})};
         (stored.reminders ??= []).push(reminder);
         await note({type: 'change', by, text: `Reminder “${flat(words, 80)}” for ${when(time)}, set by ${by}`});
-        return {id: reminder.id, when: when(time)};
+        return {id: reminder.id, when: when(time), ...(away?.until > time && {note: `${away.note} So this reminder waits until then too. Did ${OWNER} ask for it at that time themselves? Set it again with their exact words in "words".`})};
       });
     },
 

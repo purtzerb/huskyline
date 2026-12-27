@@ -1,5 +1,22 @@
 # What is new
 
+## December 26, 2026: a place for ideas, and one tap that answers
+
+- **Ideas**, a new page: drop in half a sentence, and your lead makes a small document of it, with drawings, what exists already, the smallest try and what speaks against it. It says honestly where it stands, also when it is against it.
+- All of them stand on one wall. Like one, say something on its card, find one, or swipe through them; comment on any part, open older versions. "This gives me another idea" makes one out of what was said, and the old one stays as it is.
+- One word starts work: "Go", or "Go, and …" with what you typed. It permits building and trying, nothing more. The page then says since when, what you see first and when, and has "Stop". A no holds.
+- **One tap answers.** What you answered leaves Needs at once and stands under **Being done** on Today and Requests, with how it goes and who is on it, until it is done. What starts work can be undone there for a minute; only then does your lead hear of it.
+- **A Yes to a release, money or data still needs your word in the chat**, as before. If you want a Yes tapped in Tern to count by itself, a minute after the tap: `"yesOnPage": "counts"` in the [settings](docs/settings.md#a-yes-on-the-page), where it says what that means.
+- **Put work off until Monday:** give a project its `workDays` in the [settings](docs/settings.md), and Needs offers "Monday" first, and "All … until Monday" for everything of it, also what comes in meanwhile. A quiet line opens what waits.
+- What you snooze on Needs stays away until its time. A due day, a reminder about the same thing or a small change no longer brings it back; when something else is asked of you, the card says why it is back.
+- **On the phone** the tabs are a bar at the bottom, every page keeps its place, and one tap goes to the top, on every long page and in the same place.
+- **One field to write in, everywhere:** it grows with the text, keeps a draft, says when something was not sent, and the page scrolls while you write.
+- A phone that connects again after an update gets the new look at once, not the old one.
+
+- **Setting it up is easier for beginners:** no git and no GitHub account needed to begin. If you want one, your agent signs you in through the browser, without an SSH key, and keeps a private copy of your settings there: [steps](setup/steps.md#github). On Windows and Linux it says at once that Huskyline does not run there yet, and what does.
+
+**Do you have it already?** `git -C ~/huskyline pull`, then `huskyline restart`.
+
 ## December 25, 2026, evening: the report form opens
 
 - The form to [report something](https://github.com/purtzerb/huskyline/issues/new/choose) had a mistake, and GitHub did not offer it. It is corrected. You need a free GitHub account to send it.

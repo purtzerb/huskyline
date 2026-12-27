@@ -39,6 +39,7 @@ const VIEWS = {
   tasks: {idle: 0, disk: false},
   workView: {fresh: 8 * SECOND},
   requests: {fresh: 8 * SECOND},
+  ideas: {fresh: 3 * SECOND},
   agents: {fresh: 3 * SECOND, slim: slimAgents},
   nightView: {fresh: 8 * SECOND},
   /** What is open between them and people is encrypted in the memory, so no plain copy of it is written. */
@@ -65,11 +66,12 @@ export const paneViews = sources => Object.fromEntries(Object.entries(VIEWS).map
 /** What the owner sees change after each command. Those that take long to read are put right by hand: see `patches`. */
 const AFTER = [
   [/^todo(?:Done|Details|Add)$/, ['todos', 'needs']],
-  [/^(?:need(?:Answer|Snooze|Close)?|user(?:Draft|Done)|inboxAsk|needs\/(?:answer|batch|undo|snooze))$/, ['needs', 'workView', 'ready', 'requests']],
+  [/^(?:need(?:Answer|Snooze|Set|Close)?|user(?:Draft|Done)|inboxAsk|needs\/(?:answer|batch|undo|snooze|put-off))$/, ['needs', 'workView', 'ready', 'requests']],
   [/^sync$/, ['todos']],
   [/^lead(?:New|Set|Remove|Hand|Open)$/, ['leads']],
   [/^owner\/seen$/, ['workView']],
-  [/^(?:request(?:Set)?|requests\/\w+|workAdd|workSet)$/, ['requests']],
+  [/^(?:idea(?:Say|Move|sFill|sLearned)?|ideas\/\w+)$/, ['ideas']],
+  [/^(?:request(?:Set)?|requests\/\w+|workAdd|workSet)$/, ['requests', 'ideas']],
   [/^(?:workAdd|workSet|leadHand)$/, ['workView', 'nightView']],
   [/^(?:night(?:Propose|Start)|night\/\w+)$/, ['nightView', 'workView']],
   [/^(?:routine\w+|remind\w+|routines\/\w+)$/, ['routines']],

@@ -1,7 +1,8 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pageKey, sameKey} from './needs-server.mjs';
-import {DATA_DIR, ROOT} from './util.mjs';
+import {DATA_DIR, ROOT, dressed} from './util.mjs';
+import {offered} from './offered.mjs';
 
 /**
  * Who may do what with routines. A routine's task reaches the lead as Huskyline's own instruction, so only the lead and
@@ -32,6 +33,7 @@ export const routinesService = ({routines, senderOf, shared, fix, folder = DATA_
     cancel: body => routines.remindCancel(body, PAGE_NAME),
     fix,
   };
+  offered('/routines/', PAGE);
 
   return {
     methods: {
@@ -55,7 +57,7 @@ export const routinesService = ({routines, senderOf, shared, fix, folder = DATA_
       if (!page && !(action && Object.hasOwn(PAGE, action))) return false;
       try {
         if (page) {
-          const html = (await readFile(join(ROOT, 'web/routines.html'), 'utf8')).replace('__PAGE_KEY__', await key());
+          const html = dressed((await readFile(join(ROOT, 'web/routines.html'), 'utf8')).replace('__PAGE_KEY__', await key()));
           res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY'});
           res.end(html);
         } else if (!req.headers.origin || !sameKey(req.headers['x-needs-key'], await key())) json(403, {error: 'Only the Routines page can do this'});

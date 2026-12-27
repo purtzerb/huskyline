@@ -3,6 +3,7 @@
 
 local ui = tern.ui
 local look = require("./look")
+local needs = require("./needs")
 local pictures = require("./pictures")
 local rows = require("./rows")
 local words = require("./words")
@@ -13,7 +14,7 @@ local GROUPS = { needs = 1, look = 2, done = 2, ["not"] = 2, built = 3, checked 
 local TITLES = { "Needs you", "Ready to look at", "Being worked on", "Waiting" }
 local TONES = { needs = "warning", look = "success", done = "success" }
 
-local requests = { id = "requests", label = "Requests", title = "Requests" }
+local requests = { id = "requests", label = "Requests", title = "Requests", holds = "needs" }
 
 function requests.new(saved)
 	saved = saved or {}
@@ -101,6 +102,9 @@ local function detail(vs, h, r): { any }
 		table.insert(nodes, h.fold(`steps-{r.id}`, `What was done · {#list}`, { ui.node("col", { key = "steps", gap = "md" }, list) }))
 	end
 	local busy = vs.busy[r.id] ~= nil
+	if r.idea then
+		table.insert(nodes, ui.node("row", { key = "from" }, { ui.button("The idea behind it", { key = "idea", size = "sm", icon = "sparkle", actions = { click = `idea={r.idea}` } }) }))
+	end
 	if not r.over then
 		table.insert(nodes, ui.node("row", { key = "order", gap = "sm", wrap = true }, {
 			ui.button("Move to top", { key = "top", size = "sm", icon = "arrow-up", busy = vs.busy[r.id] == "top", disabled = busy or (r.place == 1 and not r.later), actions = { click = h.tap("top", r.id) } }),
@@ -117,10 +121,7 @@ local function detail(vs, h, r): { any }
 	table.insert(nodes, h.fold(`project-{r.id}`, "Belongs to another project", { ui.node("row", { key = "projects", gap = "xs", wrap = true }, chips) }))
 	if r.over or r.state == "checked" then
 		local name = `back-{r.id}`
-		table.insert(nodes, ui.node("col", { key = "back", gap = "sm" }, {
-			h.field(name, { placeholder = "Not what you meant? Say what is missing", below = "send" }),
-			ui.node("row", { key = "send" }, { ui.button("Not what I meant", { key = "go", size = "sm", icon = "repeat", busy = vs.busy[r.id] == "back", disabled = busy or h.typed(name) == "", actions = { click = h.tap("back", r.id) } }) }),
-		}))
+		table.insert(nodes, h.write(name, { key = "back", verb = "back", arg = r.id, placeholder = "Not what you meant? Say what is missing", title = "Not what I meant", off = busy }))
 	end
 	return nodes
 end
@@ -202,11 +203,10 @@ function requests.view(vs, h): { any }
 	local nodes = words.nodes(
 		h.head("Requests", if total > 0 then `{total} open` else nil, { h.refresh() }),
 		ui.node("row", { key = "projects", gap = "xs", wrap = true }, chips),
-		ui.node("row", { key = "new", gap = "sm", align = "end" }, {
-			h.field("request-new", { placeholder = if vs.project == "" then "Ask for something" else `Ask for something in {vs.project}`, grow = 1, lines = 5 }),
-			ui.button("Ask", { key = "ask", variant = "primary", busy = vs.busy.add ~= nil, disabled = h.typed("request-new") == "", actions = { click = h.tap("add") } }),
-		})
+		h.write("request-new", { key = "new", verb = "add", placeholder = if vs.project == "" then "Ask for something" else `Ask for something in {vs.project}`, title = "Ask" })
 	)
+	-- What they answered, wherever it was asked: all of it stands here.
+	table.insert(nodes, needs.doing(h.state("needs"), h, nil, vs.project))
 	local fresh = {}
 	for _, r in data.open do
 		if r.unseen and (vs.project == "" or vs.project == r.project) then
@@ -253,13 +253,11 @@ end
 
 function requests.tap(vs, h, verb: string, arg: string)
 	if verb == "add" then
-		local text = h.typed("request-new")
-		if text == "" then
-			return
-		end
-		h.stop_typing()
-		send(vs, h, "add", { text = text, project = if vs.project ~= "" then vs.project else nil }, function(made)
-			h.clear("request-new")
+		local project = if vs.project ~= "" then vs.project else nil
+		h.post("request-new", "/requests/add", function(text)
+			return { text = text, project = project }
+		end, function(made)
+			h.reload("requests", true)
 			h.toast("success", if made.told then "The lead has it." else "Saved. The lead gets it as soon as its chat is open.")
 		end)
 	elseif verb == "look" then
@@ -276,12 +274,14 @@ function requests.tap(vs, h, verb: string, arg: string)
 		end)
 	elseif verb == "back" then
 		local name = `back-{arg}`
-		if h.typed(name) ~= "" then
-			h.stop_typing()
-			send(vs, h, "back", { id = arg, text = h.typed(name) }, function()
-				h.clear(name)
-			end)
-		end
+		h.post(name, "/requests/back", function(text)
+			return { id = arg, text = text }
+		end, function(result)
+			if result.note then
+				h.toast("success", result.note)
+			end
+			h.reload("requests", true)
+		end)
 	elseif verb == "project" then
 		local id, name = string.match(arg, "^(r%-%x+)|(.+)$")
 		local r = find(vs, id)
@@ -305,17 +305,23 @@ function requests.tap(vs, h, verb: string, arg: string)
 		end)
 	elseif verb == "up" or verb == "down" then
 		send(vs, h, verb, { id = arg })
+	else
+		needs.tap(h.state("needs"), h, verb, arg)
 	end
 end
 
 function requests.act(vs, h, act: string, value: string)
 	if act == "need" then
 		h.go("needs", value)
+	elseif act == "idea" then
+		h.go("ideas", value)
 	elseif act == "project" then
 		vs.project = value
 	elseif act == "open" then
 		vs.open = if vs.open == value then nil else value
 		vs.looking = nil
+	else
+		needs.act(h.state("needs"), h, act, value)
 	end
 end
 

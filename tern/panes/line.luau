@@ -60,11 +60,21 @@ end
 --- What stands above the tabs. `buttons` are those of the whole pane.
 function line.top(vs, h, buttons: { any }): { any }
 	local typed = h.typed("line")
-	local nodes = { ui.node("row", { key = "line", gap = "sm", align = "center" }, words.nodes(
-		-- A field alone keeps its width and would push the buttons off a phone.
-		ui.node("col", { key = "in", grow = 1, basis = 0, min = { w = 0.2 } }, { h.field("line", { one = true, icon = "search", placeholder = "Find, or tell the lead" }) }),
-		if vs.text then ui.button("", { key = "close", icon = "x", variant = "quiet", title = "Close", actions = { click = "line=close:" } }) elseif typed ~= "" then ui.button("Find", { key = "find", actions = { click = "line=find:" } }) else nil,
-		table.unpack(buttons)
+	-- While they write, the words have the whole width, and the buttons stand below.
+	local writes = typed ~= "" or vs.text ~= nil
+	local nodes = { ui.node("col", { key = "top", gap = "sm" }, words.nodes(
+		ui.node("row", { key = "line", gap = "sm", align = "center" }, {
+			-- A field alone keeps its width and would push the buttons off a phone.
+			ui.node("col", { key = "in", grow = 1, basis = 0, min = { w = 0.2 } }, {
+				h.write("line", { key = "write", verb = "line", arg = "tell:", placeholder = "Find, or tell the lead", title = "Give to the lead", tap = true, beside = true }),
+			}),
+			table.unpack(if writes then {} else buttons),
+		}),
+		if writes then ui.node("row", { key = "line-do", gap = "sm", align = "center", wrap = true }, words.nodes(
+			if vs.text and typed == vs.text then nil else ui.button("Find", { key = "find", icon = "search", disabled = typed == "", actions = { click = "line=find:" } }),
+			if vs.text then ui.button("Close", { key = "close", icon = "x", variant = "quiet", actions = { click = "line=close:" } }) else nil,
+			table.unpack(buttons)
+		)) else nil
 	)) }
 	for _, ask in vs.asks do
 		table.insert(nodes, ui.node("card", { key = `ask-{ask.id}`, min = { w = 1 } }, { ui.node("row", { key = "in", gap = "sm", align = "start" }, {
@@ -135,7 +145,7 @@ function line.results(vs, h): { any }?
 	end
 	table.insert(nodes, 1, ui.node("col", { key = "say", gap = "sm" }, {
 		words.plain(`“{vs.text}”`, "strong"),
-		ui.node("row", { key = "do", gap = "sm", wrap = true }, { ui.button("Give to the lead", { key = "tell", variant = "primary", icon = "send", busy = vs.busy.tell, actions = { click = h.tap("line", "tell:") } }), table.unpack(add) }),
+		ui.node("row", { key = "do", gap = "sm", wrap = true }, words.nodes(if h.typed("line") == vs.text then ui.button("Give to the lead", { key = "tell", variant = "primary", icon = "send", actions = { click = h.tap("line", "tell:") } }) else nil, table.unpack(add))),
 	}))
 	return nodes
 end
@@ -154,23 +164,18 @@ end
 function line.tap(vs, h, arg: string)
 	local verb, id = string.match(arg, "^(%a+):(.*)$")
 	local text = vs.text
-	if verb == "tell" and text and not vs.busy.tell then
-		-- The same words sent again, after no answer came, are the same message.
-		if not vs.sending or vs.sending.text ~= text then
-			vs.sending = { text = text, id = string.sub(h.new_word(), 1, 12) }
-		end
-		vs.busy.tell = true
-		h.as_owner("/owner/tell", { id = vs.sending.id, text = text }, function(sent, problem)
-			vs.busy.tell = nil
-			if sent then
-				vs.sending = nil
-				done(vs, h, text)
-				line.load(vs, h)
-			else
-				h.toast("error", problem)
+	if verb == "tell" then
+		h.post("line", "/owner/tell", function(said)
+			-- The same words sent again, after no answer came, are the same message.
+			if not vs.sending or vs.sending.text ~= said then
+				vs.sending = { text = said, id = string.sub(h.new_word(), 1, 12) }
 			end
-			h.render()
+			return { id = vs.sending.id, text = said }
+		end, function()
+			vs.sending = nil
+			line.load(vs, h)
 		end)
+		line.close(vs)
 	elseif verb == "add" and text and not vs.busy.add then
 		vs.busy.add = true
 		h.ask("todoAdd", { area = id, text = text }, function(added, problem)

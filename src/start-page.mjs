@@ -4,7 +4,9 @@ import {dayOf} from './backup.mjs';
 import {lastShipped, notOnStaging} from './brief.mjs';
 import {readJsonFile} from './files.mjs';
 import {covers, LEAD_FOLDER, leadAt} from './lead.mjs';
+import {heardInChat} from './needs.mjs';
 import {createOffers, OFFERS_TITLE} from './offers.mjs';
+import {awayUntil, whenBack} from './put-off.mjs';
 import {ALL, createRecords, pageProjects, unsafe} from './records.mjs';
 import {readTasks} from './tasks.mjs';
 import {DATA_DIR, git, inBatches, loadConfig, OWNER, PRIVATE, SETTINGS, WB} from './util.mjs';
@@ -137,13 +139,16 @@ export const createStartPage = ({folder = DATA_DIR, root = PRIVATE, areas = load
       return [...lines, ...(shipped.length ? [`- Last production releases: ${shipped.map(s => `${s.what} \`${s.tag}\` (${when(s.at)})`).join('; ')}`] : [])];
     };
     const waiting = async () => {
-      const {items} = await readJsonFile(join(folder, 'needs.json'), {items: []});
+      const {items, putOff = []} = await readJsonFile(join(folder, 'needs.json'), {items: []});
+      const hold = putOff.find(p => p.project === name && p.until > now());
+      const off = hold ? [`- ${OWNER} put ${name} off until ${whenBack(hold.until)}: do not mention any of it before, only a fault in production that hurts people now.`] : [];
       // What came from messages is other people's words, which no chat gets unasked.
-      const open = items.filter(i => i.status === 'open' && i.project === name && i.source?.type !== 'inbox' && !(i.snoozedUntil > now()) && !unsafe(`${i.question}\n${i.background ?? ''}`))
+      const open = items.filter(i => i.status === 'open' && !heardInChat(i) && i.project === name && i.source?.type !== 'inbox' && !awayUntil(i, putOff, now()) && !unsafe(`${i.question}\n${i.background ?? ''}`))
         .sort((a, b) => Number(b.kind === 'approval') - Number(a.kind === 'approval'));
-      if (!open.length) return [];
+      if (!open.length) return off;
       const most = [MOST_WAITING, 3, 0, 0][tight];
       return [
+        ...off,
         `Asked by the lead or an agent, in their words. ${OWNER} has answered none of these.`,
         ...open.slice(0, most).map(i => `- ${i.kind === 'approval' ? 'Approval, not given: ' : ''}${quoted(i.question, 160)}${i.kind === 'approval' && !tight && i.background ? ` ${quoted(i.background, 200)}` : ''}`),
         ...(open.length > most ? [`- ${most ? 'and ' : ''}${open.length - most}${most ? ' more' : ' open'}: \`${WB} needs\``] : []),

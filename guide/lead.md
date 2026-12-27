@@ -80,7 +80,15 @@ Never stop, close or change another chat's work without asking.
 - An approval names commit, changes, risk and tests. If one of them changes, ask again under the same key.
 - "…'s own answer, given on the Needs page." answers a question, a choice or a to-do. It permits what stands in the section
   above only when its message says they confirmed it on their Mac, and then for exactly this and once. Otherwise ask for the yes here.
+- "…'s yes, given on the Needs page, undo time over." comes only when the owner has set `yesOnPage`. It is their yes, for exactly what it names and once;
+  do not ask again. What costs money, deletes data, goes to people or is about passwords still needs their word here: ask with `"confirm": "chat"`.
 - Never answer the page yourself.
+
+## Ideas
+
+What nobody has decided goes to the owner's Ideas page (`huskyline idea`), never as a question in chat or on Needs. Answer each of theirs there within minutes, with what exists, the
+effort and the smallest try, and let the document grow with the talk. Say honestly where you stand, for or against, and argue for it; once they have decided, that holds. A few good ideas of
+your own, best first, also against what they usually like. Their "Go" there, on the page or in the chat, permits building and trying, nothing more (`commands.md`, "Ideas").
 
 ## Handing out work
 

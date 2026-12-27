@@ -16,7 +16,7 @@ const textOf = content => (typeof content === 'string' ? content : Array.isArray
 const resultText = data =>
   typeof data === 'string' || Array.isArray(data) ? textOf(data) : Object.values(data ?? {}).filter(v => typeof v === 'string').join('\n\n').trim();
 const toLead = path => /^agent:\/\/(Main|\d+)$/.test(path ?? '');
-const toAgent = path => /^agent:\/\/([\w.-]+)$/.exec(path ?? '')?.[1];
+const toAgent = path => /^agent:\/\/([\w.-]+)(?:\?.*)?$/.exec(path ?? '')?.[1];
 
 /** Plain name for a model id, stripping provider prefixes and effort suffixes. */
 export const plainModel = raw => {
@@ -97,6 +97,8 @@ export const readSession = () => {
     waitsForWork: false,
     /** What its last `wait` was for, in its own words. */
     waitsFor: '',
+    /** Since when it has done nothing but wait, or 0. A wait that runs out and is begun again goes on. */
+    waitsSince: 0,
     doing: '',
     report: '',
     /** A question this agent sent the lead and has not heard back on. */
@@ -231,6 +233,7 @@ export const readSession = () => {
   };
 
   const hear = (from, words, at) => {
+    s.waitsSince = 0;
     push('heard', `${from === 'Main' ? 'Lead' : from}: ${words.trim()}`, at);
     if (from === 'Main') s.askedLead = '';
     s.awaiting.delete(from);
@@ -248,6 +251,8 @@ export const readSession = () => {
       const calls = blocks.filter(b => b.type === 'toolCall');
       s.unanswered = new Map(calls.map(b => [b.id, b.name]));
       s.waitsForWork = calls.some(b => b.name !== 'wait' && !(b.name === 'write' && String(b.arguments?.path).startsWith('agent://')));
+      if (!calls.length || s.waitsForWork) s.waitsSince = 0;
+      else if (calls.some(b => b.name === 'wait')) s.waitsSince ||= at;
       let words = '';
       let acted = false;
       for (const block of blocks) {

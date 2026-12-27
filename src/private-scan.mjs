@@ -11,7 +11,7 @@ const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const NOBODY = /@(?:[\w-]+\.)*(?:example(?:\.(?:com|org|net))?|test|local|localhost|invalid|x\.com|shop\.app)\b|^(?:git|user|t)@/i;
 
 const SHAPES = [
-  {kind: 'a home folder', find: /\/Users\/(?!name\b|you\b|kim\b|alexandrasample\b|Shared\b|x\b|me\b)[A-Za-z][\w.-]+/g},
+  {kind: 'a home folder', find: /\/Users\/(?!name\b|you\b|kim\b|alexandrasample\b|Shared\b|x\b|me\b)[A-Za-z][\w.-]*/g},
   {kind: 'a home folder', find: /-Users-(?!name\b|kim\b|alexandrasample\b)[a-z]\w+/g},
   {kind: 'a mail address', find: /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi, fine: NOBODY},
   // The blocks set aside for documents and tests, and this Mac itself.

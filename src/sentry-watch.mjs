@@ -189,6 +189,8 @@ const takeFirstCrashes = (before, rows, start, now) => {
     if (same.ids.includes(row.id)) continue;
     // Of somebody known without being told, this is the crash to tell of.
     if (!same.told && told) Object.assign(same, crash, {ids: [row.id, ...same.ids]});
+    // It happened again after it was solved, and was not only sent late.
+    else if (same.solved < crash.at) Object.assign(same, crash, {ids: [row.id, ...same.ids], solved: undefined});
     else same.ids.push(row.id);
   }
   return known.filter(c => now - c.listed < UNLISTED);
@@ -263,6 +265,13 @@ export const createSentryWatch = ({source, folder = DATA_DIR, fetching = askSent
         notes.push({key: `sentry-first-cut:${area}`, quiet: true, where: `Sentry (${area})`, tone: 'warn', text: 'More crashes in first sessions than are read', meta: `Only the newest ${MOST} of ${LATE} are looked at`});
       }
     }
+    // Its issue was marked as resolved after it was told. When that cannot be read it stays.
+    for (const crash of kept.firstCrashes ?? []) {
+      if (!crash.told || crash.solved || at - crash.told >= DAY) continue;
+      const issue = await fetching(`organizations/${settings.org}/issues/${crash.issueId}/`).catch(() => null);
+      const solved = issue?.status === 'resolved' ? Math.max(0, ...(issue.activity ?? []).filter(a => a.type.startsWith('set_resolved')).map(a => Date.parse(a.dateCreated))) : 0;
+      if (solved > crash.told) crash.solved = solved;
+    }
     if (failed) kept.down = downSince(kept.down, at);
     else {
       delete kept.down;
@@ -315,7 +324,7 @@ export const createSentryWatch = ({source, folder = DATA_DIR, fetching = askSent
 
     // What could not be read just now is still what was last seen; what was resolved is left out.
     const items = Object.values(kept.issues).filter(e => !e.gone).flatMap(e => (e.change && at - e.change.at < DAY ? e.change.item : e.crash ?? []));
-    items.unshift(...(kept.firstCrashes ?? []).filter(c => c.told && at - c.told < DAY).map(c => firstCrashOf(settings, c)));
+    items.unshift(...(kept.firstCrashes ?? []).filter(c => c.told && !c.solved && at - c.told < DAY).map(c => firstCrashOf(settings, c)));
     if (kept.down && at - kept.down.since >= DOWN_AFTER) {
       items.push({
         key: `sentry-down:${area}:${kept.down.since}`, where: `Staging and production (${area})`, night: true, exempt: true, tone: 'bad',

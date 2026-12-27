@@ -90,6 +90,7 @@ After their yes, in one go. `~/.config/huskyline` keeps its history, so every ve
 | Quiet hours | `huskyline routineSet '{"quiet":{"from":"20:00","to":"07:30"}}'`; `"quiet":null` for none |
 | A notice on the screen for urgent questions | `huskyline needNotify '{"on":true}'` |
 | Projects: folders, what they are, which branch is live | `huskyline projectAdd`, and `about`, `branches` in `config.json` |
+| The days they work on a project, so that its questions can wait over the week-end | `"workDays": "weekdays"` at that project in `config.json` |
 | Connections | nothing yet: note which ones in `lead/rules.md`, part "Still to do", and offer to go on with `setup/connections.md` |
 
 Commit `lead/rules.md` there. **Never write a password, a key or something about a person's health, pay or family into it.** The level of a project is checked by a program. A rule or a decision only tells you what to do; it locks

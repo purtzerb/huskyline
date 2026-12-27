@@ -37,9 +37,9 @@ const shop = t => {
 };
 
 test('a line stays only when its words and numbers stand in the sources', () => {
-  const sources = [{name: 'a', text: 'feeBps:  1000\nMIN_CENTS = 300\nstaff: 4\nTrial of 14 days, then $1,500 a year'}, {name: 't, in cents', table: true, text: 'Raw,Standard,0,20,1500'}];
+  const sources = [{name: 'a', text: 'feeBps:  1000\nMIN_CENTS = 300\nstaff: 4\nTrial of 14 days, then $1,500 a year'}, {name: 't, in cents', table: true, text: 'Small,Weekly,0,20,1500'}];
   const line = (text, words, source = 'a') => unfounded({text, quotes: [{source, words}]}, sources);
-  const proven = [['We keep 10%.', 'feeBps: 1000'], ['At least $3.', 'MIN_CENTS = 300'], ['$1,500 a year after 14 days.', 'Trial of 14 days, then $1,500 a year'], ['Up to four staff.', 'staff: 4'], ['$15 within 20 days.', 'Raw,Standard,0,20,1500', 't, in cents']];
+  const proven = [['We keep 10%.', 'feeBps: 1000'], ['At least $3.', 'MIN_CENTS = 300'], ['$1,500 a year after 14 days.', 'Trial of 14 days, then $1,500 a year'], ['Up to four staff.', 'staff: 4'], ['$15 within 20 days.', 'Small,Weekly,0,20,1500', 't, in cents']];
   for (const [text, words, source] of proven) assert.equal(line(text, words, source), null, text);
   const not = [
     ['We keep 12%.', 'feeBps: 1000'], ['The fee is $300.', 'MIN_CENTS = 300'], ['It costs 1000 dollars.', 'feeBps: 1000'], ['$500 a year.', 'Trial of 14 days, then $1,500 a year'],

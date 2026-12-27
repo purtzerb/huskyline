@@ -2,7 +2,7 @@ import './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -411,7 +411,7 @@ test('git says where finished work stands: open, joined into another branch, on 
   build('Bundle');
   git('merge', '-q', '--no-edit', 'task/pins');
   commit('more');
-  chat.ends('Bundle', 'Joined on task/bundle. RoutinesReview: go.');
+  chat.ends('Bundle', 'Joined on task/bundle. Review: go.');
   pins = await state('Building Pins');
   assert.deepEqual([pins.state, pins.why], ['done', 'Its changes went into “Building Bundle”']);
   assert.equal((await state('Building Bundle')).state, 'ready');
@@ -553,10 +553,10 @@ test('what is not finished never passes for done', async t => {
   const chat = w.chat();
   const work = w.make();
   // A common file name, and a commit that was given to it to start from.
-  chat.orders('Reader', 'Look at 29a4ebdb', {i: 'Reading the code'});
-  chat.ends('Reader', 'On 29a4ebdb the README.md is wrong in three places.');
+  chat.orders('Reader', 'Look at b2c3d4e5', {i: 'Reading the code'});
+  chat.ends('Reader', 'On b2c3d4e5 the README.md is wrong in three places.');
   w.minute = 1;
-  chat.orders('Other', 'Fix a typo in README.md, on 29a4ebdb', {i: 'Fixing a typo'});
+  chat.orders('Other', 'Fix a typo in README.md, on b2c3d4e5', {i: 'Fixing a typo'});
   // The same name after a restart, for other work.
   w.minute = 2;
   chat.put({type: 'custom', customType: 'session_activation'});
@@ -658,7 +658,7 @@ test('a review is used once the branch it judged is acted on', async t => {
   const w = world(t);
   const chat = w.chat();
   const work = w.make();
-  chat.orders('Judge', 'Review task/pins at 29a4ebdb', {i: 'Checking the pins', agent: 'reviewer'});
+  chat.orders('Judge', 'Review task/pins at b2c3d4e5', {i: 'Checking the pins', agent: 'reviewer'});
   chat.ends('Judge', 'Go for task/pins.');
   w.minute = 1;
   assert.equal((await w.list(work))['Checking the pins'].state, 'review');

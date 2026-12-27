@@ -7,13 +7,13 @@ const GB = 1024 ** 3;
 
 const chats = [
   {id: 'c1', agent: 'omp', title: 'Lead', folder: '/w/lead', at: NOW - 2 * MINUTE, live: 'busy', where: 'tab 1', block: 3, folderGone: false, area: 'Huskyline', last: 'Merge it and tell me when it is live'},
-  {id: 'c2', agent: 'Claude', title: 'Booking screen on Android', folder: '/f/app', at: NOW - 3 * HOUR, live: 'idle', where: 'tab 2', block: 7, folderGone: false, area: 'Walnut', last: 'Does the picker close by itself?'},
-  {id: 'c3', agent: 'Claude', title: 'Compare the hosting offers', folder: '/m', at: NOW - 3 * DAY, live: null, folderGone: false, area: 'ORB', last: 'Put both in a table'},
-  {id: 'c4', agent: 'Claude', title: 'Old import script', folder: '/f/gone', at: NOW - 30 * DAY, live: null, folderGone: true, area: 'Walnut'},
+  {id: 'c2', agent: 'Claude', title: 'Booking screen on Android', folder: '/walnut/app', at: NOW - 3 * HOUR, live: 'idle', where: 'tab 2', block: 7, folderGone: false, area: 'Walnut', last: 'Does the picker close by itself?'},
+  {id: 'c3', agent: 'Claude', title: 'Compare the hosting offers', folder: '/orb', at: NOW - 3 * DAY, live: null, folderGone: false, area: 'ORB', last: 'Put both in a table'},
+  {id: 'c4', agent: 'Claude', title: 'Old import script', folder: '/walnut/gone', at: NOW - 30 * DAY, live: null, folderGone: true, area: 'Walnut'},
 ];
 const copies = [
-  {path: '/w/tasks/booking-fix', name: 'booking-fix', chats: ['c2'], branch: 'task/booking-fix', at: NOW - 9 * DAY, dirty: 0, live: 'main', onLive: true, notOnLive: [], settings: ['.env'], verdict: 'done', reasons: [], repo: '/f/walnut-app', area: 'Walnut', subject: 'Keep the time picker open'},
-  {path: '/w/tasks/map-pins', name: 'map-pins', chats: [], branch: 'task/map-pins', at: NOW - 2 * DAY, dirty: 3, live: 'main', onLive: false, notOnLive: [], settings: [], verdict: 'unsaved', reasons: ['3 files not committed'], repo: '/f/walnut-api', area: 'Walnut'},
+  {path: '/w/tasks/booking-fix', name: 'booking-fix', chats: ['c2'], branch: 'task/booking-fix', at: NOW - 9 * DAY, dirty: 0, live: 'main', onLive: true, notOnLive: [], settings: ['.env'], verdict: 'done', reasons: [], repo: '/walnut/walnut-app', area: 'Walnut', subject: 'Keep the time picker open'},
+  {path: '/w/tasks/map-pins', name: 'map-pins', chats: [], branch: 'task/map-pins', at: NOW - 2 * DAY, dirty: 3, live: 'main', onLive: false, notOnLive: [], settings: [], verdict: 'unsaved', reasons: ['3 files not committed'], repo: '/walnut/walnut-api', area: 'Walnut'},
 ];
 
 const midnight = new Date(NOW).setHours(0, 0, 0, 0);
@@ -22,18 +22,18 @@ const train = {
   readAt: NOW, names: ['Walnut', 'ORB', 'Huskyline'], own: 'Huskyline', missing: [],
   running: [{project: 'Walnut', what: 'Website', where: 'production', step: 'Asking every address of the server', minutes: 21, usual: 28, brings: 'A refund shows at once in the booking'}],
   coming: [
-    {id: 'need-1a', project: 'ORB', title: 'Labels for valuable packages work before holidays', waits: 'waits for your yes', need: 'need-1a'},
+    {id: 'need-1a', project: 'ORB', title: 'Gift cards can be sent on a chosen day', waits: 'waits for your yes', need: 'need-1a'},
     {id: 'Walnut:ios:1.6.1', project: 'Walnut', title: 'Version 1.6.1 for iPhone', waits: 'waits for Apple to review it, then it goes live by itself'},
-    {id: 'p-1', project: 'Walnut', title: "Walnut's next version: A pet can have two homes", when: 'Sat, Dec 26 at the earliest', waits: 'waits for its last test on both phones'},
+    {id: 'p-1', project: 'Walnut', title: "Walnut's next version: A garden can have two owners", when: 'Sat, Dec 26 at the earliest', waits: 'waits for its last test on both phones'},
   ],
   entries: [
-    {id: 'Walnut:a', project: 'Walnut', at: NOW - 20 * MINUTE, title: 'Medicine you type stays in your own words', more: 7, inner: 1, state: 'live', parts: [{name: 'App', at: NOW - 12 * MINUTE, state: 'live'}, {name: 'Website', at: NOW - 20 * MINUTE, state: 'live'}], watch: {state: 'watching', text: 'No new errors or crashes so far. Watched for 48 more min.', part: 'App'}},
+    {id: 'Walnut:a', project: 'Walnut', at: NOW - 20 * MINUTE, title: 'A note you type stays as you wrote it', more: 7, inner: 1, state: 'live', parts: [{name: 'App', at: NOW - 12 * MINUTE, state: 'live'}, {name: 'Website', at: NOW - 20 * MINUTE, state: 'live'}], watch: {state: 'watching', text: 'No new errors or crashes so far. Watched for 48 more min.', part: 'App'}},
     {id: 'Huskyline:a', project: 'Huskyline', at: NOW - 80 * MINUTE, title: 'A list of all you asked for, with how far each is', more: 12, inner: 30, state: 'live', parts: [{name: 'Huskyline', at: NOW - 80 * MINUTE, state: 'live'}]},
     {id: 'Walnut:jobs', project: 'Walnut', at: NOW - 100 * MINUTE, title: 'Only smaller things in Background jobs', more: 0, inner: 2, state: 'live', quiet: true, parts: [{name: 'Background jobs', at: NOW - 100 * MINUTE, state: 'live'}]},
-    {id: 'Walnut:b', project: 'Walnut', at: midnight - 60 * MINUTE, title: 'Version 1.6.1: The home of your pets can be set from a walk', more: 130, inner: 22, state: 'store', parts: [{name: 'iPhone app', at: midnight - 60 * MINUTE, state: 'store', version: '1.6.1'}, {name: 'Android app', at: midnight - 10 * MINUTE, state: 'live', version: '1.6.1'}]},
+    {id: 'Walnut:b', project: 'Walnut', at: midnight - 60 * MINUTE, title: 'Version 1.6.1: The place of your garden can be set on the map', more: 130, inner: 22, state: 'store', parts: [{name: 'iPhone app', at: midnight - 60 * MINUTE, state: 'store', version: '1.6.1'}, {name: 'Android app', at: midnight - 10 * MINUTE, state: 'live', version: '1.6.1'}]},
     {id: 'ORB:a', project: 'ORB', at: midnight - 11 * HOUR, title: 'Order emails show the size of every pot', more: 24, inner: 3, state: 'live', parts: [{name: 'Admin and portal', at: midnight - 11 * HOUR, state: 'live'}], watch: {state: 'fine', text: 'No new errors in the hour after.', part: 'Admin and portal'}},
     {id: 'Walnut:test:a', project: 'Walnut', at: midnight - 12 * HOUR, test: true, parts: [{name: 'Website'}]},
-    {id: 'ORB:b', project: 'ORB', at: midnight - 13 * HOUR, title: 'Orders paid short are held back', more: 0, inner: 0, state: 'failed', parts: [{name: 'Rails', at: midnight - 13 * HOUR, state: 'failed'}]},
+    {id: 'ORB:b', project: 'ORB', at: midnight - 13 * HOUR, title: 'Orders without an address are held back', more: 0, inner: 0, state: 'failed', parts: [{name: 'Rails', at: midnight - 13 * HOUR, state: 'failed'}]},
     {id: 'Walnut:c', project: 'Walnut', at: NOW - 15 * DAY, title: 'The map opens where you are', more: 3, inner: 4, state: 'back', parts: [{name: 'App', at: NOW - 15 * DAY, state: 'back'}]},
   ],
   projects: [
@@ -43,18 +43,18 @@ const train = {
 };
 const releaseOne = {
   id: 'Walnut:a',
-  changed: [{title: 'New', list: ['A reminder can be set beside each line you type'], more: 0}, {title: 'Fixed', list: ['Medicine you type stays in your own words', 'A corrected dose replaces the one saved before'], more: 4}, {title: 'Smaller things', inner: true, list: ['chore(review): typed care text'], more: 0}],
-  parts: train.entries[0].parts, watch: train.entries[0].watch, requests: [{id: 'r-1a2b3c', title: 'Never change the words of a medicine'}],
-  tests: [{ok: true, part: 'App', text: 'The whole test on an iPhone and an Android phone passed.'}, {ok: false, part: 'Website', text: 'Left out: the test server. Hotfix: typed medicine text.'}],
+  changed: [{title: 'New', list: ['A reminder can be set beside each line you type'], more: 0}, {title: 'Fixed', list: ['A note you type stays as you wrote it', 'A corrected note replaces the one saved before'], more: 4}, {title: 'Smaller things', inner: true, list: ['chore(review): typed notes'], more: 0}],
+  parts: train.entries[0].parts, watch: train.entries[0].watch, requests: [{id: 'r-1a2b3c', title: 'Never change the words of a note'}],
+  tests: [{ok: true, part: 'App', text: 'The whole test on an iPhone and an Android phone passed.'}, {ok: false, part: 'Website', text: 'Left out: the test server. Hotfix: typed notes.'}],
   old: 'It reaches phones with version 1.6.0 or newer from the store. Older ones stay as they are until they are updated there.',
   back: [{part: 'App', text: 'The update before it is published again, which takes as long as a release.'}, {part: 'Website', text: 'Vercel puts the version before it back within a minute.'}],
-  links: [{text: 'Its errors', url: 'https://example.com/errors'}, {text: 'Code, App', url: 'https://example.com/code'}], refs: ['ota/production/1.6.0/2026-12-25-0758', 'api/prod/2026-12-25-0623'],
+  links: [{text: 'Its errors', url: 'https://example.com/errors'}, {text: 'Code, App', url: 'https://example.com/code'}], refs: ['ota/production/1.6.0/2027-01-04-0900', 'api/prod/2027-01-04-0800'],
 };
 /** What was prepared for him: a call in nine minutes, a crash somebody is on, and a question. */
 const ready = {
   items: [
     {key: 'call:1', kind: 'call', at: NOW + 9 * MINUTE, title: 'Weekly call with the shop', join: 'https://example.com/join', people: [{
-      name: 'Dana Lee', who: 'Runs the pet shop in Bend, and tries the booking page', private: 2, last: {at: NOW - 2 * DAY, text: 'Dana Lee liked the new price list.', by: 'Dana Lee', url: 'https://example.com/m/2'},
+      name: 'Dana Lee', who: 'Runs the pet shop in Fernhill, and tries the booking page', private: 2, last: {at: NOW - 2 * DAY, text: 'Dana Lee liked the new price list.', by: 'Dana Lee', url: 'https://example.com/m/2'},
       promised: [{at: NOW - 5 * DAY, text: 'Kim will send Dana Lee the export of her bookings.', by: 'Kim', mine: true, to: 'Dana Lee', url: 'https://example.com/m/3'}, {at: NOW - 4 * DAY, text: 'Dana Lee will name a second shop.', by: 'Dana Lee', to: 'Kim'}],
       asked: [{at: NOW - 3 * DAY, text: 'Dana Lee asked what it costs for a year.', by: 'Dana Lee', to: 'Kim'}],
     }]},
@@ -75,6 +75,7 @@ const trustView = {
   preferences: [{id: 'les-1', text: 'No notices between 10 in the evening and 9 in the morning, except when production is down.', at: NOW - DAY, words: ''}, {id: 'les-2', text: 'Short messages: one to four sentences.', at: NOW - 2 * DAY, words: ''}],
 };
 
+const DRAWING = '```mermaid\nflowchart TD\n  A[Walk] --> B[Is it quiet?]\n  B --> C[Shown on the map]\n```';
 export const FAKE = {
   tabStarts: {step: 'done', tabs: {todos: null, needs: null, releases: null, memory: null, chats: null, agents: null, requests: null}},
   trustView,
@@ -127,7 +128,7 @@ export const FAKE = {
     {title: 'Model limits', items: [{text: 'kim@example.com: 38% of the week used', meta: 'Starts over in 3 days'}], empty: 'Unknown.'},
   ]},
   inbox: {
-    lastSync: {at: 'Thu, Dec 24, 6:00 PM PST', time: NOW}, notChecked: [], catchingUp: [], notOpened: [], leftOut: [{source: 'Gmail', messagesToday: 2, why: 'They looked private'}], borrowed: [],
+    lastSync: {at: 'Thu, Dec 24, 6:00 PM', time: NOW}, notChecked: [], catchingUp: [], notOpened: [], leftOut: [{source: 'Gmail', messagesToday: 2, why: 'They looked private'}], borrowed: [],
     today: [{id: 'meeting-1', what: 'Weekly call with the clinic', who: 'Dana', when: 'Fri, Dec 25, 10:00 AM', link: 'https://example.com/join'}],
     onYourLists: [], unsure: [{id: 'ask-1', what: 'Send the price list', who: 'Sam', from: 'Slack, Dec 23', priority: 'high', url: 'https://example.com/m/1'}], older: [], meetings: [], looksFinished: [], waiting: [], forProgram: [],
     pokes: [{id: 'poke-1', who: 'Vetlab', what: 'the API keys', quiet: '6 working days, since Dec 16'}],
@@ -191,6 +192,30 @@ const fact = (id, days, text, more = {}) => ({id, at: NOW - days * DAY, until: n
 
 const topic = (id, name, line, more = {}) => ({id, kind: 'topic', name, aka: [], line, lastAt: NOW - DAY, open: 0, openFirst: null, private: 0, facts: 8, ...more});
 
+const ideaCard = (id, title, more = {}) => ({id, title, brief: 'Shows which paths are quiet right now, for people with a shy dog.', projects: ['Walnut'], by: 'lead', size: 'small', step: 'One park, drawn by hand.', stage: 'talking', label: 'Being talked about', step_: 1, line: '', requests: [], unread: 0, waits: false, forYou: true, fits: [], against: false, stand: 'For', at: NOW - HOUR, made: NOW - DAY, ...more});
+/** Ideas in every place they can stand. */
+export const IDEAS = {
+  projects: ['Walnut', 'ORB', 'Huskyline'],
+  ideas: [
+    ideaCard('i-000001', 'A map of quiet walks', {unread: 1, yours: true, answered: true, turn: 'The lead answered you', drawn: DRAWING, stand: 'Against'}),
+    ideaCard('i-000002', 'Print the watering plan as a magnet for the fridge', {projects: ['Walnut', 'ORB'], against: true}),
+    ideaCard('i-000003', 'gold edges', {brief: '', words: 'gold edges', by: 'owner', forYou: false, waits: true, projects: [], label: 'The lead is on it', turn: 'Your idea is being looked into'}),
+    ideaCard('i-000004', 'Tick a list by voice', {forYou: false, stage: 'trying', label: 'Being built', turn: 'Being built: 2 of 5', step_: 3, line: 'The test on both phones comes next.', requests: [{id: 'r-000001', project: 'Walnut', label: 'Being built', line: 'The test on both phones comes next.'}]}),
+    ideaCard('i-000005', 'Rate a visit', {forYou: false, stage: 'later', label: 'Later: when there are 100 gardens', projects: ['All']}),
+    ideaCard('i-000006', 'A weekly mail', {forYou: false, stage: 'no', label: 'Not doing', line: 'Too many mails already'}),
+  ],
+  reasons: {yes: ['A quick win'], no: ['Too much work'], later: ['Too early for it']}, learned: {text: '- Small tries are welcome.', at: NOW - DAY},
+};
+export const IDEA = {
+  ...IDEAS.ideas[0], cover: DRAWING, words: [], sections: [{key: 'why', title: 'Why', text: 'Ten people asked.'}, {key: 'how', title: 'How it would work', text: `A tap shows it.\n\n${DRAWING}`}],
+  evidence: [{text: 'Ten messages since May', link: 'https://example.com'}], decided: [{text: 'Only parks.', words: 'just parks please', at: NOW - 2 * HOUR}], files: [], promise: 'People who walk twice a week, from 30% to 40%.',
+  position: {stand: 'against', sure: 'fairly', says: 'Against, fairly sure', why: 'We would compete with every map there is.', against: 'Ten people asked.', change: 'A partner who has the numbers.'},
+  his: {stand: 'for', says: 'For', words: 'I love it', at: NOW - HOUR}, apart: true, objections: [], links: [{id: 'i-000002', kind: 'strengthens', says: 'Strengthens', why: 'Both are for walkers.', title: 'Print the watering plan as a magnet for the fridge', stage: 'Being talked about'}], toCheck: [], choices: [],
+  undo: 0, asked: 't-000002',
+  fits: [{project: 'ORB', why: 'they have parks too.'}], joined: [], versions: [{n: 1, at: NOW - DAY}], seenAt: NOW - 3 * HOUR, changes: [{at: NOW - 2 * HOUR, by: 'lead', what: 'It has a drawing now.'}],
+  talk: [{id: 't-000001', at: NOW - 4 * HOUR, by: 'owner', text: 'Would it work at night?'}, {id: 't-000002', at: NOW - 2 * HOUR, by: 'lead', text: 'Yes, with the street lights.', about: {section: 'how', label: 'How it would work'}}],
+};
+
 /** What only Kim's own pane may ask for, by its path. */
 export const FAKE_OWNER = {
   // Set up long ago.
@@ -202,6 +227,7 @@ export const FAKE_OWNER = {
     {key: 'chats', kind: 'chats', name: 'Your chats', who: 'what you write to your agents', on: true, okAt: null, late: false},
     {key: 'code', kind: 'code', name: 'Code', who: 'Walnut, ORB', on: true, fixed: true, okAt: null, late: false},
   ]},
+  '/ideas/seen': {id: 'i-000001', was: NOW - 3 * HOUR}, '/ideas/say': {id: 'i-000001'}, '/ideas/love': {id: 'i-000001'}, '/ideas/stop': {id: 'i-000001'}, '/ideas/spark': {id: 'i-000002', title: 'Print the watering plan as a magnet for the fridge'}, '/ideas/add': {id: 'i-000007'}, '/ideas/yes': {id: 'i-000001', undo: 55_000, covers: 'A first small try. To build and try, nothing more.'}, '/ideas/undo': {id: 'i-000001'}, '/ideas/reason': {id: 'i-000001'}, '/ideas/projects': {id: 'i-000001'}, '/ideas/later': {id: 'i-000001'},
   '/requests/top': {id: 'r-000004', note: 'The lead gives it out next.', before: {}}, '/requests/seen': {id: 'r-000002'}, '/requests/add': {id: 'r-000007', told: true}, '/requests/back': {id: 'r-000002', note: 'The lead takes it up again with this.'}, '/requests/project': {id: 'r-000005', project: 'ORB'}, '/requests/restore': {id: 'r-000004'}, '/requests/urgent': {id: 'r-000004', note: 'The lead gives it out next.', before: {}},
   '/owner/state': {asks: [], seen: {at: NOW - 6 * HOUR, problems: []}},
   '/owner/search': {
@@ -231,3 +257,6 @@ export const FAKE_OWNER = {
 
 /** Something to look at, on Today and at a request. */
 export const SHOWS = {shows: [{id: 'show-0000000a', title: 'Booking a visit on a small phone, before and after', at: NOW - HOUR, project: 'Walnut', request: 'r-000002', files: [{kind: 'film', file: '/nowhere/1.mp4', name: '1.mp4', label: 'Before', seconds: 75}, {kind: 'picture', file: '/nowhere/2.png', name: '2.png', label: 'After'}]}]};
+
+// The ideas are made after what they stand in.
+Object.assign(FAKE, {ideas: IDEAS, ideaOne: IDEA});

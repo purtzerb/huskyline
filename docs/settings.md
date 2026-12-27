@@ -31,6 +31,7 @@ Only `name`, `folders` and `repos` are needed. `huskyline projectAdd '{"name":"â
 | `repos`, `extraRepos` | Copied for each batch; the extra ones only when picked |
 | `todo`, `addTo` | The todo file, and the section new items go into |
 | `about` | A few words on what it is, for sorting messages |
+| `workDays` | `"weekdays"`, or a list like `["tue","wed","thu"]`: the days you work on it. Its questions on **Needs** can then wait until your next working week with one tap, one by one or all at once |
 | `guide`, `note` | A file and a sentence every task chat gets |
 | `branches` | `[{"name","repo","live","next"}]`: which branch is live and which is staging. Without it nothing is said about releases |
 | `liveUnknown` | Repos whose copies are never removed without asking |
@@ -64,8 +65,10 @@ Reading messages is off as long as `sync.sources` is empty: [messages](messages.
 |---|---|
 | `me.name` | What chats and pages call you |
 | `appName` | What the pages and panes call Huskyline, if you want another name |
+| `yesOnPage` | `"counts"`: a Yes tapped in Tern counts by itself. Off without it: [a Yes on the page](#a-yes-on-the-page) |
 | `models` | Which models fit which kind of work, for `planFor`: `approved` (a list), `fits` (`{"build": [...], "review": [...], "critical": [...]}`, best first), `bars`, `tiers`, `free`. Without it `planFor` has no advice |
 | `modelBench` | A folder with the results of your own comparison of models, read by `planFor` |
+| `modelBenchRooms` | The folder your comparison runs its tries in. How a try ended is not told to the lead |
 | `topics` | Groups for the Memory page: `[{"name":"Garden","groups":["Customers","Website"],"about":"a shop for plants"}]` |
 | `machines` | Other computers with a page in the map |
 | `map.short` | Short forms for paths in the map: `folders` like `{"G": "~/Projects/garden"}`, `memory` for Claude's notes |
@@ -82,3 +85,22 @@ Reading messages is off as long as `sync.sources` is empty: [messages](messages.
 
 `HUSKYLINE_HOME`, `HUSKYLINE_DATA`, `HUSKYLINE_TASKS` and `HUSKYLINE_PORT` move the folders and the port. With one of them set, routines run
 only when `HUSKYLINE_ROUTINES=on`.
+
+## A Yes on the page
+
+When an agent asks whether something may go live, a Yes on **Needs** only says that you are ready. Your lead then asks for your word in the chat, and nothing goes out before. That is how it starts.
+
+To let the tap itself count, add this at the top level of `config.json` and run `huskyline restart`:
+
+```json
+"yesOnPage": "counts"
+```
+
+What it means:
+
+- A Yes tapped in Tern, on this Mac or a phone connected to it, counts one minute after the tap. Until then **Undo** takes it back. It covers exactly what the card names, such as one commit, and ends when the card changes.
+- These still ask for your word in the chat: spending, deleting data or unsaved work, messages to people outside, passwords and keys. Your lead marks them, and a list of plain English words catches some it forgets to mark. That net has holes.
+- To keep asking in the chat for the releases of one project, give it `"releases": "chat"`.
+- A Yes in a browser, or from a program, never counts by itself. **It is no wall:** a program that runs as you could still get around it. Leave it off if somebody else uses your Mac or your phone.
+
+To switch it off again, take the line out and run `huskyline restart`.

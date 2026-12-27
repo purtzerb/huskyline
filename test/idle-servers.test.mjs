@@ -8,7 +8,7 @@ import {createIdleServers, portsOf} from '../src/idle-servers.mjs';
 import {leaveNote, takeMessages, takeNotes} from '../src/talk.mjs';
 
 const HOUR = 3_600_000;
-const CHAT = '01a29bba-a819-7588-bbf3-1cab0cb9dc30';
+const CHAT = '01a00000-0000-7000-8000-000000000001';
 
 const world = (t, more = {}) => {
   const folder = mkdtempSync(join(tmpdir(), 'huskyline-idle-'));

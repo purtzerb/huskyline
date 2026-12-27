@@ -47,7 +47,10 @@ local function fields(vs, h)
 		local found = vs.by_key[key]
 		if found and not vs.base[key] then
 			vs.base[key] = words.trim(found.item.details)
-			h.fill(`details-{key}`, vs.base[key])
+			-- What they had typed before the pane was closed is newer.
+			if h.typed(`details-{key}`) == "" then
+				h.fill(`details-{key}`, vs.base[key])
+			end
 		end
 	end
 	if vs.open then
@@ -418,10 +421,7 @@ function todos.view(vs, h): { any }
 		if list.problem then
 			table.insert(body, words.plain(list.problem, "error"))
 		end
-		table.insert(body, ui.node("row", { key = "add", gap = "sm", align = "center" }, {
-			ui.node("col", { key = "in", grow = 1, basis = 0 }, { h.field(`add-{list.key}`, { one = true, placeholder = `Add to {list.area}` }) }),
-			ui.button("Add", { icon = "plus", disabled = h.typed(`add-{list.key}`) == "", actions = { click = h.tap("add", list.key) } }),
-		}))
+		table.insert(body, h.write(`add-{list.key}`, { key = "add", verb = "add", arg = list.key, placeholder = `Add to {list.area}`, title = "Add" }))
 		local function part(key: string, title: string, cards)
 			if #cards > 0 and find ~= "" then
 				table.insert(body, ui.node("col", { key = key, gap = "sm" }, { ui.rule(`{title} · {#cards}`), table.unpack(cards) }))
@@ -516,36 +516,21 @@ local function save(vs, h, after: (() -> ())?, asked: string?, tried: { [string]
 end
 
 local function add(vs, h, key: string)
-	local name = `add-{key}`
-	local text = h.typed(name)
 	for _, list in vs.data do
-		if list.key == key and text ~= "" and not vs.adding then
-			vs.adding = true
-			h.ask("todoAdd", { area = list.area, text = text }, function(added, problem)
-				vs.adding = false
-				if added then
-					-- Only what was sent goes; they may have typed on.
-					if h.typed(name) == text then
-						h.clear(name)
-					end
-					h.toast("success", if added.number then `Added as number {added.number}` else "Added")
-				else
-					h.toast("error", problem)
-				end
+		if list.key == key then
+			h.post(`add-{key}`, "todoAdd", function(text)
+				return { area = list.area, text = text }
+			end, function(added)
+				h.toast("success", if added.number then `Added as number {added.number}` else "Added")
 				h.reload("todos")
-				h.render()
 			end)
 		end
 	end
 end
 
---- Enter in a field that adds a todo. The only thing a key may do here: it decides nothing and starts nothing.
-function todos.enter(vs, h, name: string): boolean
-	local key = string.match(name, "^add%-(%x+)$")
-	if key then
-		add(vs, h, key)
-	end
-	return key ~= nil or name == "find"
+--- Enter in the field that looks for one does nothing: it looks while they type.
+function todos.enter(_vs, _h, name: string): boolean
+	return name == "find"
 end
 
 --- What is dealt with closes and leaves the batch. Another one they opened meanwhile stays open.

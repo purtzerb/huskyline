@@ -13,6 +13,12 @@ const GUARD = fileURLToPath(new URL('gemini-guard.mjs', import.meta.url));
 export const GEMINI_DIR = join(DATA_DIR, 'gemini');
 // Homebrew's link stays when node is upgraded; the folder behind it does not.
 const NODE = program('node');
+/** What a person sees the job as. Without a title: the order, minus the sentences that only say what not to touch. */
+export const jobTitle = ({title, task}) => {
+  const order = task.trim();
+  return title?.trim() || order.replace(/^(?:(?:review|read)(?: only)?,? (?:and )?change nothing\.\s*)+/i, '') || order;
+};
+
 const MODEL = 'gemini-4-neon-high';
 /** Below this share left of any Gemini limit no job starts, so that the owner's own use still has room. */
 const LEAST_PERCENT = 20;
@@ -239,7 +245,7 @@ export const createGemini = ({
     }
   };
 
-  return async ({kind, folder, task, minutes = MINUTES, model = MODEL, min = LEAST_PERCENT} = {}) => {
+  return async ({kind, folder, task, title, minutes = MINUTES, model = MODEL, min = LEAST_PERCENT} = {}) => {
     if (!Object.hasOwn(BRIEF, kind)) throw new Error('`kind` is "review", "build" or "research"');
     if (!task?.trim()) throw new Error('Say in `task` what to do');
     if (!/^(?:gemini|claude|gpt)-[\w.-]+$/.test(model)) throw new Error('`model` is one that `agy models` lists');
@@ -261,7 +267,7 @@ export const createGemini = ({
     const startedAt = now();
     const id = `gemini-${startedAt.toString(36)}-${process.pid}`;
     const seen = join(records, `${id}.seen`);
-    const record = {id, kind, folder: root, goal: mask(task.trim()).slice(0, 300), model, state: 'working', doing: 'Getting started', startedAt, lastAt: startedAt, deadline: startedAt + (minutes + 1) * minute, pid: process.pid};
+    const record = {id, kind, folder: root, goal: mask(jobTitle({title, task})).slice(0, 300), model, state: 'working', doing: 'Getting started', startedAt, lastAt: startedAt, deadline: startedAt + (minutes + 1) * minute, pid: process.pid};
     await write(record);
     // Tracked, untracked and ignored alike, at any depth.
     const envFiles = (await git(root, ['ls-files', '-z', '-co', '--', ':(glob)**/.env*', ':(glob,exclude)**/node_modules/**']))

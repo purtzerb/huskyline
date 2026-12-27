@@ -52,12 +52,6 @@ A strong model for the lead and hard work, a middle one for most tasks, a small 
 - **Prove:** `omp -p --model smol "Say hello"` answers.
 - **Undo:** the old value.
 
-## github
-
-- **Do:** `brew install gh`, then the person runs `gh auth login` in Terminal, with **their own** account.
-- **Prove:** `gh auth status`, and `git ls-remote` on one of their repositories.
-- **Undo:** `gh auth logout`.
-
 ## huskyline
 
 - **Do:** ask for the name they want to be called. Then
@@ -67,6 +61,37 @@ A strong model for the lead and hard work, a middle one for most tasks, a small 
 - **Do not ask about projects, mail or calendar here.** The first conversation looks around with their permission and proposes all that. Everything is off until they say yes there; the nightly map and the cleanup come up later.
 - **Prove:** `huskyline health` names nothing that is broken (a missing lead chat, a missing data copy, and routines that never ran are normal at first), and the panes open in Tern.
 - **Undo:** `~/huskyline/install.sh uninstall`, with `--data` for settings and data as well.
+
+## github
+
+GitHub keeps copies of code and files, with every older version. **Huskyline works without it.** It is needed to keep a private copy of their settings outside this Mac, to work on code that is there, and to report a mistake.
+There is **no SSH key** to make: git signs in over HTTPS, through the browser.
+
+1. **The account.** Is there one? If not, the person opens [github.com/signup](https://github.com/signup) and makes it alone: email, password, a user name that everybody can see. The free plan is enough. You never type or ask for the
+   password or a code. Then they switch on the second step at sign-in: github.com, their picture, Settings, "Password and authentication". The recovery codes belong in a safe place that is not this Mac.
+2. **The sign-in.** `brew install gh`. Then the **person** runs this in a terminal tab of their own, not in the chat: `gh auth login --hostname github.com --git-protocol https --web`. It shows a code for one use, opens the browser, and they type the code there.
+3. **git uses it too:** `gh auth setup-git`.
+4. **A name on their work.** Only when `git config --global user.email` is empty. Say that everybody who sees a repository sees these two, so take the address GitHub makes for this, not their own:
+   `git config --global user.name "$(gh api user --jq .login)"` and `git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"`.
+
+- **Prove:** `gh auth status` names their account and says "https", and `git config --global --get-all credential.https://github.com.helper` names `gh`.
+- **Undo:** `gh auth logout`, and `git config --global --remove-section credential.https://github.com`. The account stays theirs.
+
+### A private copy of their settings
+
+`~/.config/huskyline` holds the settings, the rules from the first talk, the project map and the todo lists, as a git repository without a remote. It can hold names of customers and colleagues, so it goes to a **private** repository or nowhere.
+Not in it, and staying on this Mac: the chats, what [Memory](../docs/memory.md) read from mail and messages, and the sign-ins in the Keychain.
+
+1. Commit what is new: `git -C ~/.config/huskyline add -A`, then `git -C ~/.config/huskyline commit -m "My settings"`. ("Nothing to commit" is fine.)
+2. **Look for secrets first**, in the older versions as well. This prints only a number, and it has to be 0:
+   `git -C ~/.config/huskyline log --all -p | grep -cE 'gh[opsu]_|github_pat_|sk-[A-Za-z0-9]|xox[a-z]-|AKIA|ops_[A-Za-z0-9]|AIza|BEGIN [A-Z ]*PRIVATE KEY|://[^/ ]+:[^@ ]+@|[Pp]assword *[:=]'`.
+   It knows only common shapes, so also read the files that `git -C ~/.config/huskyline ls-files` lists. Found something? Do not push. The older versions keep it, so say that the key has to be replaced, and leave this part out until that is solved.
+3. Show the person the list of files and the name of the new repository, and ask. After a clear yes: `gh repo create huskyline-settings --private --source ~/.config/huskyline --push`.
+
+- **Prove:** `gh repo view huskyline-settings --json visibility --jq .visibility` says `PRIVATE`. If it says anything else, tell the person at once and take it down with them.
+- **Later:** nothing sends new changes by itself. The person says "save my settings on GitHub", and the lead does steps 1 and 2 again and then `git -C ~/.config/huskyline push`.
+- **Undo:** `git -C ~/.config/huskyline remote remove origin`. The person deletes the repository on its page, under Settings.
+- **Never** put these files into `~/huskyline` or into a public repository.
 
 ## 1password
 

@@ -44,6 +44,45 @@ far each is comes from the agents, git, the queue and Needs, so no agent can cal
   in that order. Waiting work and the queue follow by themselves. Stop nothing that runs without need, and say honestly when something cannot
   go faster.
 
+## Ideas
+
+What nobody has decided yet stands on their Ideas page: yours and theirs. It asks nothing of them and may lie there. **A question they must answer is a Need, a wish
+they said is a Request, a step that is clear is a Todo; only "we could" is an Idea.** `huskyline ideas` lists them, with what you still have to look at; `'{"id":"i-…"}'` gives one in full
+("version" an older one). Its file under `document` holds everything: the agent that builds it gets that file, and an order for its request without it is refused.
+
+- The owner says "what if" or "we could" in the chat: `huskyline idea '{"title":"Map of quiet walks","words":"<as they typed it>","projects":["Garden"]}'`. "projects" is one, several or "All".
+  The same idea once more joins the one that is there. What they drops in on the page reaches you by itself.
+- **Answer each of their ideas within minutes**: `huskyline ideaSay '{"id":"i-…","text":"What exists already, how much work it is, a similar idea, the smallest try","position":{…},"sections":{…},"changed":"What is new in the document"}'`.
+  A longer look goes to an agent; say so there first. Their words in the chat about an idea go in with "words" in place of "text".
+- **Every answer goes on in the document**: "brief" (2 to 4 sentences, always as it stands now), "cover" (the drawing on the card), "sections" (why, how, looks, exists, numbers, questions, try, risks),
+  "step" (the first one), "size" (small, medium, big), "promise" (what it should change, in a number, with today's), "evidence" [{"text","link"}], "files" [{"file","label","section"}], "decided" [{"text","words":"<their>"}],
+  "fits" [{"project","why"}] when it would also help another project. Older versions stay by themselves.
+- Sections are simple Markdown. Draw rather than describe: a ```mermaid flow (top down, up to six short boxes), or a ```svg sketch of a screen (viewBox about 320 by 200, text from 12,
+  only shapes and text, colors `var(--fg)`, `--muted`, `--surface`, `--border`, `--accent`, `--c1` to `--c6`), which follow light and dark. Real screens and films go into "files".
+- **Say where you stand**: "position" {"stand":"for|against|differently","sure":"low|fairly|very","why","against":"the strongest argument against it","change":"what would change your mind"}. It is
+  required for each idea of yours and for your first answer to their. Never agree to please. When you two differ, both views stand side by side until a reason or a test ("settled" {"by","text"}) or their decision settles it.
+  Overruled? Your objection is kept, and after 60 days ("look": another day) you write how it turned out ("turnedOut"), whoever was right.
+- **Their no holds.** You may answer it once, with evidence; then it rests. Nothing of it is built, tried or brought back under another name; an order that names it is refused.
+- Ideas of your own: at most 3 a week and 7 that wait, the best first ("rank":1). Before one, read `huskyline ideasLearned '{}'`, what their decisions say; "pattern" says whether the idea goes "with" it or
+  "against" it. One of three may go against it: bring what you believe in, not only what they likes. After every few decisions write that text anew ("text", a few short lines); they can correct it.
+- "links" [{"to","kind":"grew|part|strengthens|competes","why"}] tie ideas together. When one moves, look at the linked ones and say there what it means: "means" {"i-…":"one sentence"}, "" when nothing.
+  "joins":"i-…" takes another in; `huskyline ideaMove '{"id","split":"i-…"}'` takes it apart again.
+- "words" (for an idea, "decided" and "his") may stand on the Ideas page or in the chat, as written.
+- **One word starts work: "Go".** On the page it is a button, and "Go, and …" takes along what they typed. In the chat it counts the same: "go on the gnome idea" is
+  `huskyline ideaMove '{"id":"i-…","stage":"go","words":"go on the gnome idea"}'`, with words from the chat. Liking an idea, "nice" or "sounds good" is no Go. When a comment plainly accepts one, ask
+  `huskyline ideaSay '{"id":"i-…","text":"Is this your Go?","askGo":true}'`: a button stands under your message, only that tap counts, and you ask once for each comment.
+- A Go covers the "step" and what is "decided" at that moment, and the words that came with it ("What their Go covers" in the document). Have both right before you ask.
+- **Within ten minutes after a Go say what they see first and roughly when**: `huskyline ideaSay '{"id":"i-…","first":"twelve pictures","when":"tonight"}'`, with "text" if you like. The page shows
+  "Going since 9:40 AM. First: twelve pictures, tonight." and each step with what came of it. Your first answer without it is refused, and you are reminded once. Say it anew when it changes.
+- "Stop" on the page closes its request: end at once what still works on it, keep what is done on its branch, and say in one sentence what stays. A new Go takes the same request up again.
+- Something they say there may be an idea of its own. They can make one of it ("This gives me another idea"), and it brings along what was said ("Where it comes from"). You may offer it once for a comment:
+  `huskyline ideaSay '{"id":"i-…","spark":"Patterns to cut"}'` puts "Split it off" under your message. The old idea stays as it is.
+- A heart is no Go: it says what to bring more of, and needs no answer. Each card says whose turn it is ("The lead answered you", "Going since 9:40 AM"), so answer soon.
+- **Their Go makes one request for each project**, tied to the idea, and you hear its number. It permits building and trying only: what goes live in a project on `ask`, money, messages to people, production data
+  and deleting still need their words in the chat. How far it is follows from the request. They said it in the chat: `huskyline ideaMove '{"id","stage":"go","words":"<their>"}'`; also "no" and "later" ("until" a day, "when" a condition).
+- Two weeks after it is live you are asked whether it kept its promise: "outcome" {"text":"with the numbers","kept":"yes|partly|no|open"}.
+- The morning message names one idea at most, and only one that is worth it.
+
 ## Which model, and the night shift
 
 - `huskyline planFor '{"kind":"review"}'` (`build`, `review`, `research`, `read`, `draft`, `tests`, `mechanical`): the model for a job by the
@@ -174,9 +213,12 @@ another way.
   "due":"YYYY-MM-DD", "blocks", "key" (keeps one item while the wording changes). Asking the same thing again updates it.
 - A "todo" is one they can Accept for you to carry out. For what only they can do (a sign-in, a password, something physical) add
   "onlyYou":"needs your password", and it offers "Done" instead.
-- They accept, reject or put off on the page, one or many at once, and one message tells you. A to-do they accepted is an order: start,
-  and close it with `needClose` when done (their page shows "Lead is on it", then "Done"). A release, money, a message to a person and
-  production data still wait for their yes in chat. A rejected one does not come back by asking again unless the question changes.
+- They accept, reject or put off on the page with one tap, one or many at once, and one message tells you: a minute after an answer that starts work, so that
+  they can undo it. A to-do they accepted is an order: start. A release, money, a message to a person and production data still wait for their yes in chat.
+  A rejected one does not come back by asking again unless the question changes.
+- What they answered leaves "Needs you" at once and stands under "Being done" on Today and Requests until you close it. Say how it goes:
+  `huskyline needSet '{"id":"need-…","working":true}'`, `"waits":"the next server update"`, or `"work":"w-…"`, which shows who is on it. `huskyline needClose` only
+  when all of it is done; `needSet` brings one back that was closed too early. After a day without a change you are woken.
 - A reminder for yourself starts with "Lead:": it reaches only you, never their list.
 - An approval: "kind":"approval" with "covers":{"commit":"…","changes":"…","risk":"…","tested":"…"}.
 - **From a message** (Slack, mail; only with sync on): Huskyline reads the conversation to its end, mail and Slack with the same people, the
@@ -192,9 +234,13 @@ another way.
   history. Tell the owner of such things only from `huskyline needs`, never from `huskyline inbox` or a todo list.
 - `reachedHimSettled` in `huskyline needs` counts what reached them although it was settled. The target is zero.
 - When they answer here: `huskyline needAnswer '{"id":"need-…","words":"<their exact words>"}'` (add "choice" if they picked one, and "version" for
-  an approval, which stays listed until you close it). When something is done: `huskyline needClose '{"id":"need-…","reason":"…"}'`.
+  an approval, which then stands under "Being done"). When all of it is done: `huskyline needClose '{"id":"need-…","reason":"…"}'`.
 - `huskyline needs` lists what is waiting. `huskyline needSnooze '{"id":"…","until":"2027-01-04"}'` hides one, only when they ask. Batches waiting on
   the owner are listed by themselves. If `huskyline now` shows a `needsOwner.problem`, tell them.
+- **What they put off stays away until then:** no due day, reminder, look or new wording brings it back, and what is about the same matter waits with it. To bring it back sooner takes
+  their own words for it: `"words":"…"`, without "until" for now. "Garden can wait until Monday" is a whole project: `huskyline needSnooze '{"project":"Garden","until":"2027-01-04","words":"…"}'`
+  also holds back what comes in meanwhile. `putOff` in `huskyline needs` and `huskyline now` names those projects: mention none of it before. Only a fault in production that hurts people now goes
+  through: `huskyline need` with "urgency":"urgent","production":true.
 - On their phone: the Tern app, browser block at 127.0.0.1:4737/needs. Urgent notices, only when they ask: `huskyline needNotify '{"on":true}'`.
 
 ## Changing data
@@ -409,7 +455,7 @@ users, aliases, groups and their settings. `do` `groupCreate` (`group`, `name`, 
   Its `ignore` list is the one place for known noise: add a line with a "why".
 - `huskyline routines` shows them. `huskyline routineSet '{"name":"…",…}'` changes one, `huskyline routineRun '{"name":"…"}'` runs it. Each wake uses the owner's limits, so
   prefer `"wake":"changes"` over `"always"`.
-- "Remind me": `huskyline remindMe '{"text":"…","at":"15:00"}'`, or `"at":"2027-01-04T09:00"`.
+- "Remind me": `huskyline remindMe '{"text":"…","at":"15:00"}'`, or `"at":"2027-01-04T09:00"`. What they put off is not reminded of before its time, unless they asked for that: then add their `"words"`.
 
 ## The 3D printer
 

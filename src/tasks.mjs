@@ -5,7 +5,7 @@ import {ternSessions} from './chats.mjs';
 import {prepareDemos} from './demos.mjs';
 import {besideLead, LEAD_FOLDER} from './lead.mjs';
 import {readList} from './todos.mjs';
-import {git, OWNER, OWNER_WORDS, run, TERN, WB} from './util.mjs';
+import {listNamed, git, OWNER, OWNER_WORDS, run, TERN, WB} from './util.mjs';
 
 const SMALL_WORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'when', 'into', 'should', 'have', 'are', 'was', 'not', 'question']);
 
@@ -198,8 +198,7 @@ const ownerOf = async (raw, areas) => {
  * request claims. One that came from somebody's message needs the owner's yes for it, which only the lead or the page passes on.
  */
 export const pickWork = async ({area, items, repos: names, demo = false}, areas, {speaksForOwner = true} = {}) => {
-  const project = areas.find(a => a.name === area && a.todo);
-  if (!project) throw new Error(`There is no todo list for "${area}"`);
+  const project = listNamed(area, areas.filter(a => a.todo));
   const known = [...project.repos, ...project.extraRepos];
   const wrong = names?.find(n => !known.some(r => basename(r) === n));
   if (wrong) throw new Error(`${area} has no repo called ${wrong}. It has: ${known.map(r => basename(r)).join(', ')}`);

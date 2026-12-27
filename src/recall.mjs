@@ -15,7 +15,7 @@ import {createSaid, searched} from './said.mjs';
 import {createSpareModel} from './spare-plan.mjs';
 import {readJsonFile} from './files.mjs';
 import {readList} from './todos.mjs';
-import {DATA_DIR, HOME, inBatches, loadConfig, OWNER, OWNS, PRIVATE, ROOT, WB} from './util.mjs';
+import {DATA_DIR, HOME, inBatches, loadConfig, OWNER, OWNS, PRIVATE, ROOT, WB, withOwnList} from './util.mjs';
 import {latestDay, momentOf, periodIn} from './when.mjs';
 
 /** One question to everything the owner and their chats left on this Mac: the memory first, then reports, decisions, lists and chats. */
@@ -113,7 +113,7 @@ export const createRecall = ({now = Date.now, folder = DATA_DIR, root = PRIVATE,
     const [sold, {decisions}, needs, todos] = await Promise.all([
       offers.lines(),
       records.decisions({all: true}), readJsonFile(join(folder, 'needs.json'), {items: []}).then(d => d.items),
-      Promise.all(areas().filter(a => a.todo).map(async a => ({name: a.name, file: a.todo, items: (await readList(a.todo).catch(() => ({items: []}))).items}))),
+      Promise.all(withOwnList(areas()).map(async a => ({name: a.name, file: a.todo, items: (await readList(a.todo).catch(() => ({items: []}))).items}))),
     ]);
     return [
       ...sold.map(l => ({kind: l.over ? 'price before' : 'offer', title: l.group, text: `${l.project}, ${l.group}: ${l.text}`, body: `${l.project} ${l.group} ${l.text} ${l.ask}`, at: l.at, where: l.over ? 'no longer so' : `read from ${l.from.join(', ')}, all: ${WB} offers`})),

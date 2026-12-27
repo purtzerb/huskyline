@@ -5,7 +5,7 @@ import {commandsIn} from './heavy-words.mjs';
 
 /**
  * Whether a command starts several chats at once, by itself or through the script it runs. One chat waits for its model
- * most of the time; a dozen started together kept all 18 cores busy for hours on Dec 25, unseen by the queue. Only the
+ * most of the time; a dozen started together kept all 18 cores busy for hours once, unseen by the queue. Only the
  * text is read, so a script that starts them through another script is not seen; the monitor names that one later.
  */
 

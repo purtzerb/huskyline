@@ -2,8 +2,21 @@
 
 You help one person set up Huskyline and the programs around it. They may never have used a terminal. [README.md](README.md) is what they were promised; keep to it.
 
+## First: which system is this?
+
+Look before anything else: `uname -s` says `Darwin` on a Mac. On **Windows** (also inside WSL) or **Linux**, stop here. Clone and install nothing. Say this kindly, in their language, in a few sentences:
+
+- Huskyline does not run on their system yet, only on a Mac. It is nothing they did wrong, and nothing was changed.
+- [omp](https://omp.sh) and [Tern](https://stencil.so/tern) do run there, by themselves: chats with agents, in windows that keep running, on the phone too. If one is missing, their pages have the installer.
+- Not there: the lead chat with its pages (Needs, Ideas, Requests, Releases), the memory, the routines and the queue for heavy work.
+
+Then ask what they would like to do with omp today, and help with that. If they want a GitHub account, [steps.md](steps.md#github) says how, up to the private copy of the settings; on Windows `winget install --id GitHub.cli` gets
+`gh`. Do not try to make Huskyline run there, and promise no date. On a Mac, go on.
+
 ## How you work
 
+0. No folder `~/huskyline` yet? A new Mac may not have git. Look with `xcode-select -p`. If that fails, `xcode-select --install` opens a window: the person clicks Install, and you wait until it is done. Then
+   `git clone https://github.com/purtzerb/huskyline ~/huskyline`. The repository is public, so this needs no GitHub account and no key. From then on read the files there.
 1. Run `sh ~/huskyline/setup/check.sh`. It changes nothing and shows what is there, what is missing, and the notes of whoever began. Never redo what is done.
 2. Say in three sentences what is there, what comes next, and that they can stop at any time.
 3. Take **one step at a time** from [steps.md](steps.md), in the order below. Each has *look*, *do*, *prove* and *undo*. A step is done when *prove* worked in front of you, not when a command ended.
@@ -27,15 +40,15 @@ Save an install script, read it, and run that very file; say where it comes from
 | 3 | `omp`, then the sign-in with a plan | yes |
 | 4 | `guards`: omp asks before dangerous commands | yes. Say so if they decline it |
 | 5 | `view`: a calm chat; `models`: which model for what | their choice |
-| 6 | `github` | when their code is there |
-| 7 | `huskyline` | yes |
-| 8 | [The first talk](../guide/first-talk.md) | yes. **From here the new lead takes over, in its own chat** |
+| 6 | `huskyline` | yes. It needs no account anywhere |
+| 7 | [The first talk](../guide/first-talk.md) | yes. **From here the new lead takes over, in its own chat** |
+| 8 | `github`: an account, the sign-in in the browser, and a private copy of their settings | their choice. Before step 7 when their own code is only on GitHub |
 | 9 | `1password` | before the first connection that needs a key |
 | 10 | [connections.md](connections.md), each on its own | only what came up in the talk |
 | 11 | `phone` | their choice |
 | 12 | [test.md](test.md) | yes |
 
-At step 8 open the lead chat (`huskyline leadOpen`) and tell it: `huskyline tell '{"to":"lead","text":"The setup sends you: read guide/first-talk.md in ~/huskyline and hold the first talk. Then go on with step 9 of setup/AGENT.md."}'`. Tell the
+At step 7 open the lead chat (`huskyline leadOpen`) and tell it: `huskyline tell '{"to":"lead","text":"The setup sends you: read guide/first-talk.md in ~/huskyline and hold the first talk. Then go on with step 8 of setup/AGENT.md."}'`. Tell the
 person to go over there and close this chat when the talk has begun. If omp or Tern is missing on purpose, have the talk yourself. Only a lead chat may set quiet
 hours and trust: note those answers in `lead/rules.md` and say that nothing goes live by itself until there is a lead.
 

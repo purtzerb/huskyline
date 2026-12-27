@@ -71,7 +71,7 @@ test('what a job of the queue left is ended once nothing uses it, and not while 
 test('test workers and test databases that lost their run are ended at the second look, others never', async () => {
   const db = (pid, ppid, path) => ({pid, ppid, used: 5, memory: 1, command: `/x/mongodb-binaries/mongod-arm64-darwin-7.0.24 --dbpath ${path}`});
   const w = world([
-    db(1, 1, '/Volumes/walnut-test-ram/walnut-mongo-7-a'), db(2, 50, '/tmp/mongo-mem-x'), db(3, 1, '/Users/b/data'),
+    db(1, 1, '/Volumes/walnut-test-ram/walnut-mongo-7-a'), db(2, 50, '/tmp/mongo-mem-x'), db(3, 1, '/Users/x/data'),
     {pid: 4, ppid: 1, used: 5, memory: 1, command: 'node /x/node_modules/jest-worker/build/workers/processChild.js'},
   ], []);
   await w.until(0);

@@ -32,7 +32,7 @@ test('claiming a pass is answered only when code changed and nothing was run sin
 });
 
 test('load in the background needs an end of its own', () => {
-  // From the command that left 48 processes running on Dec 23
+  // From a command that left many processes running
   assert.ok(loadLeft(`P=; for i in $(seq 24); do ( exec node -e 'for(;;);' ) & P="$P $!"; done; npx jest; kill $P`));
   assert.ok(loadLeft('yes > /dev/null & sleep 5; kill $!'));
   assert.ok(loadLeft('stress --cpu 8 &'));

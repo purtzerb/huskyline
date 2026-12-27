@@ -48,7 +48,7 @@ const lets = async commands => {
   for (const command of commands) assert.equal(await secretShown(command, {cwd}), null, command);
 };
 
-test('stops what printed real passwords on Dec 23', async () => {
+test('stops what would print passwords', async () => {
   await stops([
     'date; pgrep -fl "guardtest" | cut -c1-400',
     'git grep -niI "errorwatch"; cat app/errors.py',

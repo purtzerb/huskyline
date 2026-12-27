@@ -22,8 +22,8 @@ const TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 const flat = text => String(text ?? '').replace(/\s+/g, ' ').trim();
 const escaped = text => flat(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
-/** `folders()` are the places something may be shown from. */
-export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = run} = {}) => {
+/** `folders()` are the places something may be shown from, `keep` how long it stays, and `path` where its pages are. */
+export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base_ = '/look', now = Date.now, tool = run} = {}) => {
   const root = join(folder, 'shows');
   const metaOf = id => join(root, id, 'show.json');
   const allowed = async path => {
@@ -81,7 +81,7 @@ export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = 
   const clean = async () => {
     for (const id of (await readdir(root).catch(() => [])).filter(n => ID.test(n) || n.startsWith('.making-'))) {
       const at = (await readJsonFile(metaOf(id), null).catch(() => null))?.at ?? (await stat(join(root, id)).catch(() => null))?.mtimeMs;
-      if (at !== undefined && now() - at > (id.startsWith('.') ? DAY : KEEP)) await rm(join(root, id), {recursive: true, force: true});
+      if (at !== undefined && now() - at > (id.startsWith('.') ? DAY : keep)) await rm(join(root, id), {recursive: true, force: true});
     }
   };
   const change = async (id, work) => {
@@ -90,9 +90,10 @@ export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = 
     if (!show) throw new Error('This was kept for 30 days and is gone');
     await writePrivate(metaOf(id), work(show));
   };
-  const address = show => `/look/${show.id}/${show.word}`;
+  const address = show => `${base_}/${show.id}/${show.word}`;
 
   return {
+    root,
     clean,
     /** Copies the files and makes what the phone needs of them. */
     show: async ({file, files, title, request, project, private: isPrivate = false, by} = {}) => {
@@ -116,7 +117,7 @@ export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = 
       return {id, title: flat(title), say: `Tell them in one short line: it stands under "Look" on Today${request ? ' and at the request' : ''}, as “${flat(title)}”.`};
     },
     /** For the owner's own pane: the newest first, with the paths it draws them from. */
-    list: async () => ({shows: (await all()).filter(s => now() - s.at <= KEEP).map(({word: _, ...s}) => s)}),
+    list: async () => ({shows: (await all()).filter(s => now() - s.at <= keep).map(({word: _, ...s}) => s)}),
     /**
      * One tap opens it beside the pane, a second closes it. There is one such block: what is tapped next takes its place. `browser`
      * does one step with Tern's browser blocks and gives back its answer.
@@ -127,7 +128,7 @@ export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = 
       if (!show) throw new Error('This was kept for 30 days and is gone');
       const url = `${base}${address(show)}`;
       const {blocks = []} = await browser({op: 'blocks'});
-      const there = blocks.find(b => b.url?.startsWith(`${base}/look/`));
+      const there = blocks.find(b => ['/look/', `${base_}/`].some(p => b.url?.startsWith(base + p)));
       const open = there?.url !== url;
       if (!open) await browser({op: 'close', block: there.block});
       else {
@@ -139,8 +140,8 @@ export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = 
     },
     /** `/look/<id>/<word>` and its files. Whoever does not know the word learns not even that there is one. */
     handle: async (req, res, pathname) => {
-      const [, id, word, part] = pathname.match(/^\/look\/(show-[0-9a-f]{8})\/([0-9a-f]{32})(?:\/(\d{1,2}))?$/) ?? [];
-      if (!pathname.startsWith('/look/')) return false;
+      if (!pathname.startsWith(`${base_}/`)) return false;
+      const [, id, word, part] = pathname.slice(base_.length).match(/^\/(show-[0-9a-f]{8})\/([0-9a-f]{32})(?:\/(\d{1,2}))?$/) ?? [];
       const none = () => {
         res.writeHead(404, {'content-type': 'text/plain', 'cache-control': 'no-store'});
         res.end('Not found');
@@ -148,7 +149,7 @@ export const createShows = ({folder = DATA_DIR, folders, now = Date.now, tool = 
       };
       if (!id || !['GET', 'HEAD'].includes(req.method)) return none();
       const show = await readJsonFile(metaOf(id), null);
-      if (!show || !timingSafeEqual(Buffer.from(show.word), Buffer.from(word)) || now() - show.at > KEEP) return none();
+      if (!show || !timingSafeEqual(Buffer.from(show.word), Buffer.from(word)) || now() - show.at > keep) return none();
       const safe = {'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY'};
       if (part === undefined) {
         const items = show.files.map((f, i) => {

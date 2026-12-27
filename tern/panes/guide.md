@@ -13,7 +13,8 @@ One pane holds everything. Its tabs keep their place; below a tab stand its view
 | Which tabs there are, what is below them, their order | `views.luau` |
 | Today, and the cards on it: what is already ready | `today.luau`, `cards.luau`, `ready.luau` |
 | "Look": pictures and films made for you, on Today and at a request | `look.luau`, `src/shows.mjs` |
-| What waits for you | `needs.luau` |
+| What waits for you, and "Being done" on Today and Requests | `needs.luau` |
+| Ideas: what nobody has decided yet, with its drawings and its talk | `ideas.luau`, `../ideas.css` |
 | Requests: what you asked for, by project and in your order | `requests.luau` |
 | Below it: running and done, agents, releases, chats | `jobs.luau`, `agents.luau`, `releases.luau`, `chats.luau` |
 | Todos, the next batch, a new project | `todos.luau`, `project.luau` |
@@ -27,6 +28,12 @@ One pane holds everything. Its tabs keep their place; below a tab stand its view
 | What each page is for: its sentence and what "?" says | `../about.json`, drawn by `about.luau` |
 | The button "Lead chat" | `leads.luau` |
 | How a time, a size or a count is written | `words.luau` |
+
+The frame gives every page the same: it scrolls by itself below the line on top and keeps its place while they are elsewhere,
+and after two screens a button "To the top" stands at the bottom right. A tap on the tab they are on does the same. On a phone the
+tabs are a bar at the bottom, on the Mac they stand on top, at the same time: `../pane.css` decides it for each screen. What is
+opened over a list says so with `inner(state)`, its id or nil, and is a page of its own; `private = true` keeps nothing of a page
+unseen. A row with `role = "huskyline.stay"` stays in reach while the page scrolls, like Back or a field that looks for a name.
 
 Commands and the "waiting on you" widget are in `tern/window.luau`, the + menu in `tern/plugin.toml`. What the numbers and
 rules are comes from the server in `src/`, never from a pane.
@@ -47,6 +54,11 @@ A file that returns a table, its name in `views.luau`, and its words in `tern/ab
 - `leave(state)` when he goes to another view: nothing private stays behind
 - `change(state, h, id, value)` for the `change` events of an `image` or `carousel`. Any program could send one, so it only
   fills in what a button with `h.tap` then sends
+- `foot(state, h)` a line between the page and what stands at the bottom. Leave its right end free: the way to the top stands there,
+  on every page, by itself
+- `scrolled(state, top, at)` when the page came to rest after scrolling; `at` also has `view.h` and `content.h`. `h.to_top()` and
+  `h.to_newest()` glide there
+- `pop(state, h)` draws a window of its own with `h.pop`, after `h.show_pop("view")`; `h.close_pop()` closes it
 - `pick(state, h, id)` for a tap elsewhere that leads to one thing in it: `h.go("needs", id)`
 
 `h.about(project)` is the sentence of a project (`about` in `config.json`), to stand under its name. `h.pop(key, title, nodes)`
@@ -75,6 +87,13 @@ own kinds and tones, no colors or styles of our own: `tern docs guides/design`.
 Three questions for every page before it goes live. Does he know after three seconds whether all is well? Is there something he
 can do, with a button? Is every word one they would use themselves, and no address, id, branch or unit they do
 not know? What is empty is not there at all, and a view that is not good yet is not in `views.luau`.
+
+**Writing something.** There is one field for it: `h.write(name, { verb, arg, placeholder, title })` draws it with its round button, and
+your `tap` answers with `h.post(name, where, function(text) return body end, done)`. That is all: it grows to six lines, keeps
+the draft (also when the pane is closed), says "Sending…", and puts the words back with "Try again" when they did not arrive.
+On the Mac Return sends; on a phone it is a new line. What decides something, like the answer to a need, gets `tap = true`: any
+program can press keys, only the owner can tap. In a talk also `talk = true`, and `h.posted(name, there)` at its end.
+While they write on a phone, dragging the page scrolls it and a tap on it puts the keyboard away.
 
 On a phone nothing may stand out to the right, at 360 points and with large text: let rows of buttons wrap, give text
 beside a button `grow = 1, basis = 0`, and put a field that shares a row into such a column. A test measures every page.

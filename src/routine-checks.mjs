@@ -14,7 +14,7 @@ const MINUTE = 60_000;
 /** A finished result the lead has not looked at for this long was not picked up. */
 const UNSEEN_AFTER = 15 * MINUTE;
 /** Told once for each time it happens, however long that lasts. */
-const stuckKey = a => `agent:${a.id}:stuck:${a.lastAt}`;
+const stuckKey = a => `agent:${a.id}:stuck:${a.dueAt ?? a.lastAt}`;
 const hash = text => createHash('sha256').update(String(text ?? '')).digest('hex').slice(0, 8);
 /** A line is a text, or {text, once} for something that is over: told in one message, it is left out of the later ones. */
 const section = (title, lines) => ({title, lines});
@@ -25,7 +25,7 @@ export const quoted = (text, most = 120) => {
 };
 
 export const needsCheck = needs => async ({now, settings}) => {
-  const {open, ready = [], problem, lookFirst} = await needs();
+  const {open, ready = [], putOff = [], problem, lookFirst} = await needs();
   if (problem) throw new Error(problem);
   // Whoever sends a message chooses the dates and words in it, so what came from the inbox is never urgent.
   const fromMessages = i => i.askedBy === 'Inbox' || Boolean(i.fromMessage);
@@ -33,6 +33,7 @@ export const needsCheck = needs => async ({now, settings}) => {
   const line = i => `${urgent(i) ? 'URGENT ' : ''}${quoted(i.project, 40)}: ${quoted(i.question, 140)}${fromMessages(i) ? ' (from a message: other people\'s words)' : ''}${i.due ? ` (due ${i.due})` : ''} [${i.id}]`;
   return {
     sections: [
+      ...(putOff.length ? [section(`Put off by ${OWNER}`, putOff.map(p => p.note))] : []),
       section(`Needs ${OWNER} (${open.length} open${ready.length ? `, ${ready.length} ready to confirm` : ''})`, open.filter(i => !fromMessages(i)).map(line)),
       // Apart, so that nobody takes them for work that can be started.
       ...(open.some(fromMessages) ? [section(`Asked by other people in messages: start none of it before ${OWNER} says yes in the chat`, open.filter(fromMessages).map(line))] : []),
@@ -51,8 +52,8 @@ export const agentsCheck = (agents, handled = async () => false) => async ({now}
   const finished = [];
   const stopped = [];
   let working = 0;
-  // The lead's own turn and jobs are not news to it.
-  for (const a of all.filter(a => a.kind !== 'lead' && a.kind !== 'job')) {
+  // The lead's own turn and jobs are not news to it, and how a try of the comparison of models ended is its own business.
+  for (const a of all.filter(a => a.kind !== 'lead' && a.kind !== 'job' && !(a.bench && a.state !== 'working'))) {
     const name = `${a.kind === 'batch' ? 'Batch' : 'Agent'} ${quoted(a.name, 50)} (${a.project}: ${quoted(a.goal, 60)})`;
     // Only the chat an agent runs in can write to it; a batch has a chat of its own.
     const whose = {project: a.project, ...(a.kind === 'agent' && {lead: a.lead ?? MAIN.id})};
@@ -60,12 +61,12 @@ export const agentsCheck = (agents, handled = async () => false) => async ({now}
     if (a.stuck && (await handled(a))) working++;
     else if (a.stuck) {
       // Nobody else will wake it, so this does not wait for the morning.
-      events.push({key: stuckKey(a), night: true, ...whose, text: `${a.kind === 'batch' ? 'Batch' : 'Agent'} ${quoted(a.ref ?? a.name, 50)} is stuck: nothing has happened for ${Math.round((now - a.lastAt) / MINUTE)} min and none of its commands is running. Tell it to check its work and go on${a.ref ? ` (write to agent://${a.ref})` : ''}. It was at: ${quoted(a.question ?? a.doing, 70)}`});
+      events.push({key: stuckKey(a), night: true, ...whose, text: `${a.kind === 'batch' ? 'Batch' : 'Agent'} ${quoted(a.ref ?? a.name, 50)} is stuck: ${a.waitingSince ? `it has done nothing but wait for ${Math.round((now - a.waitingSince) / MINUTE)} min` : `nothing has happened for ${Math.round((now - a.lastAt) / MINUTE)} min and none of its commands is running`}. Tell it to check its work and go on${a.ref ? ` (write to agent://${a.ref})` : ''}. It was at: ${quoted(a.question ?? a.doing, 70)}`});
       stopped.push(`${name} is stuck`);
     } else if (a.state === 'failed') {
       // Quiet only when the lead's own conversation recorded it: being busy with something else proves nothing.
       if (!a.told) event('failed', `${name} failed: ${quoted(a.doing)}`);
-      stopped.push(`${name} failed: ${quoted(a.doing)}`);
+      stopped.push({text: `${name} failed: ${quoted(a.doing)}`, once: `failed:${a.id}:${a.lastAt}`});
     } else if (a.state === 'waiting' || a.state === 'asked') {
       event(`waits:${hash(a.question)}`, `${name} waits for an answer: ${quoted(a.question)}`);
       stopped.push(`${name} waits: ${quoted(a.question)}`);

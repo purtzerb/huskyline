@@ -19,6 +19,7 @@ import {add, FROM_MESSAGE} from './todos.mjs';
 import {monthDay} from './inbox.mjs';
 import {plain} from './names.mjs';
 import {CONFIG, DATA_DIR, expand, HOME, inBatches, PRIVATE, SETTINGS, switchedOn} from './util.mjs';
+import {offered} from './offered.mjs';
 
 /** The first hour, put together from its parts: what each switched-on source gives, and where each answer is kept. */
 
@@ -217,6 +218,7 @@ export const firstRunService = ({
     return work(given, ...more);
   };
   const PAGE = {view, look: firstLook, allow: seen(allow, g => g.on === true), prepare, answer: seen(given => answer(given, {tap: true}), () => true), leave, ...(grow && {memory: memoryDoes})};
+  offered('/first/', PAGE);
   const listed = names => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
   /** A chat's id can be anybody's, so what opens something needs the yes that was typed in that chat to exactly this question. */
   const withYes = async ({from, words}, question) => {

@@ -7,7 +7,7 @@ import {LEAD_FOLDER} from './lead.mjs';
 import {pageKey} from './needs-server.mjs';
 import {LIMIT} from './page-times.mjs';
 import {linkedFrom} from './service.mjs';
-import {CONFIG, DATA_DIR, inBatches, ROOT} from './util.mjs';
+import {CONFIG, DATA_DIR, inBatches, ROOT, run} from './util.mjs';
 import {clean} from './watch.mjs';
 
 /**
@@ -28,7 +28,7 @@ const TOO_SLOW = /took longer than [\d.]+ seconds/;
 /** Old copies of the data, logs, and the key of the owner's page, which the copy makes anew. */
 const LEFT_BEHIND = /^(?:needs-page-key.*|.*backup.*|server\.log.*|[a-z]+-log\.jsonl.*|service\.json|page-times\.json|todo-[a-z]+\..*)$/;
 /** Commands, and views that are asked for one thing. */
-const NOT_ALONE = new Set(['todoDetails', 'agentView', 'workOne', 'releaseOne']);
+const NOT_ALONE = new Set(['todoDetails', 'ideaOne', 'agentView', 'workOne', 'releaseOne']);
 /** What only the owner's own pane reads, apart from the views. */
 const HIS = {'owner/state': [{}, ['asks', 'seen']], 'owner/memory-list': [{kind: 'person'}, ['pages']], 'owner/decisions': [{}, ['decisions']]};
 /** What always holds something once there was something in it. */
@@ -86,6 +86,9 @@ const copyData = async (from, to) => {
   }
 };
 
+/** In a process of its own: it takes seconds of reading, and what is measured here would wait for it. */
+const namesOf = async folder => JSON.parse(await run(process.execPath, ['--no-warnings', join(ROOT, 'src/names-known.mjs'), folder], {timeout: 30_000}));
+
 export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIMIT, seconds = OVER} = {}) => {
   if (!(await readFile(join(folder, 'src/server.mjs'), 'utf8')).includes('HUSKYLINE_SMOKE')) throw new Error(`The server in ${folder} is older than this check, and would do its work by itself`);
   const asked = askedByPane(await readFile(join(folder, 'tern/panes/server.luau'), 'utf8'));
@@ -94,6 +97,8 @@ export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIM
   const problems = [];
   const slow = [];
   const views = {};
+  // A tap is not tried below, so the names it needs are looked at.
+  const unknown = namesOf(folder).catch(error => ({problems: [], notChecked: `Undefined names were not looked for: ${error.message}`}));
   let server;
   const stop = () => server?.kill('SIGKILL');
   /** Ended in the middle: nothing of it stays. After a hard kill the server sees to that itself. */
@@ -186,13 +191,18 @@ export const smoke = async ({folder = ROOT, data = DATA_DIR, config, limit = LIM
     const agent = fresh.agents?.agents?.find(a => !a.plain);
     const item = fresh.workView && [...fresh.workView.now, ...fresh.workView.done].find(i => i.id.startsWith('w-'));
     const release = fresh.train?.entries?.find(e => !e.test);
-    for (const [name, body] of [['agentView', agent && {id: agent.id}], ['workOne', item && {id: item.id, known: true}], ['releaseOne', release && {id: release.id}]]) {
+    const idea = fresh.ideas?.ideas?.[0];
+    for (const [name, body] of [['agentView', agent && {id: agent.id}], ['workOne', item && {id: item.id, known: true}], ['releaseOne', release && {id: release.id}], ['ideaOne', idea && {id: idea.id}]]) {
       if (!body || ended || !all[name]) continue;
       await said(name, async () => {
         const fault = faultOf(name, all[name], (await ask(name, body)).value);
         if (fault) problems.push(`${name}: ${fault}`);
       });
     }
+    const {problems: missing, notChecked} = await unknown;
+    // Its tests do not run in the server.
+    problems.push(...missing.filter(m => !m.startsWith('test/')).slice(0, 10));
+    if (notChecked) slow.push(notChecked);
     // Said to nobody, as each part of it carries on without the other.
     const faults = (await readFile(log, 'utf8')).split('\n').filter(l => FAULT.test(l));
     if (ended) problems.push(`The server stopped${faults.length ? '' : ', without saying why'}`);

@@ -138,7 +138,7 @@ const diskShort = (mine, before, disk, now) => {
   return need > left ? `it needs about ${gb(need)} of disk and ${gb(left)} can be given out (${gb(disk)} free)` : null;
 };
 
-/** Comparing models can always wait, and one of it at a time is enough (the owner, Dec 25). */
+/** Comparing models can always wait, and one of it at a time is enough. */
 const BENCH = SETTINGS.modelBench && expand(SETTINGS.modelBench);
 const isLast = t => Boolean(BENCH && t.cwd && (t.cwd === BENCH || t.cwd.startsWith(`${BENCH}/`)));
 /** Production first, then the checks a release waits for, then what the owner made urgent, asked for just now or moved up, then the rest. */
@@ -147,7 +147,7 @@ const inOrder = (a, b) => rank(a) - rank(b) || (rank(a) === 5 || rank(a) === 3 ?
 /** Of those that wait, the one whose turn it is. A server never waits. */
 export const nextIn = tickets => tickets.filter(t => !t.startedAt && t.kind !== 'server').toSorted(inOrder)[0];
 
-/** Together, what may run beside a release; and one larger job while the release only drives its phones (the lead, Dec 25). */
+/** Together, what may run beside a release; and one larger job while the release only drives its phones. */
 const BESIDE = {memory: 5, cores: 4};
 const BESIDE_PACK = {memory: 10, cores: 6, idle: 2};
 /** What drives phones or writes to staging could disturb the release's own flows, however small it is. */
@@ -237,7 +237,7 @@ export const turnFor = (mine, tickets, room, now = Date.now(), releasing = []) =
   const coming = stillToCome([...running, ...tickets.filter(t => t.kind === 'server' && t.startedAt)], now);
   // What runs beside the queue, a new simulator for one, may hold back half of the cores and no more.
   const rest = Math.min(ncpu / 2, Math.max(0, busy - sum(running, t => takes(t).cores)));
-  // Beside a release's gate nothing is overbooked: on Dec 25 one took 43 minutes that way instead of 16, and lost two tests.
+  // Beside a release's gate nothing is overbooked: one once took 43 minutes that way instead of 16, and lost two tests.
   const idle = (mine.kind === 'suite' && !running.some(t => rank(t) === GATE) ? ncpu * OVERBOOK : ncpu) - KEEP_CORES - rest - sum(running, t => Math.max(claim(t, now).cores, takes(t).cores));
   /** One that fits now is about to start, so its room is gone already. */
   const starting = t => needed(t).memory <= free - coming - (running.length ? keep : KEEP_ALONE) && (!running.length || needed(t).cores <= idle);

@@ -17,7 +17,7 @@ test('finds one chat and never guesses between two', () => {
   assert.equal(pickChat(CHATS, 'walnut').id, '11111111-aaaa');
   assert.equal(pickChat(CHATS, '33333333').agent, 'omp');
   assert.throws(() => pickChat(CHATS, 'Walnut 2'), /2 chats match.*22222222-bbbb, 33333333-cccc/);
-  assert.throws(() => pickChat(CHATS, 'Fur'), /No chat/);
+  assert.throws(() => pickChat(CHATS, 'Quince'), /No chat/);
   assert.throws(() => pickChat(CHATS, undefined), /Say which chat/);
 });
 

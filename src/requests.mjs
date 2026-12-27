@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {covers, isMain, MAIN, outside} from './lead.mjs';
 import {maskOnce} from './mask.mjs';
 import {isKey} from './private.mjs';
+import {dayBack} from './put-off.mjs';
 import {OWNER} from './util.mjs';
 
 /**
@@ -38,10 +39,11 @@ const DONE_SHOWN = 60;
 const OPEN_STATES = new Set(['waiting', 'built', 'checked', 'needs']);
 export const STATES = {waiting: 'Waiting', built: 'Being built', checked: 'Being checked', needs: 'Needs you', look: 'Ready to look at', done: 'Done', not: 'Not doing'};
 
-const flat = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
-const bare = text => flat(text).toLowerCase().replace(/[“”"'’‘]/g, '');
-const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
-const sentence = text => (!text || /[.!?…]$/.test(text) ? text : `${text}.`);
+export const flat = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+/** Words as they are compared: how quotes and apostrophes were typed makes no difference. */
+export const bare = text => flat(text).toLowerCase().replace(/[“”"'’‘]/g, '');
+export const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
+export const sentence = text => (!text || /[.!?…]$/.test(text) ? text : `${text}.`);
 const LEFT_OUT = '(left out: it holds a password or a code)';
 /** A code stands alone, or beside the word for it. */
 const CODE = /\b(?:codes?|pins?|passcodes?|otp|2fa|combination|combo|password|login|routing|account|iban|ssn)\b/i;
@@ -84,7 +86,9 @@ export const standing = (r, given = {}) => {
 };
 const facts = (r, {work = [], needs = [], batch, batchLive, ownRepo} = {}) => {
   if (r.closed) return {state: r.closed.state, line: r.closed.why};
-  if (needs.length) return {state: 'needs', line: needs[0].question, need: needs[0].id};
+  const asks = needs.find(n => !n.snoozed);
+  if (asks) return {state: 'needs', line: asks.question, need: asks.id};
+  if (needs.length) return {state: 'waiting', line: `You put its question off until ${dayBack(needs[0].snoozedUntil, Date.now())}`};
   const over = i => ['done', 'ready', 'review'].includes(i.state) && (i.ended?.at ?? i.stateAt ?? i.at) < r.backAt;
   const tied = work.filter(i => i.state !== 'dropped' && !(r.backAt && over(i)));
   const asked = tied.find(i => i.state === 'owner');
@@ -436,7 +440,7 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
       const over = !OPEN_STATES.has(at);
       const place = places.get(r);
       return {
-        id: r.id, title: r.title, project: r.project, state: at, label: at === 'look' && r.seenAt >= (r.finishedAt ?? 0) ? STATES.done : STATES[at], line: sentence(cut(plain(line), 220)), ...(need && {need}), ...(live && {live: true}), ...(place && {place}), at: r.at, since: r.finishedAt ?? r.at,
+        id: r.id, title: r.title, project: r.project, state: at, ...(r.idea && {idea: r.idea}), label: at === 'look' && r.seenAt >= (r.finishedAt ?? 0) ? STATES.done : STATES[at], line: sentence(cut(plain(line), 220)), ...(need && {need}), ...(live && {live: true}), ...(place && {place}), at: r.at, since: r.finishedAt ?? r.at,
         urgent: Boolean(r.urgent), later: Boolean(r.later), unseen: over && !(r.seenAt >= (r.finishedAt ?? 0)), over,
         words: r.words.map(w => ({at: w.at, text: w.text})), ...((r.result ?? r.waits) && {result: r.result ?? r.waits}),
         steps: tiedTo(r.id).filter(i => i.state !== 'dropped').sort((a, b) => a.at - b.at).slice(-12).map(i => ({text: sentence(cut(plain(i.what), 160)), state: i.state === 'done' ? 'done' : sentence(cut(plain(i.why), 120)), at: i.stateAt ?? i.at, work: i.id})),
@@ -465,20 +469,40 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     if (words.length > most) throw new Error(`Keep it under ${most} characters`);
     return safe(words);
   };
-  const add = ({text, project, batch}) => {
+  /** What they stopped at its idea. What was done stays; the names of what still runs go back, for the lead to end. */
+  const stop = ids => ids.map(id => all()[id]).filter(r => r && OPEN_STATES.has(stands(r).state)).map(r => {
+    const running = tiedTo(r.id).filter(i => !['done', 'dropped'].includes(i.state)).map(i => ({id: i.id, what: cut(plain(i.what), 90)}));
+    r.closed = {state: 'not', why: `${OWNER} stopped it`, stopped: true, at: now()};
+    // They did it themselves, so there is nothing left to look at.
+    r.finishedAt = r.seenAt = now();
+    return {id: r.id, project: r.project, running};
+  });
+  const add = ({text, project, batch, idea, title, at = now()}) => {
+    // An idea makes one request in each project, however often it is asked for.
+    const there = idea && Object.values(all()).find(r => r.idea === idea && r.ideaFor === projectNamed(project));
+    if (there?.closed?.stopped) {
+      // They stopped it and say go again.
+      again(there);
+      there.words.push({at, text: typed(text)});
+    }
+    if (there) return there;
     const words = typed(text);
     const first = flat(words).split(/(?<=[.!?])\s/)[0];
-    const r = {id: newId(), title: cut(first, 90), project: projectNamed(project), words: [{at: now(), text: words}], at: now(), ...(batch && {batch})};
+    const r = {id: newId(), title: title ?? cut(first, 90), project: projectNamed(project), words: [{at, text: words}], at: now(), ...(batch && {batch}), ...(idea && {idea, ideaFor: projectNamed(project)})};
     all()[r.id] = r;
     state().requestsSince ??= now();
-    if (!batch) news(r, 'new', {text: words});
+    // The lead hears of an idea with all that was said about it.
+    if (!batch && !idea) news(r, 'new', {text: words});
     return r;
   };
 
   /** The owner's own taps. */
   const taps = {
     add: async request => {
-      const r = add(request);
+      // The same tap once more, whose answer got lost.
+      const words = typed(request.text);
+      const twice = Object.values(all()).find(r => r.words[0]?.text === words && now() - r.at < 120_000 && r.project === projectNamed(request.project));
+      const r = twice ?? add(request);
       await flush();
       return {id: r.id, told: !state().requestNews.some(n => n.id === r.id)};
     },
@@ -568,7 +592,10 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
   };
   const placeOf = item => Math.min(...(item.requests ?? []).map(id => all()[id]).filter(Boolean).map(r => r.rank ?? r.at), Infinity);
 
+  /** How those that came from an idea stand. */
+  const ofIdeas = () => (Object.values(all()).some(r => r.idea) ? (({open, done}) => [...open, ...done].filter(r => r.idea))(view()) : []);
+
   const requested = () => Object.values(all()).flatMap(r => tiedTo(r.id).filter(i => i.state !== 'dropped' && i.repo && i.commit).map(i => ({id: r.id, title: r.title, project: r.project, repo: i.repo, commit: i.commit})));
 
-  return {record, change, tie, look, forgotten, view, requested, lines, taps, add, pressing, placeOf};
+  return {record, change, tie, look, forgotten, view, quoted, ofIdeas, requested, lines, taps, add, stop, pressing, placeOf};
 };

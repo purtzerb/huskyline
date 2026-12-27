@@ -9,11 +9,18 @@
     "needs": {
       "line": "Questions only you can answer.",
       "what": "Everything that waits for your word, the most important first.",
-      "can": "Tap an answer, write one, put it off, or say it is not needed. You can take it back for ten seconds.",
+      "can": "Tap an answer, write one, put it off, or say it is not needed. What starts work can be undone for a minute, under “Being done” on Today.",
       "example": "“Print 100 or 500 cards?” You tap 500, and the lead goes on with it."
     },
+    "ideas": {
+      "line": "What we could do one day. Nothing starts before you say “Go”.",
+      "visits": 3,
+      "what": "Ideas from you and the lead, each with its story, drawings and what speaks against it. They grow as you talk about them.",
+      "can": "Like one, say what you think, add your own. Only “Go” starts work.",
+      "example": "You write “a map of quiet walks”. Minutes later it has a drawing, a first step and a doubt."
+    },
     "requests": {
-      "line": "What you asked for, and how far along it is. Todos are ideas: nothing starts there until you say so.",
+      "line": "What you asked for, and how far along it is. What is undecided is on Ideas.",
       "what": "Everything you asked the lead for, by project, in your words and in your order.",
       "can": "Tap one to see what was done. Move it to the top, put it off, make it urgent, or say it is not what you meant.",
       "example": "“Bigger photos” is number 3. You move it to the top, and the next free agent takes it."

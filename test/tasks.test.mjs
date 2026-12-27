@@ -34,10 +34,10 @@ const setup = () => {
   const settings = {folder: join(dir, 'tasks'), guide: '/some/guide.md', repos: [repo]};
   return {dir, repo, commit, settings};
 };
-const ITEM = {number: 20, text: 'Discover and any long page: scroll-to-top button; "quoted" $(rm -rf x)', notes: ['-> a note']};
+const ITEM = {number: 20, text: 'Catalog and any long page: scroll-to-top button; "quoted" $(rm -rf x)', notes: ['-> a note']};
 
 test('names a task after its number and what it is about', () => {
-  assert.equal(taskName(ITEM), '20-discover-any-long-page-scroll');
+  assert.equal(taskName(ITEM), '20-catalog-any-long-page-scroll');
   assert.equal(taskName({text: '../../etc; rm -rf /'}), 'etc');
 });
 
@@ -58,7 +58,7 @@ test('makes a ready-to-run copy with a brief, leaves the main folder alone, and 
   const before = git(repo, 'status', '--porcelain', '--branch');
   const {folder} = await startTask([ITEM], settings, {open: false});
   const copy = join(folder, 'app');
-  assert.equal(git(copy, 'branch', '--show-current'), 'task/20-discover-any-long-page-scroll');
+  assert.equal(git(copy, 'branch', '--show-current'), 'task/20-catalog-any-long-page-scroll');
   assert.equal(readFileSync(join(copy, 'node_modules/x/index.js'), 'utf8'), '1');
   assert.equal(readFileSync(join(copy, '.env'), 'utf8'), 'PORT=1');
   const task = readFileSync(join(folder, 'TASK.md'), 'utf8');
@@ -151,7 +151,7 @@ test('a chat in the task folder protects its copies; removing the last one clear
 });
 
 test('reads what a release tag says, and warns when phone tests were skipped', () => {
-  const line = ['ota/production/1.6.0/2026-12-22-0705', '1797923290', 'ota publish\n\nmessage: Join picker\ne2e: skipped: fails twice\n', 'fix: x'].join('\x1f');
+  const line = ['ota/production/1.6.0/2027-01-04-0705', '1797923290', 'ota publish\n\nmessage: Join picker\ne2e: skipped: fails twice\n', 'fix: x'].join('\x1f');
   assert.deepEqual(readTag(line), {what: 'App update', at: 1797923290000, text: 'Join picker', warning: 'Phone tests were skipped: fails twice'});
   assert.equal(readTag(['api/staging/2026', '1', '', 's'].join('\x1f')), null);
 });

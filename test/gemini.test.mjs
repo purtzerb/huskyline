@@ -8,7 +8,7 @@ import {after, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {geminiRefusal} from '../src/gemini-guard.mjs';
 import {mergeLimits} from '../src/machine-probe.mjs';
-import {closedAround, createGemini, plainLinks, readGemini} from '../src/gemini.mjs';
+import {closedAround, createGemini, jobTitle, plainLinks, readGemini} from '../src/gemini.mjs';
 
 const FAKE = fileURLToPath(new URL('fixtures/fake-agy.mjs', import.meta.url));
 const GUARD = fileURLToPath(new URL('../src/gemini-guard.mjs', import.meta.url));
@@ -192,4 +192,11 @@ test('a borrowed `node_modules` may be read and not written', async () => {
   const {args} = await w.ran();
   const {allow, deny} = JSON.parse(args[args.indexOf('--settings') + 1]).permissions;
   assert.ok(allow.includes(`read_file(${lent})`) && deny.includes(`write_file(${lent})`));
+});
+
+test('a job is shown by its title, or by what it is about', () => {
+  assert.equal(jobTitle({title: 'Check the release', task: 'Review only, change nothing. The diff'}), 'Check the release');
+  assert.equal(jobTitle({task: 'Review only, change nothing. The diff goes live tonight.'}), 'The diff goes live tonight.');
+  assert.equal(jobTitle({task: 'Change nothing but the title.'}), 'Change nothing but the title.');
+  assert.equal(jobTitle({task: 'Review only, change nothing.'}), 'Review only, change nothing.');
 });

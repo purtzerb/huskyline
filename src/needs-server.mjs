@@ -4,8 +4,11 @@ import {join} from 'node:path';
 import {covers, isMain, leadOf, outside} from './lead.mjs';
 import {ownerOf} from './leads.mjs';
 import {createNeeds, Stale, UNDO_HOLD} from './needs.mjs';
+import {createOnce, tapperOf} from './tap-check.mjs';
+import {weekdaysOf} from './put-off.mjs';
 import {handedOver, sendToLead} from './talk.mjs';
-import {DATA_DIR, HOME, OWNER, ROOT, run, TERN, shown} from './util.mjs';
+import {DATA_DIR, HOME, loadConfig, OWNER, ROOT, run, SETTINGS, TERN, shown, dressed} from './util.mjs';
+import {offered} from './offered.mjs';
 
 const EVERY = 15_000;
 
@@ -56,8 +59,19 @@ export const sameKey = (given = '', key) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
-export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 90_000}) => {
-  const needs = createNeeds({folder, lead: {send: sendToLead, check: handedOver}, ownerOf, notify: item => run(TERN, noticeCommand(item))});
+/** The projects with their working days, where the settings name them. Read afresh, as the settings are. */
+const workingProjects = areas => areas().map(({name, workDays, releases}) => {
+  try {
+    return {name, ...(releases && {releases}), ...(workDays && {workDays: weekdaysOf(workDays, 'workDays')})};
+  } catch (error) {
+    console.error(`Settings of ${name}: ${error.message}`);
+    return {name, ...(releases && {releases})};
+  }
+});
+
+export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfig, confirm, workOf, sheet = 90_000}) => {
+  // Off until the owner decides it: `"yesOnPage": "counts"` in the settings.
+  const needs = createNeeds({folder, workOf, yesCounts: () => SETTINGS.yesOnPage === 'counts', lead: {send: sendToLead, check: handedOver}, ownerOf, projects: () => [...workingProjects(areas), {name: 'Huskyline'}], notify: item => run(TERN, noticeCommand(item))});
   let keyRead = null;
   const key = () => (keyRead ??= pageKey(folder).catch(error => {
     keyRead = null;
@@ -84,8 +98,17 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
   /** An accepted to-do reaches the lead as soon as Undo has run out, not at the next round. */
   const tapped = result => {
     soon();
-    setTimeout(soon, UNDO_HOLD + 500).unref();
+    setTimeout(soon, (result.hold ?? UNDO_HOLD) + 500).unref();
     return result;
+  };
+  const once = createOnce();
+  /**
+   * What is known of a tap: `from`, what the page says it runs on, and `sure` when it came out of Tern with the value that was given
+   * for this very card. A browser's answer is taken as before, only never as a yes; any other program gets none in.
+   */
+  const tapOf = ({device, once: value}, program, card) => {
+    if (program === 'other') throw Object.assign(new Error(`Only ${OWNER} answers here, with a tap in Tern. A program cannot.`), {status: 403});
+    return {...(['phone', 'Mac'].includes(device) && {from: device}), sure: program === 'tern' && once.take(value, card, program)};
   };
   const confirmed = async ({id, submission}) => {
     const item = await needs.confirming({id, submission, most: sheet + 10_000});
@@ -95,23 +118,32 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
   };
   // What only the page may do. A chat has `needAnswer`, which is recorded as the chat's.
   const PAGE = {
-    answer: async body => {
-      const result = await needs.answer(body);
+    /** A value for one tap on one card, asked for at that tap. */
+    once: async ({id, version}, program) => {
+      tapOf({}, program, {});
+      return {once: once.give({id, version}, program)};
+    },
+    answer: async (body, program) => {
+      const result = await needs.answer(body, tapOf(body, program, body));
       // The page has its answer at once; the sheet on the Mac can stand there for a while.
-      if (confirm && body.choice === 'Yes' && !result.already) confirmed(body).catch(error => console.error(`Needs list: ${error.message}`)).finally(soon);
+      if (confirm && body.choice === 'Yes' && !result.already && !result.counts) confirmed(body).catch(error => console.error(`Needs list: ${error.message}`)).finally(soon);
       return tapped(result);
     },
-    batch: async body => tapped(await needs.batch(body)),
+    batch: async (body, program) => tapped(await needs.batch(body, tapOf(body, program, {id: 'batch', version: body.submission}))),
     undo: body => needs.undo(body),
-    snooze: body => needs.snooze(body),
+    snooze: ({id, version, until, submission}) => needs.snooze({id, version, until, submission}),
+    /** All of one project until its working days begin again, or back now. */
+    'put-off': ({project, until, submission}) => needs.putOff({project, until, submission}),
   };
+
+  offered('/needs/', PAGE);
 
   /** What looks at messages is made after this list, and given with `lookWith`: {relist, freshen, lookFirst}. */
   let messages = {relist: async () => null, freshen: async () => {}, lookFirst: async () => []};
-  /** As it may be told to the owner now. A look that fails hides what it could not see, never the rest. */
+  /** As it may be told to the owner now, for a lead or a routine: neither knows yet what can still be undone. A look that fails hides what it could not see, never the rest. */
   const fresh = async params => {
     await messages.freshen().catch(error => console.error(`Needs list: ${error.message}`));
-    const [shown, lookFirst] = await Promise.all([list(params), messages.lookFirst()]);
+    const [shown, lookFirst] = await Promise.all([list({...params, untold: true}), messages.lookFirst()]);
     return {...shown, ...(lookFirst.length && {lookFirst: {what: `From messages, for you and not for ${OWNER}: read each conversation to its end, then \`huskyline needLooked\``, count: lookFirst.length, items: lookFirst.slice(0, 10)}})};
   };
 
@@ -123,6 +155,7 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
     fresh,
     /** For routines: one of Huskyline's own items, and who a command came from. */
     add: needs.add,
+    awayFor: needs.awayFor,
     answeredFrom: needs.answeredFrom,
     ofType: needs.ofType,
     /** Huskyline saw that it is over. */
@@ -131,7 +164,7 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
     senderOf,
     methods: {
       // The pane and the page read the list as it stands; a chat that asks may tell the owner of it.
-      needs: async ({from, ...params} = {}) => (from && (await senderOf(from)).isLead ? fresh(params) : list(params)),
+      needs: async ({from, ...params} = {}) => (from && (await senderOf(from)).isLead ? fresh(params) : list({...params, untold: Boolean(from)})),
       need: async ({from, about, looked, ...item}) => {
         const {title, lead} = await senderOf(from);
         const message = item.kind === 'approval' ? null : await messages.relist({...item, about, looked});
@@ -143,7 +176,15 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
         if (!sender.isLead) throw new Error(`Only the lead chat records what ${OWNER} said. Tell it instead.`);
         return needs.record(answer, sender.title, {from, lead: sender.lead.id, may: within(sender.lead)});
       },
-      needSnooze: ({id, until}) => needs.snooze({id, until}),
+      needSnooze: async ({from, id, project, until, words}) => {
+        const {title} = await senderOf(from);
+        return project ? needs.putOff({project, until, words}, title) : needs.snooze({id, until, words}, title);
+      },
+      needSet: async ({from, ...request}) => {
+        const sender = await senderOf(from);
+        if (!sender.isLead) throw new Error('Only the lead chat says how it goes. Tell it instead.');
+        return needs.set(request, {may: within(sender.lead)});
+      },
       needClose: async ({from, ...request}) => {
         const sender = await senderOf(from);
         return needs.close(request, sender.title, {isLead: sender.isLead, may: sender.lead && within(sender.lead)});
@@ -153,8 +194,8 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
     /** For `now`, which has to answer whatever state the list is in. */
     summary: async () => {
       try {
-        const {open, snoozed, ready, undelivered, problem} = await list();
-        return {waiting: open.length, urgent: open.filter(i => i.urgency === 'urgent').length, snoozed: snoozed.length, readyToConfirm: ready.length, answersNotYetWithLead: undelivered, ...(problem && {problem})};
+        const {open, snoozed, ready, doing, undelivered, putOff, problem} = await list({untold: true});
+        return {waiting: open.length, urgent: open.filter(i => i.urgency === 'urgent').length, snoozed: snoozed.length, readyToConfirm: ready.length, beingDone: doing.length, answersNotYetWithLead: undelivered, ...(putOff.length && {putOff: putOff.map(p => p.note)}), ...(problem && {problem})};
       } catch (error) {
         return {problem: error.message};
       }
@@ -172,15 +213,18 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, confirm, sheet = 
       const action = req.method === 'POST' && pathname.startsWith('/needs/') && pathname.slice('/needs/'.length);
       if (!page && !(action && Object.hasOwn(PAGE, action))) return false;
       try {
+        const program = await tapperOf(req.socket);
         if (page) {
-          const html = (await readFile(join(ROOT, 'web/needs.html'), 'utf8')).replace('__PAGE_KEY__', await key());
+          // The key is on it, so no program but Tern and a browser is given it.
+          if (program === 'other') return json(403, {error: 'This page opens in Tern or a browser'}), true;
+          const html = dressed((await readFile(join(ROOT, 'web/needs.html'), 'utf8')).replace('__PAGE_KEY__', await key()));
           res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY'});
           res.end(html);
         } else if (!req.headers.origin || !sameKey(req.headers['x-needs-key'], await key())) json(403, {error: 'Only the Needs page can do this'});
         else if (req.headers['content-type'] !== 'application/json') json(415, {error: 'Send JSON'});
-        else json(200, await PAGE[action](await readBody(req)));
+        else json(200, await PAGE[action](await readBody(req), program));
       } catch (error) {
-        json(error instanceof Stale ? 409 : 400, {error: error.message});
+        json(error.status ?? (error instanceof Stale ? 409 : 400), {error: error.message});
       }
       return true;
     },

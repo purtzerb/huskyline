@@ -15,7 +15,7 @@ import {loadConfig, ROOT} from '../src/util.mjs';
 
 const GB = 1024 ** 3;
 const MINUTE = 60_000;
-const HOME = '/Users/b';
+const HOME = '/Users/x';
 const AREAS = [{name: 'Walnut', tasks: `${HOME}/.cache/walnut-tasks`, folders: [`${HOME}/Documents/coding/walnut`]}];
 const NOW = Date.parse('2027-01-04T10:00:00');
 
@@ -45,10 +45,10 @@ const keys = found => found.map(f => f.key.split(':')[1]);
 
 test('processes are gathered into things with a project and an owner', () => {
   const s = sample(0, [
-    proc(10, 1, '/Users/b/.local/bin/omp --resume abc'),
+    proc(10, 1, '/Users/x/.local/bin/omp --resume abc'),
     proc(11, 10, 'node /x/.bin/next dev', {memory: GB}),
     proc(12, 11, 'node /x/next/dist/server/lib/worker.js', {memory: 2 * GB, cpu: 50}),
-    proc(20, 1, `launchd_sim /Users/b/Library/Developer/CoreSimulator/Devices/${UDID}/data/var/run/launchd_bootstrap.plist`),
+    proc(20, 1, `launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/${UDID}/data/var/run/launchd_bootstrap.plist`),
     proc(21, 20, '/Library/Developer/CoreSimulator/x/SpringBoard', {memory: GB}),
     proc(30, 1, 'node /x/expo start', {memory: GB}),
   ], {cwds: {10: APP, 11: APP, 30: `${HOME}/.cache/walnut-tasks/batch-3/app`}, chats: [{id: 1, title: 'Fix login', command: 'omp --resume abc', cwd: APP}], simulators: {[UDID]: 'iPhone 17'}});
@@ -333,7 +333,7 @@ test('reads what the tools on this Mac really print', async () => {
   const sessions = await sessionsOf([1], printing(recorded('ps-env')));
   const lead = '5bda6a31-7873-a59e-01b2-9a0a9a4d296e';
   assert.ok(Object.values(sessions).some(x => x.chat === lead && !x.agent));
-  assert.ok(Object.values(sessions).some(x => x.chat === lead && x.agent === 'LastTourAndroid'));
+  assert.ok(Object.values(sessions).some(x => x.chat === lead && x.agent === 'LongTestAndroid'));
   assert.ok(!JSON.stringify(sessions).includes('TERN'), 'nothing else of the environment is kept');
 });
 
@@ -422,10 +422,10 @@ test('a few test files pass a large job that waits, but not for ever', () => {
   assert.ok(turn(few, [running, large], {busy: 8}, NOW + 11 * MINUTE).wait);
 });
 
-test('as on Dec 25: a gate starts beside a small job that was only guessed, and the rest follows in order', () => {
+test('a gate starts beside a small job that was only guessed, and the rest follows in order', () => {
   const guess = {memory: 14, cores: 8, measured: false};
   const shots = queued('0', {what: 'screenshots of two screens', startedAt: NOW - 3 * MINUTE, need: guess, now: {at: NOW, memory: 0.4, cores: 0, grew: 0}});
-  const passport = queued('1', {what: 'passport crash', need: guess});
+  const passport = queued('1', {what: 'ticket crash', need: guess});
   const bench = [2, 3].map(n => queued(String(n), {what: 'comparing models', cwd: '/x/comparing', need: guess}));
   const forOwner = queued('4', {what: 'what Kim asked', forOwner: true, need: guess});
   const gate = queued('5', {what: 'Walnut bundle: the full API gate', need: {memory: 27, cores: 12, measured: false}});
@@ -492,8 +492,8 @@ test('a deploy to staging started outside the queue holds back only releases and
   const deploy = [{kind: 'deploy', minutes: 28}];
   const job = (name, what, more = {}) => queued(name, {what, steps: true, need: {memory: 5, cores: 3}, ...more});
   const go = (mine, others = [], releasing = deploy) => turn(mine, others, {free: 90, keep: 10}, NOW, releasing);
-  // As they stood at 06:42, queued before anybody asked what they touch.
-  for (const what of ['referral pack badge unit tests and types (app)', 'Today playful take fix, lint, typecheck and tests', 'Walnut bundle: the full API gate', 'Walnut release: live update check on Android, store build 96', "Walnut's server tests with the clock 30 days ahead"]) {
+  // As they stood, queued before anybody asked what they touch.
+  for (const what of ['gift card page unit tests and types (app)', 'Front page fix, lint, typecheck and tests', 'Walnut bundle: the full API gate', 'Walnut release: live update check on Android, store build 96', "Walnut's server tests with another clock"]) {
     assert.deepEqual(go(job('3', what, {steps: undefined})), {go: true}, what);
   }
   const phones = job('1', 'Walnut phone pack: both phones side by side', {need: {memory: 80, cores: 6}});
@@ -510,7 +510,7 @@ test('a deploy to staging started outside the queue holds back only releases and
   assert.deepEqual(await Promise.all([staging('api tests', 'npx jest a.test.ts'), staging('seed', 'npm run seed:world -- --target staging'), staging('pictures', 'bash scripts/gallery/run.sh'), staging('check on Android, store build 96', 'bash /nowhere/check.sh')]), [false, true, true, false]);
 });
 
-test('as on Dec 25: small jobs do not overtake a release pack for ever that only lacks cores', () => {
+test('small jobs do not overtake a release pack for ever that only lacks cores', () => {
   // A gate runs, so nothing is overbooked: 18 cores less 2 kept, 12 for the gate, leave 4, and pictures take 2 of them.
   const gate = queued('0', {what: 'Walnut bundle: the full API gate', startedAt: NOW - 20 * MINUTE, need: {memory: 10, cores: 12}, now: {at: NOW, memory: 10, cores: 12, grew: 0}});
   const shots = queued('1', {what: 'pictures', startedAt: NOW - 5 * MINUTE, need: {memory: 3, cores: 2}, now: {at: NOW, memory: 3, cores: 2, grew: 0}});
@@ -551,14 +551,14 @@ test('several chats at once take a core each until measured, few of them hold up
 });
 
 test('chats that use more than 4 cores for 10 minutes are named with whoever started them', () => {
-  const sessions = {90: {chat: 'c1', agent: 'BenchBuilder'}};
+  const sessions = {90: {chat: 'c1', agent: 'Builder'}};
   const known = {c1: {title: 'Status', open: true}};
   // The script goes on; its chats are new ones every few minutes.
   const bench = cpu => m => sample(m, [proc(90, 1, 'python3 bench run'), ...[0, 1].map(i => proc(1000 + 10 * Math.floor(m / 4) + i, 90, 'omp -p --model x', {cpu}))], {sessions, known});
   const [found, ...rest] = watch(11, bench(750));
   assert.deepEqual(rest, []);
-  assert.match(found.text, /2 chats started by agent BenchBuilder of chat “Status” use 15 cores for 1\d min/);
-  assert.equal(found.owner, 'agent BenchBuilder of chat “Status”');
+  assert.match(found.text, /2 chats started by agent Builder of chat “Status” use 15 cores for 1\d min/);
+  assert.equal(found.owner, 'agent Builder of chat “Status”');
   assert.deepEqual(watch(9, bench(750)), [], 'not for a short time');
   assert.deepEqual(watch(30, bench(150)), [], 'nor for what a few chats need');
   const [own] = watch(11, m => sample(m, [proc(10, 1, 'omp', {cpu: 500})], {cwds: {10: APP}}));
@@ -577,7 +577,7 @@ test('one that hangs stops counting; one that works past its limit does not', ()
   const late = more => queued('1', {startedAt: NOW - SLOT_LIMIT - 1, need: {memory: 10, cores: 16}, ...more});
   assert.deepEqual(turn(queued('2'), [late({now: {at: NOW, memory: 10, cores: 0}})]), {go: true});
   assert.ok(turn(queued('2', {kind: 'build'}), [late({now: {at: NOW, memory: 10, cores: 9}})], {busy: 9}).wait);
-  assert.match(turn(queued('2', {kind: 'release'}), [late({now: {at: NOW, memory: 10, cores: 9}})], {busy: 9}).wait, /alone, after 1/, 'as on Dec 24, when a release began beside a long device test');
+  assert.match(turn(queued('2', {kind: 'release'}), [late({now: {at: NOW, memory: 10, cores: 9}})], {busy: 9}).wait, /alone, after 1/, 'as when a release began beside a long device test');
   assert.deepEqual(turn(queued('2', {kind: 'release'}), [late({now: {at: NOW - 6 * MINUTE, memory: 10, cores: 9}})]), {go: true}, 'an old measurement is no sign of life');
 });
 

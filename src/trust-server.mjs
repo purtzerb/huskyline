@@ -1,5 +1,6 @@
 import {pageKey, sameKey} from './needs-server.mjs';
 import {DATA_DIR} from './util.mjs';
+import {offered} from './offered.mjs';
 
 /** The view "Permissions": how each project stands, a tap that changes it, and the questions Huskyline has about it. */
 export const trustService = ({trust, needs, preferences, folder = DATA_DIR}) => {
@@ -8,6 +9,7 @@ export const trustService = ({trust, needs, preferences, folder = DATA_DIR}) => 
     undo: ({project, at}) => trust.undo({project, at}, {tap: true}),
     'preference-undo': ({id}) => preferences.undo({id}),
   };
+  offered('/trust/', TAPS);
   return {
     methods: {
       trustView: async () => ({...(await trust.view()), preferences: (await preferences.preferences()).map(({id, text, at}) => ({id, text, at}))}),

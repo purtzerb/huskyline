@@ -30,7 +30,7 @@ const world = (t, more = {}) => {
   };
   git(0, 'init', '-qb', 'live');
   const w = {dir, git, commit, time: NOW, releases: [], ended: [], ps: '', verdicts: 0, stores: {apple: async () => ({live: '1.0', next: {version: '1.1', says: 'waits for Apple to review it'}}), play: async () => ({live: '1.0', since: NOW - 5000 * MINUTE})}, ...more};
-  const area = {name: 'Walnut', sentry: {org: 'o', projects: ['f-app', 'f-api']}, stores: {apple: '1', play: 'x'}, branches: [{name: 'App', repo: dir, live: 'live', next: 'next', tags: 'ota/production/', errors: 'app', back: 'The update before it is published again.'}, {name: 'Broken', repo: join(dir, 'none'), live: 'live', next: 'next', tags: 'api/prod/'}]};
+  const area = {name: 'Walnut', sentry: {org: 'o', projects: ['w-app', 'w-api']}, stores: {apple: '1', play: 'x'}, branches: [{name: 'App', repo: dir, live: 'live', next: 'next', tags: 'ota/production/', errors: 'app', back: 'The update before it is published again.'}, {name: 'Broken', repo: join(dir, 'none'), live: 'live', next: 'next', tags: 'api/prod/'}]};
   w.train = createTrain({
     folder: join(dir, '.git/data'), areas: () => [area], now: () => w.time, releases: async () => w.releases, ended: async () => w.ended, queue: async () => [{kind: 'release', what: 'Next one', waiting: 'a release runs alone'}, {kind: 'suite', what: 'x'}],
     processes: async () => w.ps, stores: {apple: () => w.stores.apple(), play: () => w.stores.play()}, sentry: async ({at}) => {
@@ -57,13 +57,13 @@ test('each change is built, on staging or live, said for people, with the way ba
   w.commit(20, '12: fix(pay): a refund shows at once (#7)');
   w.commit(10, 'feat(walk): share a walk');
   w.git(0, 'checkout', '-qb', 'task/one');
-  w.commit(5, 'feat: a pet can have two homes');
+  w.commit(5, 'feat: a garden can have two owners');
   const {projects: [walnut], coming} = await w.train.view();
   const [app, broken] = walnut.parts;
   assert.equal(app.problem, undefined);
   assert.equal(app.live.text, 'The map opens again and faster');
   assert.deepEqual([app.staging.count, app.staging.text, app.staging.inner, app.staging.list], [3, 'Share a walk', 1, ['Share a walk', 'A refund shows at once']]);
-  assert.equal(app.built.text, 'A pet can have two homes');
+  assert.equal(app.built.text, 'A garden can have two owners');
   assert.match(app.back, /^The update before it is published again\. That was the one from Jan 1/);
   assert.ok(broken.problem, 'one that cannot be read is named and hides none of the others');
   const [apple, play] = walnut.stores;
@@ -126,7 +126,7 @@ test('the watch begins when the version was made, not when all was checked and t
 
 test('after a release: new errors, more crashes and slow answers against before, as one verdict', async () => {
   const at = NOW - 20 * MINUTE;
-  const settings = {org: 'o', projects: ['f-app', 'f-api']};
+  const settings = {org: 'o', projects: ['w-app', 'w-api']};
   const ask = ({issues = [], fatal = 0, slow = 60, slowest = 900, answers = 900}) => async path => {
     const url = new URL(path, 'https://x');
     if (url.pathname.endsWith('/issues/')) return issues;
@@ -156,14 +156,14 @@ test('after a release: new errors, more crashes and slow answers against before,
 
 test('an app update answers only for the version it reaches; a known error with its fix on the way is said calmly', async () => {
   const at = NOW - 80 * MINUTE;
-  const crash = {id: '34', shortId: 'APP-34', title: 'report', level: 'fatal', firstSeen: new Date(at + 20 * MINUTE).toISOString(), permalink: 'https://s.test/34', project: {slug: 'f-app'}};
+  const crash = {id: '34', shortId: 'APP-34', title: 'report', level: 'fatal', firstSeen: new Date(at + 20 * MINUTE).toISOString(), permalink: 'https://s.test/34', project: {slug: 'w-app'}};
   const old = {...crash, id: '7', shortId: 'APP-7', title: 'Old one', lifetime: {firstSeen: new Date(at - 9000 * MINUTE).toISOString()}};
   const ask = (its, fatal) => async path => {
     const url = new URL(path, 'https://x');
     const only = /release\.version:1\.6\.0/.test(url.searchParams.get('query'));
     return url.pathname.endsWith('/issues/') ? (only ? its : [crash, ...its.filter(i => i.id !== crash.id)]) : {data: only ? [] : [{level: 'fatal', 'count()': fatal}]};
   };
-  const given = {at, part: 'app', version: '1.6.0', settings: {org: 'o', projects: ['f-app', 'f-api']}};
+  const given = {at, part: 'app', version: '1.6.0', settings: {org: 'o', projects: ['w-app', 'w-api']}};
   const verdict = (its, fixing) => sentryVerdict(given, {fetching: ask(its, 40), now: NOW, fixing: async id => fixing && id === 'APP-34'});
   assert.deepEqual([(await verdict([old], false)).state, (await verdict([old], false)).text], ['fine', 'No new errors or crashes in the hour after.']);
   assert.equal((await verdict([], true)).text, 'No new errors or crashes in the hour after. 1 known error in another version, with the fix on the way.');
@@ -187,9 +187,9 @@ test('only what somebody notices is told, without its kind and numbers', () => {
 });
 
 test('a sentence names no commits and tags; they are kept for the very end', () => {
-  const text = 'Tried on both phones; server side passed on staging (fde7a126, api/staging/2026-12-25-0220). 92 lines pass';
+  const text = 'Tried on both phones; server side passed on staging (abc12345, api/staging/2027-01-04-0900). 92 lines pass';
   assert.equal(unnumbered(text), 'Tried on both phones; server side passed on staging. 92 lines pass');
-  assert.deepEqual(numbersIn(text), ['fde7a126', 'api/staging/2026-12-25-0220']);
+  assert.deepEqual(numbersIn(text), ['abc12345', 'api/staging/2027-01-04-0900']);
 });
 
 test('one line of time: parts that went out together are one entry, over midnight and two projects, and Huskyline too', async t => {

@@ -24,7 +24,7 @@ const header = (id, cwd, minutes) => ({type: 'session', id, cwd, timestamp: at(m
 const lines = entries => entries.map(e => `${JSON.stringify(e)}\n`).join('');
 
 /** A lead chat with its subagents, and any batches, as omp would have left them. */
-const world = async ({subs = {}, lead = [], batches = {}, open = ['lead']} = {}) => {
+const world = async ({subs = {}, lead = [], batches = {}, open = ['lead'], now = () => NOW, phonesTaken = async () => false} = {}) => {
   const root = await mkdtemp(join(tmpdir(), 'huskyline-agents-'));
   folders.push(root);
   const sessions = join(root, 'sessions');
@@ -50,10 +50,12 @@ const world = async ({subs = {}, lead = [], batches = {}, open = ['lead']} = {})
     held: async ids => new Set(ids.filter(id => open.includes(id))),
     handledFile: join(root, 'agents-handled.json'),
     gemini: join(root, 'gemini'),
-    now: () => NOW,
+    benchRooms: '/rooms',
+    phonesTaken,
+    now,
   });
   const byName = async () => Object.fromEntries((await agents.list()).agents.map(a => [a.name, a]));
-  return {agents, byName, subFolder};
+  return {agents, byName, subFolder, root};
 };
 
 const receipt = (minutes, name, status) => ({type: 'custom_message', customType: 'fleet-receipt', timestamp: at(minutes), content: '', details: {kind: 'agent', name, status}});
@@ -172,6 +174,89 @@ test('waiting for an answer is not being stuck while whoever owes it gets on', a
   }), ['Answered', 'Trap']);
   const done = [calls(30, {a: 'bash'}), answered(29, 'a'), said(19, 'My verdict is with the lead.')];
   assert.deepEqual(await stuckIn({Reviewer: done, Asker: [asks(20, 'Reviewer'), answered(20, 'a')]}), ['Asker']);
+});
+
+/** A message to another agent and the wait for its answer, in one go, as agents send them. */
+const asksThenWaits = (minutes, to, i = 'Waiting for the review') => [
+  calls(minutes, {a: ['write', {path: `agent://${to}`, content: 'Please review.'}], b: ['wait', {i}]}),
+  answered(minutes, 'a'),
+];
+
+test('one that waits for a reviewer at work is waiting, also while the reviewer itself hangs, which is the news', async () => {
+  // An admin agent was told as stuck while its reviewer had the review.
+  const hangs = [calls(9, {a: 'bash', b: 'wait'}), answered(8, 'a')];
+  assert.deepEqual(await stuckIn({Access: hangs, Admin: asksThenWaits(12, 'Access?progress')}), ['Access']);
+});
+
+test('after the one it asked has ended, it has ten minutes to go on', async () => {
+  // Links waited, and the reviewer had ended with its verdict two minutes before.
+  const verdict = ago => [calls(30, {a: 'bash'}), answered(29, 'a'), said(ago, 'No-go as it stands.')];
+  const links = asksThenWaits(17, 'Access');
+  assert.deepEqual(await stuckIn({Access: verdict(9), Links: links}), []);
+  assert.deepEqual(await stuckIn({Access: verdict(11), Links: links}), ['Links']);
+  // Asked again after it had ended, and not stirred yet: that is waiting too.
+  assert.deepEqual(await stuckIn({Access: verdict(20), Links: links}), []);
+});
+
+test('one that waits for a phone slot is waiting while a release holds the phones, and ten minutes on', async () => {
+  // Photos waited for the next slot while the app update ran.
+  let [time, taken] = [NOW, true];
+  const {byName} = await world({now: () => time, phonesTaken: async () => taken, subs: {
+    Photos: {entries: [did(8, 'Waiting for the next slot', 'wait')]},
+    // The command beside its wait was refused, so the wait was for nothing, release or not.
+    Ideas: {entries: [...calls(7, {a: 'bash', b: ['wait', {i: 'Waiting for the next slot'}]}), answered(7, 'a')]},
+  }});
+  const stuck = async () => Object.values(await byName()).filter(a => a.stuck).map(a => a.ref);
+  assert.deepEqual(await stuck(), ['Ideas']);
+  taken = false;
+  time += 9 * 60_000;
+  assert.deepEqual(await stuck(), ['Ideas']);
+  time += 2 * 60_000;
+  assert.deepEqual((await stuck()).sort(), ['Ideas', 'Photos']);
+});
+
+test('after ninety minutes of nothing but waiting it is told, whatever it waits for', async () => {
+  const again = [...asksThenWaits(95, 'Access').flat(), answered(65, 'b', {op: 'wait', jobs: []}), did(65, 'Waiting for the review', 'wait'), did(5, 'Waiting for the review', 'wait')];
+  const {agents} = await world({subs: {Access: {entries: [did(1, 'Reviewing')]}, Admin: {entries: again}}});
+  const {events} = await agentsCheck(agents.list)({now: NOW});
+  assert.equal(events.length, 1);
+  assert.match(events[0].text, /Agent “Admin” is stuck: it has done nothing but wait for 95 min/);
+});
+
+test('a try of the model comparison that broke off is on the agents page and not in the wake', async () => {
+  const {agents, root} = await world();
+  await mkdir(join(root, 'gemini'));
+  const job = {kind: 'build', goal: 'You are working in this repository, Windmill', model: 'gemini-4-neon-high', state: 'working', startedAt: NOW - 3 * 3_600_000, lastAt: NOW - 3 * 3_600_000, deadline: NOW - 2 * 3_600_000, pid: process.pid};
+  await writeFile(join(root, 'gemini', 'gemini-a.json'), JSON.stringify({...job, id: 'gemini-a', folder: '/rooms/r1/windmill'}));
+  await writeFile(join(root, 'gemini', 'gemini-b.json'), JSON.stringify({...job, id: 'gemini-b', folder: '/work/app'}));
+  assert.deepEqual((await agents.list()).agents.filter(a => a.kind === 'agent').map(a => [a.id, a.state]).sort(), [['gemini-a', 'failed'], ['gemini-b', 'failed']]);
+  const {sections, events} = await agentsCheck(() => agents.list({all: true}))({now: NOW});
+  assert.deepEqual(events.map(e => e.key), ['agent:gemini-b:failed']);
+  assert.equal(sections.flatMap(s => s.lines).length, 1);
+});
+
+test('a failed agent is in one wake and not again in the next', async () => {
+  const rows = [{id: 'f', kind: 'agent', name: 'Broke', project: 'P', goal: 'g', state: 'failed', doing: 'It failed', lastAt: NOW}];
+  const sent = [];
+  let time = NOW;
+  const routines = createRoutines({
+    folder: await mkdtemp(join(tmpdir(), 'huskyline-once-')), now: () => time, checks: {agents: {run: agentsCheck(async () => ({agents: rows}))}},
+    lead: {listening: async () => ({id: 'lead'}), openButDeaf: async () => false, open: async () => {}, send: async (c, text) => (sent.push(text), {chat: 'lead', file: 'f'}), check: async () => 'taken', busy: async () => false, turn: async () => null},
+    notify: async () => {}, needs: {add: async () => {}}, releases: async () => [], outcome: async () => ({}), online: async () => true,
+  });
+  await routines.set({quiet: null});
+  const wake = async () => {
+    time += 2 * 3_600_000;
+    await routines.run({name: 'watch'});
+    await routines.tick();
+  };
+  await wake();
+  rows.push({id: 'g', kind: 'agent', name: 'Other', project: 'P', goal: 'g', state: 'asked', question: 'Which one?', doing: '', lastAt: NOW});
+  await wake();
+  assert.equal(sent.length, 2);
+  assert.match(sent[0], /“Broke”/);
+  assert.match(sent[1], /“Other”/);
+  assert.doesNotMatch(sent[1], /“Broke”/);
 });
 
 test('a batch is stuck like an agent, unless an agent of its own is busy', async () => {

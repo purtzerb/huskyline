@@ -18,7 +18,7 @@ const KIM = 'kim@example.com';
 const OTHER = 'kim@other.test';
 
 const MEMBERS = [
-  {id: 'UKIM', name: 'kim', profile: {real_name: 'Kim P', email: KIM}}, {id: 'U1', name: 'dora', profile: {real_name: 'Dora Hill', email: 't@example.com'}},
+  {id: 'UKIM', name: 'kim', profile: {real_name: 'Kim Moss', email: KIM}}, {id: 'U1', name: 'dora', profile: {real_name: 'Dora Hill', email: 't@example.com'}},
   {id: 'U2', name: 'dana', profile: {real_name: 'Dana Lee'}}, {id: 'U3', name: 'dana2', profile: {real_name: 'Dana Fox'}}, {id: 'U4', name: 'gone', deleted: true, profile: {real_name: 'Dora Old'}},
 ];
 const CHANNELS = [{id: 'D1', is_im: true, user: 'U1'}, {id: 'G1', is_mpim: true, name: 'mpdm-kim--dora--dana-1'}, {id: 'C1', name: 'tickets'}];
@@ -89,7 +89,7 @@ test('recent Slack conversations: newest first, one line each, with links, and w
   }});
   const {conversations, missing, note} = await w.lead.slackRecent();
   assert.deepEqual(conversations.map(c => [c.conversation, c.channel, c.thread, c.last.from, c.last.text]), [
-    ['Group: kim, dora, dana', 'G1', undefined, 'Dana Lee', 'Lunch?'], ['Direct: Dora Hill', 'D1', undefined, 'Dora Hill', 'Can you look at <this>, @Kim P?'], ['#tickets', 'C1', '1700000000.000100', 'Kim', 'Done'],
+    ['Group: kim, dora, dana', 'G1', undefined, 'Dana Lee', 'Lunch?'], ['Direct: Dora Hill', 'D1', undefined, 'Dora Hill', 'Can you look at <this>, @Kim Moss?'], ['#tickets', 'C1', '1700000000.000100', 'Kim', 'Done'],
   ]);
   assert.ok(conversations.every(c => c.last.url.startsWith('https://x.slack.com/archives/')));
   assert.match(missing[0], /may be missing/);

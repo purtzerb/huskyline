@@ -3,12 +3,14 @@ import {mkdir, open, readdir, readFile, rename, stat, writeFile} from 'node:fs/p
 import {basename, dirname, join, sep} from 'node:path';
 import {follow} from './follow.mjs';
 import {GEMINI_DIR, readGemini} from './gemini.mjs';
+import {listQueue} from './heavy.mjs';
 import {allLeads, isMain, MAIN} from './lead.mjs';
 import {maskOnce} from './mask.mjs';
+import {runningReleases} from './release.mjs';
 import {LONG_JOB, makerOf, plainModel, readSession} from './session.mjs';
 import {readTasks} from './tasks.mjs';
 import {linesOf} from './files.mjs';
-import {DATA_DIR, HOME, inBatches, loadConfig, OWNER, program, run, SETTINGS} from './util.mjs';
+import {DATA_DIR, expand, HOME, inBatches, loadConfig, OWNER, program, run, SETTINGS} from './util.mjs';
 
 const OMP = program('omp');
 /** No activity for this long while it says it is running: for a chat of its own, which nobody waits for. */
@@ -17,6 +19,16 @@ export const STUCK_AFTER = 10 * 60_000;
 export const IDLE_AFTER = 3 * 60_000;
 /** Thinking writes nothing until it is done. The longest seen took 4 minutes; after this long the model is not answering. */
 export const SILENT_AFTER = 45 * 60_000;
+/** After what an agent waited for has ended or answered, it has this long to go on. */
+const AFTER_WAIT = 10 * 60_000;
+/** However long what it waits for lasts, after this long of nothing but waiting it is worth a look. */
+const LONGEST_WAIT = 90 * 60_000;
+/** An agent says it waits for this when it is not somebody: the phones, which a release holds too. */
+const PHONES_OR_RELEASE = /\b(releases?|app update|store build|deploy(ment)?|bundle|phones?|slot|simulators?|emulators?)\b/i;
+/** Where the comparison of models runs its tries. */
+const BENCH_ROOMS = SETTINGS.modelBenchRooms && expand(SETTINGS.modelBenchRooms);
+/** A release runs, or a job that drives phones has its turn. */
+const phonesInUse = async () => (await runningReleases()).length > 0 || (await listQueue()).some(t => t.startedAt && t.apart === false);
 /** How long before a batch's last activity its report to the lead may have arrived. */
 const REPORT_LEAD = 5 * 60_000;
 /** Finished work stays listed this long. */
@@ -119,22 +131,58 @@ export const agentState = (s, {ended, parentOpen, now}) => {
 /** Who started an agent, and so recorded how it ended: another agent, or else the chat itself. */
 const bossOf = (ref, byRef, chat) => byRef.get(ref.slice(0, ref.lastIndexOf('.'))) ?? chat;
 
-/** Agents that wait for another's answer, or for their own agents, are not stuck as long as one of those is getting on. */
-const spareWaiting = rows => {
-  const byRef = new Map(rows.map(r => [r.ref, r.row]));
-  const gettingOn = row => row && ['working', 'asked'].includes(row.state) && !row.stuck;
-  const waits = ({ref, s}) =>
-    s.unanswered.size && ((!s.waitsForWork && [...s.awaiting].some(peer => gettingOn(byRef.get(peer)))) || rows.some(r => r.ref.startsWith(`${ref}.`) && gettingOn(r.row)));
+/**
+ * An agent that waits for something that is still there is not stuck: an agent it wrote to or names, one of its own, a
+ * release or a phone. It is once that has ended or answered and it still does nothing, and after `LONGEST_WAIT` anyway.
+ * `heldAt` remembers when each was last seen waiting, as a release that is over leaves nothing behind to say when.
+ */
+const spareWaiting = async (rows, {now, heldAt, phonesTaken}) => {
+  const candidates = rows.filter(r => r.row.stuck);
+  if (!candidates.length) return;
+  const byRef = new Map(rows.map(r => [r.ref, r]));
+  const alive = o => ['working', 'asked'].includes(o.row.state);
+  const gettingOn = o => alive(o) && !o.row.stuck;
+  const naming = new Map(rows.map(o => [o, new RegExp(`\\b${o.ref.replaceAll('.', '\\.')}\\b`)]));
+  const peersOf = new Map(rows.map(r => {
+    const {ref, s} = r;
+    if (!s.unanswered.size) return [r, []];
+    // A command beside the wait is what it waits for, not an answer from someone it wrote to.
+    const written = s.waitsForWork ? [] : [...s.awaiting].flatMap(peer => byRef.get(peer) ?? []);
+    const named = rows.filter(o => o !== r && naming.get(o).test(s.waitsFor));
+    return [r, [...new Set([...written, ...named, ...rows.filter(o => o.ref.startsWith(`${ref}.`))])]];
+  }));
+  // Written to, and it has not stirred since: it was asked and is about to start.
+  const asked = ({s}, peer) => !s.waitsForWork && s.awaiting.has(peer.ref) && peer.row.state === 'finished' && s.sent.some(m => m.to === peer.ref && m.at >= peer.s.lastAt);
   // Each one found to be fine can mean that whoever waits for it is too.
   for (let found = true; found; ) {
     found = false;
-    for (const r of rows) if (r.row.stuck && waits(r)) found = !(r.row.stuck = false);
+    for (const r of candidates) if (r.row.stuck && peersOf.get(r).some(p => gettingOn(p) || asked(r, p))) found = !(r.row.stuck = false);
   }
   // Behind one that stands still itself, that one is the news. In a ring of them nobody would be, so they all stay.
-  const names = ({ref, s}) => (s.unanswered.size ? rows.filter(o => o.ref !== ref && new RegExp(`\\b${o.ref.replaceAll('.', '\\.')}\\b`).test(s.waitsFor) && ['working', 'asked'].includes(o.row.state)) : []);
-  const reaches = (from, end, seen = new Set()) => names(from).some(o => o === end || (!seen.has(o) && reaches(o, end, seen.add(o))));
-  const behind = rows.filter(r => r.row.stuck && names(r).length && !reaches(r, r));
-  for (const r of behind) r.row.stuck = false;
+  const reaches = (from, end, seen = new Set()) => peersOf.get(from).filter(alive).some(o => o === end || (!seen.has(o) && reaches(o, end, seen.add(o))));
+  for (const r of candidates.filter(r => r.row.stuck && peersOf.get(r).some(alive) && !reaches(r, r))) r.row.stuck = false;
+
+  let taken;
+  for (const r of candidates) {
+    const {s, row} = r;
+    const [next] = s.unanswered.values();
+    if (next !== 'wait') continue;
+    if (row.stuck && !s.waitsForWork) {
+      if (PHONES_OR_RELEASE.test(s.waitsFor) && (await (taken ??= phonesTaken().catch(() => false)))) row.stuck = false;
+      else {
+        const over = Math.max(heldAt.get(s.id) ?? 0, ...peersOf.get(r).filter(p => !alive(p)).map(p => p.s.lastAt));
+        if (now - over < AFTER_WAIT) {
+          row.stuck = false;
+          continue;
+        }
+        // Told from when it was worth it, not from its last word.
+        if (over + AFTER_WAIT > s.lastAt) row.dueAt = over + AFTER_WAIT;
+      }
+    }
+    if (row.stuck) continue;
+    heldAt.set(s.id, now);
+    if (s.waitsSince && now - s.waitsSince >= LONGEST_WAIT) Object.assign(row, {stuck: true, dueAt: s.waitsSince + LONGEST_WAIT, waitingSince: s.waitsSince});
+  }
 };
 
 /**
@@ -337,9 +385,13 @@ export const createAgents = ({
   held = heldByOmp,
   handledFile = join(DATA_DIR, 'agents-handled.json'),
   gemini = GEMINI_DIR,
+  benchRooms = BENCH_ROOMS,
+  phonesTaken = phonesInUse,
   now = Date.now,
 } = {}) => {
   const heads = new Map();
+  /** When each agent was last seen waiting for something that was still there. */
+  const heldAt = new Map();
 
   const loadHandled = async () => {
     if (!handledFile) return {};
@@ -455,7 +507,7 @@ export const createAgents = ({
           },
         };
       });
-      spareWaiting(rows);
+      await spareWaiting(rows, {now: time, heldAt, phonesTaken});
       // A reviewer at work names the branch it checks; whoever reported that branch is being reviewed.
       for (const reviewer of rows) {
         if (reviewer.row.state !== 'working' || !isReviewer(reviewer)) continue;
@@ -517,6 +569,7 @@ export const createAgents = ({
         id: job.id, kind: 'agent', plain: true, name, goal,
         project: projectOf(all, [job.goal], job.folder),
         state: job.state, doing: shown(job.doing) || 'Done',
+        ...(benchRooms && job.folder.startsWith(`${benchRooms}/`) && {bench: true}),
         ...(job.state !== 'working' && !job.unheard && {told: true}),
         model: plainModel(job.model), maker,
         ...(job.workedMs > 0 && {workedMs: job.workedMs}),

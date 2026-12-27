@@ -113,7 +113,7 @@ test('the real model gets the made-up conversations right', {skip: !process.env.
   const named = await (async () => {
     const seen = [];
     const given = CASES.find(c => c.name === 'a promise is not done');
-    const slack = {'Dana Reed': [...given.slack['Dana Reed'], ['23 13:15', 'Dana Reed', 'The show was great, I rented us a booth for March'], ['23 13:52', 'Kim', 'Wonderful, happy holidays to you all'], ['23 14:00', 'Dana Reed', 'By the way, the webhook address you owe me: only for the staging shop please']]};
+    const slack = {'Dana Reed': [...given.slack['Dana Reed'], ['23 13:15', 'Dana Reed', 'The trip was great, I ordered us a bench for March'], ['23 13:52', 'Kim', 'Wonderful, happy holidays to you all'], ['23 14:00', 'Dana Reed', 'By the way, the webhook address you owe me: only for the staging shop please']]};
     await look({...given, slack}, {ask: async q => (seen.push({system: q.system, prompt: q.prompt}), '{"items":[]}'), state: {items: [], checks: {'ask-1': {state: 'open', at: at('23 09:00'), looked: {at: at('23 09:00'), saw: 'x'}}}}});
     const {text} = await askModel({...seen[0], model: 'haiku', timeout: 120_000, dollars: 0.05});
     return messagesIn(seen[0].prompt).filter(l => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)).items[0].new?.includes(l.m)).map(l => l.text.slice(0, 10));
@@ -326,9 +326,9 @@ test('what Kim answered is not asked again in other words', async () => {
   const t = await world();
   await t.methods.sync();
   const [need] = await t.open();
-  await t.list.answer({id: need.id, version: need.version, words: 'I think we already did this?', submission: 's1'});
+  await t.list.answer({id: need.id, version: need.version, words: 'We already handled this?', submission: 's1'});
   await t.methods.settle();
-  await assert.rejects(t.methods.relist(LEADS), /Kim answered this on .*already did this/);
+  await assert.rejects(t.methods.relist(LEADS), /Kim answered this on .*already handled this/);
 });
 
 test('unclear goes to the lead, whose look decides', async () => {
@@ -357,7 +357,7 @@ test('a line from a message that was reworded by hand is still looked after', as
 
 test('how many reached Kim although they were settled is counted from his own words too', async () => {
   const list = createNeeds({folder: mkdtempSync(join(tmpdir(), 'count-')), lead: {send: async () => 'x', check: async () => 'waiting'}, notify: () => {}});
-  const said = ['I think we already did this? Verify this.', 'I also think this is old. Verify it is up to date.', 'This is a different Kim, the lawyer.', 'old, not needed', 'Yes, go ahead', 'Tell him the old price still holds'];
+  const said = ['We already handled this. Look again.', 'This is old. Look whether it still holds.', 'This is a different Kim, the neighbor.', 'old, not needed', 'Yes, go ahead', 'Tell him the old price still holds'];
   for (const [i, words] of said.entries()) {
     const {id, version} = await list.add({project: 'ORB', question: `Question ${i}?`, background: 'x'}, {askedBy: 'Lead'});
     await list.answer({id, version, words, submission: `s${i}`});
@@ -366,11 +366,11 @@ test('how many reached Kim although they were settled is counted from his own wo
 });
 
 test('a question of the lead is known by what it is about', () => {
-  const items = [{id: 'a', what: "Reply to Milo's Dec 17 API answers, including whether ORB has a plant-number lookup", who: 'Milo Tarn', project: 'ORB'}, {id: 'b', what: "Check whether delivery 10480 of 12 pots arrived complete", who: 'Ines Moor', project: 'ORB'}];
+  const items = [{id: 'a', what: "Reply to Milo's Dec 17 mail about seeds, including whether ORB has a plant-number lookup", who: 'Milo Tarn', project: 'ORB'}, {id: 'b', what: "Check whether delivery 10480 of 12 pots arrived complete", who: 'Ines Moor', project: 'ORB'}];
   const of = question => messageBehind({question, project: 'ORB'}, items)?.id ?? null;
   assert.equal(of('Milo asks whether ORB has a plant-number lookup. What shall he hear?'), 'a');
   assert.equal(of('Did the 12 pots of delivery 10480 arrive complete?'), 'b');
-  assert.equal(of('May the vault page go live tonight?'), null);
+  assert.equal(of('May the gift page go live tonight?'), null);
   assert.equal(of('Which plan does Tailscale fall back to?'), null);
 });
 
@@ -417,7 +417,7 @@ test('an important ask that is unclear when it comes in is not lost: it is read 
 });
 
 const LIVE = [{key: 'commit:1', kind: 'live', commit: 'shop 1', at: at('21 12:00'), text: 'Customers see one delivery fee'}];
-const SMALL_TALK = Array.from({length: 300}, (_, i) => [`${String(18 + Math.floor(i / 100)).padStart(2, '0')} ${String(8 + Math.floor((i % 100) / 10)).padStart(2, '0')}:${String((i % 10) * 5 + 1).padStart(2, '0')}`, 'Arlo Finch', `Number ${i}: ${'about the show and the new booth we rent there '.repeat(10)}`]);
+const SMALL_TALK = Array.from({length: 300}, (_, i) => [`${String(18 + Math.floor(i / 100)).padStart(2, '0')} ${String(8 + Math.floor((i % 100) / 10)).padStart(2, '0')}:${String((i % 10) * 5 + 1).padStart(2, '0')}`, 'Arlo Finch', `Number ${i}: ${'about the show and the new bench we rent there '.repeat(10)}`]);
 const fee = more => ({what: 'Show customers one delivery fee', who: 'Arlo Finch', slack: {'Arlo Finch': [['18 07:00', 'Arlo Finch', 'Customers should see one delivery fee', {asks: true}], ...SMALL_TALK, ...more]}});
 const byRelease = ({prompt}) => {
   const again = messagesIn(prompt).find(m => m.text.includes('two fees again'));
@@ -511,8 +511,8 @@ test('the better model gets enough for a question; when it breaks, the next sync
 });
 
 test('a poke is settled when somebody else has taken it over, also in the last message before it went quiet', async () => {
-  const poke = {id: 'poke-blue-door', kind: 'poke', integration: 'Blue Door', what: 'Decide whether to run a booth at the Blue Door garden show', who: 'Hugo Fenn', since: at('10 11:20'), at: at('10 11:20')};
-  const mail = {'A booth in Elmsworth': [['09 09:00', 'Hugo Fenn', 'Would ORB like a booth at our show in Elmsworth?'], ['10 11:20', 'Arlo Finch', 'Iris is in the lead on this, she will be in touch with you.', {to: 'Kim'}]]};
+  const poke = {id: 'poke-blue-door', kind: 'poke', integration: 'Blue Door', what: 'Decide whether to hold a talk at the Blue Door garden show', who: 'Hugo Fenn', since: at('10 11:20'), at: at('10 11:20')};
+  const mail = {'A talk in Elmsworth': [['09 09:00', 'Hugo Fenn', 'Would ORB like to hold a talk at our show in Elmsworth?'], ['10 11:20', 'Arlo Finch', 'Iris is in the lead on this, she will be in touch with you.', {to: 'Kim'}]]};
   const {check, state} = await look({item: poke, mail, says: ['settled', 'Iris is in the lead', 'taken']});
   assert.equal(check.proof?.text, 'Arlo Finch wrote that somebody else has it by mail on Dec 10');
   assert.equal(state.checks['poke-blue-door'].state, 'settled');
@@ -520,7 +520,7 @@ test('a poke is settled when somebody else has taken it over, also in the last m
     const real = await look({item: poke, mail}, {ask: async question => (await askModel({...question, model: 'haiku', timeout: 120_000, dollars: 0.05})).text});
     assert.equal(real.check.state, 'settled', real.check.why);
   }
-  const owner = await look({item: poke, mail: {x: [mail['A booth in Elmsworth'][0], ['10 11:20', 'Kim', "I'll deal with them next week"]]}, says: ['settled', "I'll deal with them", 'taken']});
+  const owner = await look({item: poke, mail: {x: [mail['A talk in Elmsworth'][0], ['10 11:20', 'Kim', "I'll deal with them next week"]]}, says: ['settled', "I'll deal with them", 'taken']});
   assert.notEqual(owner.check.state, 'settled', 'his own promise is no take-over');
 });
 
@@ -574,7 +574,7 @@ test('what was found open holds until something newer is said about it, however 
   assert.equal((await look({...given, says: ['unsure']}, {state, broken: {mail: 'Google: quota'}})).check.state, 'open');
   // Both write there again, about other things: that alone changes nothing, whatever the model makes of it.
   const chat = (...lines) => ({...given, slack: {'Dana Reed': [...given.slack['Dana Reed'], ...lines]}});
-  const small = [['23 13:15', 'Dana Reed', 'The show was great, I rented us a booth for March'], ['23 13:52', 'Kim', 'Wonderful, happy holidays to you all']];
+  const small = [['23 13:15', 'Dana Reed', 'The trip was great, I ordered us a bench for March'], ['23 13:52', 'Kim', 'Wonderful, happy holidays to you all']];
   const copy = () => ({items: [], checks: {'ask-1': {state: 'open', at: at('23 09:00'), looked: {at: at('23 09:00'), saw: 'Only a promise'}}}});
   for (const says of [['unsure'], ['settled', "I'll do it tomorrow", 'answered'], ['open']]) assert.equal((await look({...chat(...small), says}, {state: copy()})).check.state, 'open', says[0]);
   const prompts = [];
@@ -614,7 +614,7 @@ test('the answer of the lead outlives a sync that is cut off by a restart, and t
   const t = await world();
   await t.methods.sync();
   await t.methods.needLooked({id: 'ask-1', is: 'open', saw: 'Slack read to Dec 24, nobody answered'});
-  Object.assign(t.talk, {unsure: true, ends: 'The booth is rented', when: Date.now()});
+  Object.assign(t.talk, {unsure: true, ends: 'The bench is ordered', when: Date.now()});
   // Cut off while it reads: what it had in hand is gone, and nothing of it was written.
   t.talk.stuck = true;
   t.methods.sync();
@@ -632,7 +632,7 @@ test('the answer of the lead outlives a sync that is cut off by a restart, and t
 
 test('a look noted before the names of the fields changed counts as it did', async () => {
   const given = CASES.find(c => c.name === 'a promise is not done');
-  // As it stood in the file on Dec 25, 2026, with the owner's name in it.
+  // As it stood in the file before, with the owner's name in it.
   const old = {state: 'open', at: at('23 09:00'), triedAt: at('23 09:00'), seen: 'e04c7ff0f6cf', hard: true, looked: {at: at('23 09:00'), saw: 'Slack read to Dec 23: Kim only promised it'}};
   const more = {...given, slack: {'Dana Reed': [...given.slack['Dana Reed'], ['23 13:52', 'Kim', 'Happy holidays']]}, says: ['unsure']};
   const {check} = await look(more, {state: {items: [], checks: {'ask-1': old}}});
