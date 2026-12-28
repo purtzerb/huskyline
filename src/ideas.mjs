@@ -1,12 +1,14 @@
 import {randomUUID} from 'node:crypto';
-import {mkdir, readdir, rename, rm, writeFile} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {copyFile, mkdir, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {extname, join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {allLeads, covers, isMain, leadForProject, MAIN, outside} from './lead.mjs';
 import {maskOnce} from './mask.mjs';
 import {subjectOf} from './names.mjs';
 import {bare, cut, flat, MISC, safe, sentence} from './requests.mjs';
+import {ONLY, withoutFiles} from './sent-along.mjs';
 import {expand, OWNER} from './util.mjs';
 import {LEAST} from './way.mjs';
 
@@ -21,7 +23,7 @@ const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 /** For all projects, or for the way of working. */
 export const ALL = 'All';
-export const STAGES = {new: 'New', talking: 'Being talked about', yes: 'You said go', trying: 'Being built', live: 'Finished', later: 'Later', no: 'Not doing'};
+export const STAGES = {new: 'New', talking: 'Being talked about', yes: 'You said go', trying: 'Being built', live: 'Done', later: 'Later', no: 'Not doing'};
 /** How much of its way an idea has behind it: spark, talk, yes, being built, out. */
 const STEP = {new: 0, talking: 1, yes: 2, trying: 3, live: 4};
 const OPEN = new Set(['new', 'talking']);
@@ -53,7 +55,7 @@ const LIMITS = {title: 90, brief: 600, step: 200, promise: 300, section: 4000, d
 const HOLD = MINUTE;
 /** The other taps: long enough for a slip, short enough for somebody who waits for an answer. */
 const BRIEF = 15 * SECOND;
-const PATIENT = new Set(['yes', 'later', 'no', 'back', 'love']);
+const PATIENT = new Set(['yes', 'later', 'no', 'done', 'back', 'love']);
 /** Words this short stand in many places by chance, so they are looked for in the idea they are about alone. */
 const TELLING = 12;
 /** What is written goes out once they have paused. */
@@ -144,9 +146,10 @@ const unanswered = idea => (idea.asks ? idea.talk.find(t => t.at === idea.asks) 
 /**
  * `lead` hands words over as in needs.mjs: `send(text, {lead})` and `check(where)`. `said` finds the owner's own words in a chat.
  * `requests` makes one for a project (`make`, the same again gives the same) and says how those of ideas stand (`stand`). `levelOf` is
- * how far a project goes without asking, and `files` keeps pictures and films (see shows.mjs).
+ * how far a project goes without asking, and `files` keeps pictures and films (see shows.mjs). `subjects` is where a big one goes on
+ * after a Go, when they are `on`: `make(title)` gives its key, `said(key)` what was said there, and `answered(key, text)` hears of an answer given here.
  */
-export const createIdeas = ({folder, lead, projects, leads = allLeads, said, requests, levelOf = async () => 'ask', files, now = Date.now}) => {
+export const createIdeas = ({folder, lead, projects, leads = allLeads, said, requests, levelOf = async () => 'ask', files, subjects, now = Date.now}) => {
   const file = join(folder, 'ideas.json');
   const before = join(folder, 'ideas.last.json');
   const documents = join(folder, 'ideas');
@@ -185,7 +188,12 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     queue = next.catch(() => {});
     return next;
   };
-  const snapshot = () => change(data => data);
+  /** Read in turn with the changes, without the comparing a change needs: all pages ask this way. */
+  const snapshot = () => {
+    const next = queue.then(read);
+    queue = next.catch(() => {});
+    return next;
+  };
 
   const find = (data, id) => {
     const idea = Object.hasOwn(data.ideas, id ?? '') ? data.ideas[id] : undefined;
@@ -362,7 +370,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       delete idea.planAsked;
     }
     if (to === 'yes') idea.covers = {at: now(), ...(idea.step && {step: idea.step}), decided: (idea.decided ?? []).map(d => d.text)};
-    if (to === 'later') return;
+    if (['later', 'done'].includes(to)) return;
     idea.his = {stand: to === 'yes' ? 'for' : 'against', at: now(), ...(typed && {words: typed})};
     if (!agree(idea) && !idea.objections?.some(o => !o.turnedOut)) (idea.objections ??= []).push({at: now(), decided: to, ...idea.position, look: now() + LOOK_BACK_AFTER});
   };
@@ -434,7 +442,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     }
     if (stand.stage === 'live') {
       const since = Math.max(0, ...stand.requests.map(r => r.since ?? 0)) || idea.stageAt;
-      return `${stand.over ? 'Finished' : 'Out'} since ${now() - since < 6 * DAY ? new Date(since).toLocaleDateString('en-US', {weekday: 'long'}) : day(since)}`;
+      return `${stand.over || !stand.requests.length ? 'Done' : 'Out'} since ${now() - since < 6 * DAY ? new Date(since).toLocaleDateString('en-US', {weekday: 'long'}) : day(since)}`;
     }
     return undefined;
   };
@@ -454,10 +462,12 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     const kin = id => (near(id) ? `“${data.ideas[id].title}” (${id}, ${documentFile(id)})` : id);
     const merged = Object.values(data?.ideas ?? {}).filter(i => i.into === idea.id);
     const ties_ = data ? ties(idea, data) : [];
+    const goesOn = idea.subject ? subjects.said(idea.subject) : [];
     return `${[
       `# ${idea.title}`,
       `Idea ${idea.id}, ${idea.projects.length ? `for ${idea.projects.map(p => (p === ALL ? 'all projects' : p)).join(' and ')}` : 'in no project yet'}, from ${idea.by === 'owner' ? OWNER : 'the lead'}, ${day(idea.made)}. ${STAGES[idea.stage]}.${idea.size ? ` Size: ${idea.size}.` : ''}`,
       `This is what an idea holds and what was said about it. It permits building and trying only.`,
+      ...(idea.subject ? [`It goes on as ${idea.subject}, a place of its own with its own page. What is said there stands at the end of this.`] : []),
       ...(idea.brief ? ['', idea.brief] : []),
       ...(idea.words.length ? ['', `## ${OWNER}'s own words`, ...idea.words.map(w => `> ${w.text.replaceAll('\n', '\n> ')}`)] : []),
       ...(idea.origin ? ['', '## Where it comes from', `It grew out of ${kin(idea.origin.id)}${idea.origin.about ? `, at “${idea.origin.about.label}”` : ''}, on ${day(idea.origin.at)}. That one stays as it is. What had been said there:`, ...idea.origin.talk.map(t => `- ${names[t.by]}: ${t.text.replaceAll('\n', '\n  ')}`)] : []),
@@ -477,6 +487,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       ...(idea.requests.length ? ['', '## Requests', ...idea.requests.map(r => `- ${r.id} (${r.project})`)] : []),
       ...(ties_.length || merged.length ? ['', '## Related ideas', ...ties_.map(l => `- ${l.says} ${kin(l.id)}${l.why ? `: ${l.why}` : ''}`), ...merged.map(i => `- Joined into this: ${kin(i.id)}`)] : []),
       ...(idea.talk.length ? ['', '## The talk', ...idea.talk.map(t => `- ${names[t.by]}, ${day(t.at)}${about(t)}: ${t.text.replaceAll('\n', '\n  ')}`)] : []),
+      ...(goesOn.length ? ['', `## Said in ${idea.subject}`, ...goesOn.map(t => `- ${names[t.by]}, ${day(t.at)}: ${t.text.replaceAll('\n', '\n  ')}`)] : []),
     ].join('\n')}\n`;
   };
 
@@ -505,6 +516,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         else if (e.kind === 'more') lines.push('- They tapped “Tell me more”.');
         else if (e.kind === 'later') lines.push(`- Later${idea.later?.until ? `, from ${day(idea.later.until)}` : ''}${why ?? idea.later?.when ? `: “${why ?? idea.later.when}”` : ''}. Do not bring it up before.`);
         else if (e.kind === 'no') lines.push(`- No thanks${why ? `: “${why}”` : ''}. That holds. You may answer once in the talk, when you see it otherwise; then it rests.`);
+        else if (e.kind === 'done') lines.push('- They put it under Done: nothing more is to happen with it. Nothing has to be answered.');
         else if (e.kind === 'reason') lines.push(`- Why they said ${choiceOf(idea)?.to}: “${why}”.`);
         else if (e.kind === 'measure') lines.push(`- It has been live for two weeks. Did it do what it promised (${idea.promise ?? 'nothing was written down'})? Look at the numbers, then \`huskyline idea '{"id":"${id}","outcome":{"text":"… with the numbers","kept":"yes|partly|no|open"}}'\`.`);
         else if (e.kind === 'look') lines.push(`- You were against what they decided on ${day(idea.objections.at(-1).at)}. Look at how it turned out, honestly, whoever was right: \`huskyline idea '{"id":"${id}","turnedOut":"…"}'\`. Do not ask them to decide again.`);
@@ -558,6 +570,8 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         const at = fresh.outbox.findIndex(e => e.n === entry.n);
         if (at < 0) return;
         const idea = fresh.ideas[entry.idea];
+        // What is big goes on for months, in a place of its own.
+        if (subjects?.on && idea.size === 'big' && !idea.subject) idea.becomes = true;
         const added = made.filter(r => !idea.requests.some(q => q.id === r.id));
         idea.requests.push(...added);
         // Each lead hears of what is its own. The one who passes the yes on right now has it in its answer.
@@ -576,6 +590,22 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     return made;
   };
 
+  /** It goes on in that subject: all of it stays here and stands there as well. */
+  const goOn = (id, key, by = 'lead') => change(data => {
+    const idea = find(data, id);
+    if (idea.into) throw new Error(`${id} goes on in ${goesOnIn(data, idea).id}`);
+    delete idea.becomes;
+    if (idea.subject === key) return;
+    idea.subject = key;
+    note(idea, by, 'It goes on in a place of its own now, on the Subjects page.');
+  });
+  /** Something was said in a subject, so the documents of its ideas hold it too: whoever builds it reads those. */
+  const redraw = key => change(async data => {
+    for (const i of Object.values(data.ideas)) if (i.subject === key) await writeFile(documentFile(i.id), documentOf(i, data), {mode: 0o600});
+  });
+  const becomeSubjects = async () => {
+    for (const idea of Object.values((await snapshot()).ideas)) if (idea.becomes) await one_(`The subject of ${idea.id}`, async () => goOn(idea.id, await subjects.make(idea.title)));
+  };
   let delivering = null;
   const deliver = () => (delivering ??= (async () => {
     // What was answered or taken back meanwhile needs no telling.
@@ -651,6 +681,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
   const tick = async () => {
     await follow();
     await makeRequests();
+    await becomeSubjects();
     await deliver();
   };
   const soon = after => setTimeout(() => tick().catch(error => console.error(`Ideas: ${error.message}`)), after + 200).unref?.();
@@ -663,15 +694,18 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
     const drawn = idea.cover ?? Object.keys(SECTIONS).map(k => idea.sections?.[k]?.match(/^```(?:mermaid|svg)\n[\s\S]*?\n```$/m)?.[0]).find(Boolean);
     const isOpen = OPEN.has(stand.stage);
     return {
-      id: idea.id, title: idea.title, brief: idea.brief ?? '', words: idea.brief ? undefined : idea.words[0]?.text, projects: idea.projects, by: idea.by, size: idea.size, step: idea.step,
+      id: idea.id, title: idea.title, brief: idea.brief ?? '', words: idea.brief ? undefined : withoutFiles(idea.words[0]?.text), projects: idea.projects, by: idea.by, size: idea.size, step: idea.step,
       ...(drawn ? {drawn} : picture && {picture: {id: picture.id, still: picture.still, label: picture.label}}),
       stage: stand.stage, label: labelOf(stand, idea), step_: STEP[stand.stage] ?? (idea.requests.length ? STEP.yes : 1), line: lineOf(stand, idea),
       against: Boolean(idea.against), ...(idea.position && {stand: STANDS[idea.position.stand]}), choice: choiceOf(idea), requests: stand.requests.map(r => ({id: r.id, project: r.project, label: r.label, line: r.line, way: r.way, live: r.live, result: r.result})),
       unread: unread(idea), loved: Boolean(idea.loved), turn: turnOf(stand, idea), yours: yours(idea), going: ['yes', 'trying'].includes(stand.stage), answered: yours(idea) && (idea.by === 'owner' || idea.talk.some(t => t.by === 'owner')), waits: Boolean(idea.asks), forYou: isOpen && (!idea.asks || unread(idea) > 0), fits: idea.fits.filter(f => !idea.projects.includes(f.project) && !idea.projects.includes(ALL)),
-      at: idea.at, made: idea.made, rank: idea.rank,
+      at: Math.max(idea.at, idea.talk.at(-1)?.at ?? 0), made: idea.made, rank: idea.rank, ...(idea.talk.length && {last: {by: idea.talk.at(-1).by, text: cut(flat(withoutFiles(idea.talk.at(-1).text)), 160)}}), ...(idea.subject && {subject: idea.subject}),
     };
   };
   const mediaOf = async () => new Map(((await files?.list())?.shows ?? []).map(s => [s.id, {...kindOfFile(s), label: s.title}]));
+  /** Answers to what they said on an idea that they have not read, for the pages that lead there. What the lead said first is no answer. */
+  const unheard = async () => Object.values((await snapshot()).ideas).filter(i => !i.into && unread(i) && i.talk.some(t => t.by === 'owner'))
+    .map(i => ({id: `idea:${i.id}`, title: i.title, unread: unread(i), waits: Boolean(i.asks), m: i.talk.findLast(t => t.by === 'lead')}));
   /** For the owner: what waits for them first, the unread before the best, then the newest. */
   const view = async asker => {
     const [data, rows, media] = await Promise.all([snapshot(), requests.stand(), mediaOf()]);
@@ -724,14 +758,24 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
   };
   const mark = idea => structuredClone({stage: idea.stage, stageAt: idea.stageAt, later: idea.later, his: idea.his, covers: idea.covers, objections: idea.objections, asks: idea.asks, choices: idea.choices, at: now()});
 
+  /** What lies in our own folder is shown from a copy, as anything else there is. */
+  const showCopy = async (file, title) => {
+    const path = join(tmpdir(), `sent-${randomUUID()}${extname(file)}`);
+    await copyFile(file, path, constants.COPYFILE_FICLONE);
+    return files.show({file: path, title}).finally(() => rm(path, {force: true}));
+  };
+
   /** The owner's own taps. */
   const taps = {
-    add: async ({text, projects: names}) => {
+    /** `sent` are the files that went along: they are the idea's own pictures, beside what stands in its words. */
+    add: async ({text, projects: names, files: sent = []}) => {
       const typed = words(text, {empty: 'Write your idea first'});
       const where = projectsOf(names);
-      const title = cut(flat(typed).split(/(?<=[.!?])\s/)[0], LIMITS.title);
+      const own = flat(withoutFiles(typed));
+      const title = cut(own.split(/(?<=[.!?])\s/)[0], LIMITS.title);
       const result = await change(data => {
-        const same = twin(data, title);
+        // Pictures without a word are alike only when they are the same ones.
+        const same = own === ONLY ? Object.values(data.ideas).find(i => i.words.at(-1)?.text === typed) : twin(data, title);
         if (same) {
           // The same tap once more, whose answer got lost.
           if (same.words.at(-1)?.text === typed && now() - same.words.at(-1).at < 2 * MINUTE) return {id: same.id};
@@ -747,10 +791,13 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         note(idea, 'owner', 'You wrote it down.');
         idea.asks = idea.seenAt = now();
         tellLead(data, idea, 'new');
-        return {id: idea.id};
+        return {id: idea.id, made: true};
       });
+      const kept = [];
+      if (result.made) for (const {file, name} of sent) await showCopy(file, name).then(show => kept.push({id: show.id, label: cut(name, 60), by: 'owner', at: now()}), error => console.error(`Ideas: ${name}: ${error.message}`));
+      if (kept.length) await change(data => void data.ideas[result.id]?.files.push(...kept));
       soon(SETTLES);
-      return result;
+      return result.made ? {id: result.id} : result;
     },
     say: async ({id, text, about}) => {
       const typed = words(text);
@@ -797,6 +844,14 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       note(idea, 'owner', 'You said no thanks.');
       return tellLead(data, idea, 'no', {after: HOLD, talk: one?.id});
     }),
+    /** For them it is over: it was done elsewhere, or came with another one. What is being built says itself when it is done. */
+    done: ({id}) => tapped(id, (data, idea) => {
+      put(data, idea, 'live');
+      delete idea.later;
+      choose(idea, 'done');
+      note(idea, 'owner', 'You put it under Done.');
+      return tellLead(data, idea, 'done', {after: HOLD});
+    }),
     /** They stop what they said go to. The pane has asked once. What is done stays, and it is an idea like the others again. */
     stop: async ({id}) => {
       const {requests: made} = find(await snapshot(), id);
@@ -829,7 +884,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         const wanted = offer ? [offer.spark.of] : chosen?.length ? [chosen].flat() : undefined;
         const place = about ? aboutOf(from, about) : undefined;
         const said_ = from.talk.filter(t => !t.tap && (wanted ? wanted.includes(t.id) : !place || t.about?.label === place.label));
-        const idea = blank({title: offer?.spark.title ?? cut(flat(typed).split(/(?<=[.!?])\s/)[0], LIMITS.title), projects: [...from.projects], by: 'owner', words: [{at: now(), text: typed}]});
+        const idea = blank({title: offer?.spark.title ?? cut(flat(withoutFiles(typed)).split(/(?<=[.!?])\s/)[0], LIMITS.title), projects: [...from.projects], by: 'owner', words: [{at: now(), text: typed}]});
         idea.origin = {id, at: now(), talk: said_.slice(-40).map(t => ({by: t.by, at: t.at, text: cut(t.text, 1500)})), ...(place && {about: place})};
         idea.links = [{to: id, kind: 'grew'}];
         data.ideas[idea.id] = idea;
@@ -844,7 +899,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       return result;
     },
     back: ({id}) => tapped(id, (data, idea) => {
-      if (!['later', 'no'].includes(idea.stage)) throw new Error('It is not put away');
+      if (!['later', 'no'].includes(idea.stage) && !(idea.stage === 'live' && !idea.requests.length)) throw new Error('It is not put away');
       comeBack(idea, 'You took it up again.');
       idea.back = true;
       return tellLead(data, idea, 'back', {after: HOLD});
@@ -903,10 +958,12 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       return {id};
     },
     /** They have opened it and read what is there. */
-    seen: ({id}) => change(data => {
+    /** `last` is the newest message that was drawn, "" for none: an answer that came while they left is still new. */
+    seen: ({id, last}) => change(data => {
       const idea = find(data, id);
       const was = idea.seenAt ?? 0;
-      idea.seenAt = Math.max(now(), idea.talk.at(-1)?.at ?? 0);
+      const missed = last !== undefined && idea.talk.slice(idea.talk.findIndex(t => t.id === last) + 1).find(t => t.by === 'lead' && t.at > was);
+      idea.seenAt = missed ? missed.at - 1 : Math.max(now(), idea.talk.at(-1)?.at ?? 0);
       return {id, was};
     }),
     /** They marked a picture with the pen. The drawing is one more picture of the idea, and a word about the old one. */
@@ -928,6 +985,13 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       });
       soon(SETTLES);
       return {id};
+    },
+    /** Their “Make it a subject”: it decides nothing about building it. */
+    subject: async ({id}) => {
+      const idea = find(await snapshot(), id);
+      const key = idea.subject ?? (await subjects.make(idea.title));
+      await goOn(id, key, 'owner');
+      return {id, subject: key};
     },
     /** Takes back the last tap, as long as nobody was told. */
     undo: ({id}) => change(data => {
@@ -1127,7 +1191,7 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
       const text = flat(given_) ? given_ : askGo ? 'Is this your Go?' : spark ? 'That sounds like an idea of its own. Split it off?' : given_;
       const theirs_ = await wordsAnywhere({...given, id}, asker, from);
       if (!theirs_ && !flat(text) && !has(given, 'first', 'when')) throw new Error('Write the "text"');
-      return change(async data => {
+      const done = await change(async data => {
         const idea = theirs(data, id, asker);
         if (theirs_ && !idea.talk.some(t => t.by === 'owner' && bare(t.text).includes(bare(theirs_.text)))) speak(idea, {by: 'owner', text: theirs_.text, chat: true});
         // Only they say yes: the lead asks, about their newest comment, and once.
@@ -1150,6 +1214,9 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
         tie(data, idea, given, asker);
         return {id, shown: true, ...afterwards(idea, data, asker), ...(!written && {next: 'What came out of it belongs into the document too: "brief", "sections", "decided", with "changed" in a sentence'})};
       });
+      const {subject: key} = (await snapshot()).ideas[id];
+      if (key && flat(text)) await subjects.answered(key, text);
+      return done;
     },
     ideaMove: async ({from, id, stage: to, until, when, why, projects: names, split, ...given}, asker) => {
       const theirs_ = await theirWords(given, asker, from);
@@ -1284,7 +1351,32 @@ export const createIdeas = ({folder, lead, projects, leads = allLeads, said, req
   };
 
   return {
-    methods, taps, view, one, tick,
+    methods, taps, view, one, tick, unheard, goOn,
+    /** It is an idea alone again. The subject stays, with what was said there. */
+    goAlone: id => change(data => {
+      const idea = find(data, id);
+      delete idea.subject;
+      note(idea, 'lead', 'It is an idea of its own again.');
+    }),
+    /** Those that go on in a subject, by its key, with all that stands in it as well. */
+    inSubjects: async () => {
+      const found = new Map();
+      for (const i of Object.values((await snapshot()).ideas)) if (i.subject && !i.into) {
+        found.set(i.subject, [...(found.get(i.subject) ?? []), {
+          id: i.id, title: i.title, at: i.talk.at(-1)?.at ?? i.made, talk: i.talk.map(({id, by, text, at}) => ({id, by, text, at})), seenAt: i.seenAt ?? 0, waits: Boolean(i.asks),
+          decided: i.decided ?? [], files: i.files.map(f => f.id), requests: i.requests.map(r => r.id), document: documentFile(i.id),
+        }]);
+      }
+      return found;
+    },
+    redraw,
+    /** The lead answered in the subject what they had asked here. What it has not heard of yet still waits. */
+    answeredIn: async key => {
+      await change(data => {
+        for (const i of Object.values(data.ideas)) if (i.subject === key && !data.outbox.some(e => e.idea === i.id)) answered(i);
+      });
+      await redraw(key);
+    },
     /** For `huskyline now`: what the lead still owes an answer, and nothing when all is said. */
     waiting: async asker => Object.values((await snapshot()).ideas).filter(i => i.asks && sees(asker, i)).map(i => ({id: i.id, title: i.title, waitsSince: new Date(i.asks).toISOString()})),
     /** Why an order may not go out: it is for something they turned down, or it does not name the document of its idea. Or nothing. */

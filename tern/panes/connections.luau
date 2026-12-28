@@ -519,6 +519,8 @@ function connections.tap(vs, h, verb: string, arg: string)
 			body = { id = id, version = version, value = value }
 		end
 		vs.busy, vs.trouble = id, nil
+		-- Whoever gives a project more freedom has to be them.
+		body.client = h.hand()
 		h.as_owner("/first/answer", body, function(data, problem)
 			took(vs, h)(data, problem)
 			if data then

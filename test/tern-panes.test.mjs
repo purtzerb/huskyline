@@ -1,6 +1,7 @@
 import './setup.mjs';
 // Todos, Routines, Machine and Start inside Tern, drawn by a real Tern without a window.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,7 +9,7 @@ import test from 'node:test';
 import {nightOf} from '../src/night.mjs';
 import {FAKE, FAKE_OWNER, IDEA, SHOWS} from './fixtures/pane-answers.mjs';
 import FIRST from './fixtures/first-run-answers.json' with {type: 'json'};
-import {BLOCK, noTern, openPane, openTern} from './helpers/pane.mjs';
+import {BLOCK, noTern, onlyToLookAt, openPane, openTern} from './helpers/pane.mjs';
 import {ROOT} from '../src/util.mjs';
 
 const TABS = [...readFileSync(join(ROOT, 'tern/panes/views.luau'), 'utf8').matchAll(/^\t\{ id = /gm)].length;
@@ -18,7 +19,7 @@ const LIST = '==== NOW ====\n1. -[] Answer the vet\n   He wrote twice\n2. -[] Ch
 const open = async (t, title, ready, {answers = FAKE, own = false, ...options} = {}) => {
   const pane = await openPane(t, title, {
     ...options,
-    config: dir => ({areas: [{name: 'Walnut', about: 'Your pet app and website.', folders: [], repos: [join(dir, 'api'), join(dir, 'app')], todo: join(dir, 'walnut.txt'), addTo: 'NOW'}]}),
+    config: dir => ({areas: [{name: 'Walnut', about: 'Your garden app and website.', folders: [], repos: [join(dir, 'api'), join(dir, 'app')], todo: join(dir, 'walnut.txt'), addTo: 'NOW'}]}),
     prepare: dir => writeFileSync(join(dir, 'walnut.txt'), LIST),
     seed: ({answerWith}) => Object.entries({...answers, ...(own ? FAKE_OWNER : {'/owner/state': SEEN, '/first/view': FAKE_OWNER['/first/view']})}).forEach(([method, value]) => answerWith(JSON.stringify(value), method)),
   });
@@ -26,6 +27,14 @@ const open = async (t, title, ready, {answers = FAKE, own = false, ...options} =
   await pane.tell('wait 500');
   return {...pane, file: () => readFileSync(join(pane.dir, 'walnut.txt'), 'utf8')};
 };
+const noFfmpeg = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], {stdio: 'ignore'});
+    return false;
+  } catch {
+    return 'ffmpeg is not installed';
+  }
+})();
 /** Waits until the views he has not been to are there: `{method: how often it was asked for}`. */
 const readAhead = async (pane, wanted) => {
   await pane.until(async () => {
@@ -63,7 +72,9 @@ test('todos: a tap opens one, details go into his own file, and he can tick it, 
   await pane.shows('3 yours');
   await pane.tell('wait 800');
   await pane.tell('click ".sf-card"');
-  await button(pane, 'Done');
+  // "Done" is also the word of a page under Work, which stands above.
+  await pane.tell('wait 900');
+  await button(pane, 'Done', -1);
   await inFile(left.replace('1. -[]', '1. -[x]'), 'it is ticked');
   await pane.shows('2 yours');
   await pane.press('undo.1');
@@ -184,30 +195,20 @@ test('routines: what only he can end has its button', {skip: noTern}, async t =>
   assert.deepEqual(pane.asked('/routines/fix'), [{what: 'no-such-thing'}]);
 });
 
-test('requests: by project with what needs him first; opened, moved, sent back and added as his own taps', {skip: noTern}, async t => {
-  const pane = await open(t, 'requests', 'Walnut · 6', {phone: true, own: true});
+test('work: each thing once, how far it is and what waits for him; opened, moved and added as his own taps', {skip: noTern}, async t => {
+  const pane = await open(t, 'requests', '3 in work, 1 waits for you', {phone: true, own: true});
   const seen = await pane.drawn();
   const at = text => seen.indexOf(text);
-  assert.ok(at('Reminders on weekends') < at('Larger pictures on the visit page') && at('Larger pictures on the visit page') < at('The map opens faster'), 'needs him, then to look at, then under way');
-  assert.ok(at('Misc · 1') > at('ORB · 1'));
+  assert.ok(at('Reminders on weekends') < at('The map opens faster') && at('The map opens faster') < at('A map in winter colors'), 'needs him, then being built, then on its way out');
+  for (const text of ['Larger pictures on the visit page', 'Compare the two hosting offers', 'A refund shows at once']) assert.ok(!seen.includes(text), `${text} is finished, or not begun`);
+  for (const text of ['Out, switched off · Out since 4:30 PM, but nobody can use it yet.', 'Waits for you in Decide', '3 finished and new to you', 'Next · 2']) assert.ok(seen.includes(text), text);
   assert.doesNotMatch(seen, /r-00000|w-00000/);
-  // How far each really is, in the same words everywhere, and why behind a tap.
-  for (const text of ['Out, switched off · Out since 4:30 PM, but nobody can use it yet.', 'Live for some · 6 of 40 active people have it', 'Not checked since 3:10 PM']) assert.ok(seen.includes(text), text);
-  // Looking at a new one is his tap, and nothing else marks it as seen.
-  assert.deepEqual(pane.asked('/requests/seen'), []);
-  await pane.press('r-000002');
-  await pane.shows('make the pictures bigger on the visit page');
-  await pane.until(() => pane.asked('/requests/seen').length === 1, 'he has seen it');
-  await pane.press('back-r-000002');
-  await pane.tell('type "Bigger, not wider"');
-  // The field comes over the keyboard first, and the button with it.
-  await pane.tell('wait 400');
-  await pane.press('back.row.send');
-  await pane.until(() => pane.asked('/requests/back').length === 1, 'it is sent back');
-  assert.deepEqual(pane.asked('/requests/back'), [{id: 'r-000002', text: 'Bigger, not wider'}]);
+  await pane.press('r-000007');
+  await pane.shows('How far it is');
+  const why = await pane.drawn();
+  for (const text of ['only for version 1.6.1', '1.6.1 waits for Apple to review it', 'Switch: winter map']) assert.ok(why.includes(text), text);
   await button(pane, 'ORB 1');
-  await pane.shows('Waiting · 1');
-  assert.ok(!(await pane.drawn()).includes('The map opens faster'));
+  await pane.shows('Nothing is in work');
   await pane.press('r-000004');
   await pane.shows('which host is cheaper for us?');
   await button(pane, 'Urgent');
@@ -219,32 +220,88 @@ test('requests: by project with what needs him first; opened, moved, sent back a
   await pane.press('new.row.send');
   await pane.until(() => pane.asked('/requests/add').length === 1, 'it is asked');
   assert.deepEqual(pane.asked('/requests/add'), [{text: 'Ask the printer too', project: 'ORB'}]);
-  await button(pane, 'Walnut 6');
-  await pane.press('r-000007');
-  await pane.shows('How far it is');
-  const why = await pane.drawn();
-  for (const text of ['only for version 1.6.1', '1.6.1 waits for Apple to review it', 'Switch: winter map', '6 of the 40 active in the last 14 days']) assert.ok(why.includes(text), text);
+  await button(pane, 'All 5');
+  await pane.shows('Reminders on weekends');
+  await pane.tell('wait 900');
+  await button(pane, 'Waits for you in Decide');
+  await pane.shows(ABOUT.needs.line);
+});
+
+test('done: what is new comes first and is seen by his tap alone, and one that is not right goes back', {skip: noTern}, async t => {
+  const pane = await open(t, 'requests', '3 in work', {phone: true, own: true});
+  await pane.tell('wait 900');
+  await button(pane, '3 finished and new to you');
+  await pane.shows('New to you · 3');
+  const seen = await pane.drawn();
+  for (const text of ['Larger pictures on the visit page', 'Live for some · 6 of 40 active people have it', 'Not checked since 3:10 PM', 'A refund shows at once']) assert.ok(seen.includes(text), text);
+  assert.ok(seen.indexOf('Larger pictures on the visit page') < seen.indexOf('A refund shows at once'), 'what is new is first');
+  assert.deepEqual(pane.asked('/requests/seen'), []);
+  await pane.tell('wait 900');
+  await pane.press('r-000002');
+  await pane.shows('make the pictures bigger on the visit page');
+  await pane.until(() => pane.asked('/requests/seen').length === 1, 'he has seen it');
+  await pane.press('back-r-000002');
+  await pane.tell('type "Bigger, not wider"');
+  await pane.tell('wait 400');
+  await pane.press('back.row.send');
+  await pane.until(() => pane.asked('/requests/back').length === 1, 'it is sent back');
+  assert.deepEqual(pane.asked('/requests/back'), [{id: 'r-000002', text: 'Bigger, not wider'}]);
+});
+
+test('a tap only opens: five new ones opened and closed in a row all still stand at their place', {skip: noTern}, async t => {
+  const pane = await open(t, 'requests', '3 in work', {phone: true, own: true});
+  const ids = [1, 2, 3, 4, 5].map(n => `r-00002${n}`);
+  const fresh = ids.map((id, i) => ({id, title: `Finished thing ${i + 1}`, project: 'Walnut', state: 'done', label: 'Finished', line: '', at: 1000, since: 100_000 - i, urgent: false, later: false, unseen: true, over: true, words: [{at: 1000, text: 'Please'}], steps: [], agents: 0}));
+  // As the server does: one he has seen is no longer new and goes to the finished ones.
+  pane.answerWith(() => {
+    const seen = new Set(pane.asked('/requests/seen').flatMap(body => body.id));
+    return JSON.stringify({...FAKE.requests, open: fresh.filter(r => !seen.has(r.id)), done: fresh.filter(r => seen.has(r.id)).map(r => ({...r, unseen: false}))});
+  }, 'requests');
+  await pane.tab('done');
+  await pane.shows('New to you · 5');
+  const places = async () => {
+    const found = [];
+    for (const id of ids) found.push([(await pane.tell(`tree [data-id$='${id}']`)).nodes[0].rect[1], id]);
+    return found.sort((a, b) => a[0] - b[0]).map(([, id]) => id);
+  };
+  assert.deepEqual(await places(), ids);
+  for (const [i, id] of ids.entries()) {
+    await pane.tell('wait 900');
+    await pane.press(id);
+    await pane.shows('You asked');
+    await pane.until(() => pane.asked('/requests/seen').length === i + 1, 'it is seen');
+    await pane.tell('wait 900');
+    await pane.press(`${id}.in.top.text`);
+    await pane.until(async () => !(await pane.drawn()).includes('You asked'), 'closed');
+  }
+  await pane.tell('wait 900');
+  assert.ok((await pane.drawn()).includes('New to you · 5'));
+  assert.deepEqual(await places(), ids);
+  // At the next visit they stand among the finished ones.
+  await pane.tab('requests');
+  await pane.tab('done');
+  await pane.until(async () => !(await pane.drawn()).includes('New to you'), 'moved at the next visit');
 });
 
 test('ideas: all of them on one wall; liked, commented on, dropped in and opened there, decided as his own taps', {skip: noTern}, async t => {
   const pane = await open(t, 'ideas', 'A map of quiet walks', {phone: true, own: true});
   const seen = await pane.drawn();
-  for (const text of ['The lead answered you', 'Tick a list by voice', 'Being built: 2 of 5', 'Your idea is being looked into', 'Later · 1', 'No thanks · 1', 'New idea']) assert.ok(seen.includes(text), text);
+  for (const text of ['New answer 1', 'Talking 2', 'Being built 1', 'Tick a list by voice', 'Being built: 2 of 5', 'Later · 1', 'No thanks · 1', 'New idea']) assert.ok(seen.includes(text), text);
   assert.doesNotMatch(seen, /i-00000|r-00000|Next: /);
-  // Light things happen on the card, and it says that they arrived.
-  await button(pane, '♡ Like');
-  await pane.shows('The lead hears that you like it');
-  assert.deepEqual(pane.asked('/ideas/love'), [{id: 'i-000001', on: true}]);
   const typing = async () => (await pane.tell('tree .ph-typing')).nodes.length > 0;
-  await pane.press('i-000001.all.do.raising-saying');
-  await pane.until(typing, 'one touch brings up the field and the keyboard');
-  await new Promise(done => setTimeout(done, 400));
-  await pane.tell('type "Only parks"');
-  await pane.shows('Only parks');
-  await pane.tell('wait 600');
-  await pane.press('i-000001.all.write.row.send');
-  await pane.shows('Got it. The lead looks into it');
-  assert.deepEqual([pane.asked('/ideas/say'), pane.asked('/ideas/seen')], [[{id: 'i-000001', text: 'Only parks'}], []]);
+  // Light things lie folded behind the three dots, and the card says that they arrived.
+  await pane.press('i-000001.all.text.head.more');
+  await pane.shows('No thanks');
+  await new Promise(done => setTimeout(done, 700));
+  await pane.hit((await pane.tell("tree [data-id$='fold-idea-more-i-000001'] > .sf-section-head")).nodes[0].rect);
+  await pane.shows('It belongs to');
+  await new Promise(done => setTimeout(done, 700));
+  await button(pane, '♡ Like');
+  await pane.until(() => pane.asked('/ideas/love').length === 1, 'he likes it');
+  assert.deepEqual(pane.asked('/ideas/love'), [{id: 'i-000001', on: true}]);
+  await pane.press('close');
+  await pane.shows('The lead hears that you like it');
+  await new Promise(done => setTimeout(done, 700));
   // Finding one, also among those that were put away.
   await pane.press('raising-line');
   await new Promise(done => setTimeout(done, 400));
@@ -267,9 +324,13 @@ test('ideas: all of them on one wall; liked, commented on, dropped in and opened
   await pane.until(() => pane.asked('/ideas/add').length === 1, 'it is in');
   assert.deepEqual(pane.asked('/ideas/add'), [{text: 'a bench under the oak', projects: ['ORB']}]);
   await new Promise(done => setTimeout(done, 800));
-  await pane.press('i-000001.all.in.text.title');
+  await pane.press('i-000001.all.text.head.title');
   await pane.shows('Since you last looked: It has a drawing now.');
   await pane.until(() => pane.asked('/ideas/seen').length === 1, 'he has seen it');
+  await pane.tell('wait 900');
+  await pane.press('whole.show');
+  await pane.shows('Against, fairly sure');
+  await pane.tell('wait 900');
   for (const text of ['Against, fairly sure', 'I love it', 'Only parks.', 'just parks please', 'About: How it would work', 'Would also work for ORB: they have parks too.', 'Strengthens']) assert.ok((await pane.drawn()).includes(text), text);
   await pane.tell("click \"[data-id$='fold-idea-i-000001-why'] > .sf-section-head\"");
   await pane.shows('Ten people asked.');
@@ -282,8 +343,8 @@ test('ideas: all of them on one wall; liked, commented on, dropped in and opened
   await new Promise(done => setTimeout(done, 500));
   await pane.tell('wait 600');
   await pane.press('say.row.send');
-  await pane.until(() => pane.asked('/ideas/say').length === 2, 'it is sent');
-  assert.deepEqual(pane.asked('/ideas/say').slice(1), [{id: 'i-000001', text: 'Eleven', about: {section: 'why'}}]);
+  await pane.until(() => pane.asked('/ideas/say').length === 1, 'it is sent');
+  assert.deepEqual(pane.asked('/ideas/say'), [{id: 'i-000001', text: 'Eleven', about: {section: 'why'}}]);
   // An answer appears without anything he does.
   pane.answerWith(JSON.stringify({...IDEA, talk: [...IDEA.talk, {id: 't-000003', at: Date.now(), by: 'lead', text: 'Eleven it is.'}]}), 'ideaOne');
   await pane.shows('Eleven it is.');
@@ -293,38 +354,31 @@ test('ideas: all of them on one wall; liked, commented on, dropped in and opened
   await button(pane, 'Go, and …');
   await pane.until(() => pane.asked('/ideas/yes').length === 1, 'yes, with his words');
   assert.deepEqual(pane.asked('/ideas/yes'), [{id: 'i-000001', text: 'Only parks first'}]);
-  await pane.shows('You said go: A map of quiet walks');
+  await pane.shows('Now in Being built: A map of quiet walks');
   await pane.shows('To build and try, nothing more.');
   await button(pane, 'Undo');
   await pane.until(() => pane.asked('/ideas/undo').length === 1, 'taken back');
   await pane.shows('Only parks first');
   // The lead's question about his comment is one tap.
   await new Promise(done => setTimeout(done, 700));
+  await pane.hit((await pane.tell('tree .sf-main .sf-scroll-jump')).nodes.at(-1).rect);
+  await pane.tell('wait 900');
   await button(pane, 'Go');
   await pane.until(() => pane.asked('/ideas/yes').length === 2, 'his yes to the question');
   assert.equal(pane.asked('/ideas/yes')[1].asked, 't-000002');
   await button(pane, 'Undo');
   await pane.until(() => pane.asked('/ideas/undo').length === 2, 'taken back as well');
   // From the wall it is two taps, and going through them one by one is there for whoever likes it.
+  // A finger on a page that still moves only stops it.
+  await pane.tell('wait 1500');
   await pane.tell('key Escape');
   await pane.press('back');
-  await pane.press('top.show');
-  await new Promise(done => setTimeout(done, 600));
-  await button(pane, 'Being built');
-  await pane.until(async () => !(await pane.drawn()).includes('gold edges') && (await pane.drawn()).includes('Tick a list by voice'), 'only what is built, and the window is gone');
-  await pane.press('top.show');
-  await new Promise(done => setTimeout(done, 600));
-  await button(pane, 'Swipe through them');
-  await pane.shows('Next: ');
-  await pane.press('back');
-  await pane.shows('New idea');
-  await new Promise(done => setTimeout(done, 300));
-  await pane.press('top.show');
-  await new Promise(done => setTimeout(done, 600));
-  await button(pane, 'All');
+  await pane.press('s-built');
+  await pane.until(async () => !(await pane.drawn()).includes('gold edges') && (await pane.drawn()).includes('Tick a list by voice'), 'only what is built');
+  await pane.press('states.all');
   await pane.shows('gold edges');
-  await pane.press('i-000001.all.do.more');
-  await pane.shows('It belongs to');
+  await new Promise(done => setTimeout(done, 700));
+  await pane.press('i-000001.all.text.head.more');
   // The window comes up from the bottom.
   await new Promise(done => setTimeout(done, 600));
   await button(pane, 'Go');
@@ -347,12 +401,12 @@ test('what says that something was done goes by itself, by the clock and without
   assert.ok(shell.includes(timer));
   writeFileSync(join(plugin, 'panes/shell.luau'), shell.replace(timer, ''));
   const pane = await open(t, 'ideas', 'A map of quiet walks', {phone: true, own: true, plugin});
-  const sign = 'You said go: A map of quiet walks';
+  const sign = 'Now in Being built: A map of quiet walks';
   const undos = async () => (await pane.tell('tree .sf-button')).nodes.filter(n => n.text === 'Undo').length;
   const gone = why => pane.until(async () => !(await pane.drawn()).includes(sign), why);
   const yes = async () => {
     await new Promise(done => setTimeout(done, 500));
-    await pane.press('i-000001.all.do.more');
+    await pane.press('i-000001.all.text.head.more');
     await new Promise(done => setTimeout(done, 700));
     await button(pane, 'Go');
     await pane.shows(sign);
@@ -360,7 +414,7 @@ test('what says that something was done goes by itself, by the clock and without
   await yes();
   await new Promise(done => setTimeout(done, 11_000));
   await gone('the clock ends it');
-  assert.equal(await undos(), 1, 'a small Undo stays on the card');
+  assert.equal(await undos(), 1, 'a small Undo stays at the foot');
   await yes();
   await pane.press('made.what.none');
   await gone('its x ends it');
@@ -382,6 +436,29 @@ test('what says that something was done goes by itself, by the clock and without
   await pane.tell('plugins run plugin.huskyline.ideas');
   await pane.shows('A map of quiet walks');
   assert.ok(!(await pane.drawn()).includes(sign), 'a restart ends it');
+});
+
+test('ideas: opened while the server starts again, the page is there soon after it, and an open idea is asked for with the wall', {skip: noTern}, async t => {
+  const pane = await open(t, 'ideas', 'A map of quiet walks', {phone: true, own: true});
+  await pane.press('i-000001.all.text.head.title');
+  await pane.shows('It has a drawing now.');
+  // The pane is made anew while nobody answers, as when an update goes in.
+  let down = true;
+  const asked = [];
+  for (const [method, value] of [['ideas', FAKE.ideas], ['ideaOne', IDEA]]) pane.answerWith(() => (asked.push(method), down ? null : JSON.stringify(value)), method);
+  await pane.tell('wait 1000');
+  asked.length = 0;
+  await pane.tell('plugins fixtures');
+  await pane.tell('plugins run plugin.huskyline.ideas');
+  await pane.until(() => asked.includes('ideas') && asked.includes('ideaOne'), 'both are asked for, though none is answered');
+  down = false;
+  let waited = 0;
+  while (waited < 3000 && !(await pane.drawn()).includes('It has a drawing now.')) {
+    await pane.tell('wait 100');
+    await new Promise(done => setTimeout(done, 30));
+    waited += 100;
+  }
+  assert.ok(waited < 1000, `${waited} ms after the server`);
 });
 
 test('ideas: with none there, the page makes one want to write, and a program that types decides nothing', {skip: noTern}, async t => {
@@ -420,7 +497,7 @@ test('work: a tap opens a piece of work with who is on it, what it does now and 
   assert.ok(!(await pane.drawn()).includes('What the first try was'), 'only the last words');
   await pane.press('do.agent');
   await pane.shows('Show in omp');
-  await pane.shows('Agents');
+  await pane.shows(ABOUT.agents.line);
   // It is open there, and the row of an agent that is well has no alarm in it.
   await pane.shows('Now: Measuring the map on an iPhone');
 });
@@ -436,12 +513,12 @@ test('machine: only what needs him stands out, with a button; the rest is one li
   await pane.until(() => pane.asked('/machine/stop').length === 1, 'it is asked once');
   assert.deepEqual(pane.asked('/machine/stop'), [{id: 'sim:E3E6'}]);
   const calm = structuredClone(FAKE.machine);
-  Object.assign(calm, {title: 'All fine, a release is running. 1 thing is being handled.', forYou: []});
+  Object.assign(calm, {title: 'All fine, a release is running. 1 thing is being handled.', forYou: [], disk: [{name: 'Test phones', used: 52, limit: 40, over: true}]});
   pane.answerWith(JSON.stringify(calm), 'machine');
   await pane.tell('key r');
   await pane.shows('All fine, a release is running. 1 thing is being handled.');
   const seen = await pane.drawn();
-  for (const text of ['61%', '318 GB', 'Dev server (next dev)', 'Running: App update 1.6.0', '1 waiting for its turn', 'Simulator']) assert.ok(seen.includes(text), text);
+  for (const text of ['61%', '318 GB', 'Dev server (next dev)', 'Running: App update 1.6.0', '1 waiting for its turn', 'Simulator', 'Test phones: 52 of 40 GB']) assert.ok(seen.includes(text), text);
 });
 
 test('permissions: one sentence for each project, one tap changes it, and Undo takes that back', {skip: noTern}, async t => {
@@ -491,7 +568,7 @@ test('every tab lives with answers it cannot read', {skip: noTern}, async t => {
       await pane.tell('key r');
     }
   }
-  for (const text of ['7', '{}', '[]', '<html>']) for (const method of ['brief', 'workView', '/ready/list']) {
+  for (const text of ['7', '{}', '[]', '<html>']) for (const method of ['requests', '/owner/shows', '/ready/list']) {
     pane.answerWith(text, method);
     await pane.tab('today');
     await pane.tell('key r');
@@ -519,37 +596,42 @@ test('commands lead the pane he has to its view; a second one keeps its own plac
   await pane.until(async () => (await pane.drawn()).split('All fine. Grok starts over 3 PM').length > 2, 'the new one opens where he was last');
 });
 
-test('today: the first question is answered right there, and what the lead sees to is one line', {skip: noTern}, async t => {
-  const pane = await open(t, 'today', 'Nothing needs you. All fine. 2 things are being handled.', {phone: true});
-  assert.ok(!/web page|Nothing in the last/.test(await pane.drawn()));
-  assert.ok(!(await pane.drawn()).includes('work never committed'), 'that is behind the line');
-  await pane.press('fold-calm');
-  await pane.shows('Walnut: work never committed in a code copy');
-  for (const question of ['Print 100 or 500 cards?', 'Which paper?']) await pane.api('need', {project: 'Walnut', question, background: 'The printer waits.', choices: ['100', '500']});
-  await pane.press('end.help');
-  await pane.press('refresh');
-  await pane.shows('1 more for you');
-  await pane.shows('Print 100 or 500 cards?');
-  // What came in just now moved the card, and for a moment after that no tap counts.
+test('today: one screen of what needs him, was answered and is new, each leading to its place; nothing of what runs by itself', {skip: noTern}, async t => {
+  const show = {id: 'show-00000001', title: 'The new sign-in', at: Date.now(), project: 'Walnut', files: [{kind: 'text', file: '/nowhere/1.md'}]};
+  const talks = [1, 2, 3].map(n => ({id: `idea:i-00000${n}`, title: `Answer ${n}`, unread: 1, waits: false, last: {by: 'lead', text: `It is **done** ${n}.`, at: Date.now() - n, forYou: 'nothing'}}));
+  const list = structuredClone(FAKE['/ready/list'] ?? FAKE_OWNER['/ready/list']);
+  const pane = await open(t, 'today', 'For you', {phone: true, own: true, answers: {...FAKE, needs: MANY}});
+  const answers = {'/owner/shows': {shows: [{...show, ask: 'Use the new sign-in?', go: 'It is built.', stand: {state: 'asks', open: ['']}}, {...show, id: 'show-00000002', title: 'Larger', request: 'r-000002'}]}, '/owner/talk-list': {talks}, '/owner/state': {asks: [], seen: {at: Date.now() - 30 * 86_400_000, problems: []}},
+    '/ready/list': {...list, said: {text: 'The film is ready.', at: Date.now()}, day: [{key: 'call:9', at: Date.now() + 3 * 3_600_000, title: 'Dentist'}]}};
+  for (const [method, value] of Object.entries(answers)) pane.answerWith(JSON.stringify(value), method);
+  await pane.tell('wait 10500');
+  for (const text of ['The film is ready.', 'For you', 'more on Decide', 'The lead answered', 'It is done 1.', 'New since you last looked', 'Larger pictures on the visit page', 'Meetings today', 'Weekly call with the shop', 'Dentist']) await pane.shows(text);
+  const seen = await pane.drawn();
+  const order = ['The film is ready.', 'For you', 'The lead answered', 'New since you last looked', 'Meetings today'].map(text => seen.indexOf(text));
+  assert.deepEqual(order, order.toSorted((x, y) => x - y));
+  const lines = async part => (await pane.tell(`tree [data-id*='${part}.all.list.'][data-role='huskyline.today.line']`)).nodes.length;
+  assert.deepEqual([await lines('yours'), await lines('answers'), await lines('new')], [3, 2, 3], 'a few of each');
+  for (const text of ['Being done', 'Went out', 'All fine', 'being handled', 'Already ready', 'Running', 'Answer 3']) assert.ok(!seen.includes(text), text);
   await pane.tell('wait 900');
-  await pane.press('choices.choice2');
-  await pane.until(async () => (await pane.api('needs')).count === 1, 'it is answered');
-  const {doing, history} = await pane.api('needs');
-  const [{question, answer}] = [...doing, ...history];
-  assert.deepEqual([question, answer.choice], ['Print 100 or 500 cards?', '500']);
-  await pane.shows('Which paper?');
+  await pane.press('answers.head.more');
+  await pane.shows('Answer 3');
+  await pane.tell('wait 900');
+  pane.answerWith('{}', '/owner/seen');
+  pane.answerWith(JSON.stringify({asks: [], seen: {at: Date.now() + 1000, problems: []}}), '/owner/state');
+  await pane.press('new.head.seen');
+  await pane.until(async () => !(await pane.drawn()).includes('New since you last looked'), 'he has seen it');
+  assert.equal(pane.asked('/owner/seen').length, 1);
+  await pane.tell('wait 900');
+  await pane.press('yours.head.more');
+  await pane.shows('for your word');
 });
 
-test('today: what cannot be read is named, the rest stays', {skip: noTern}, async t => {
-  const pane = await open(t, 'today', 'Nothing needs you. All fine. 1 thing is being handled.', {answers: {...FAKE, brief: null}});
-  await pane.press('fold-calm');
-  await pane.shows('Could not read what is going on');
-  await pane.shows('Weekly call with the shop');
-  assert.ok(!(await pane.drawn()).includes('No connection'));
-  // Later it is asked again by itself.
-  pane.answerWith(JSON.stringify(FAKE.brief), 'brief');
+test('today: a day without anything says so in one line', {skip: noTern}, async t => {
+  const pane = await open(t, 'today', 'Nothing else needs you, and nothing is new.', {phone: true, own: true, answers: {...FAKE, requests: {...FAKE.requests, open: [], done: []}, needs: {...MANY, count: 0, open: [], ready: [], doing: []}}});
+  pane.answerWith(JSON.stringify({items: [], less: [], day: [], notChecked: []}), '/ready/list');
   await pane.tell('wait 10500');
-  await pane.shows('All fine. 2 things are being handled.');
+  await pane.shows('Nothing needs you, and nothing is new.');
+  for (const text of ['For you', 'Meetings today']) assert.ok(!(await pane.drawn()).includes(text), text);
 });
 
 test('todos: a batch that started shows its stage by itself, and is never offered again meanwhile', {skip: noTern}, async t => {
@@ -592,17 +674,17 @@ test('todos: one batch that started while another began is seen too', {skip: noT
 
 test('start: after the server was away the page is whole again at the next look', {skip: noTern}, async t => {
   const pane = await open(t, 'today', 'Weekly call with the shop');
-  await pane.press('fold-calm');
   pane.lose(/./);
-  pane.answerWith(null, 'brief');
+  pane.answerWith(null, 'requests');
   await pane.tell('key r');
-  await pane.shows('Could not read what is going on');
+  await pane.shows('No connection to');
+  await pane.shows('Weekly call with the shop');
   pane.lose(null);
-  pane.answerWith(JSON.stringify(FAKE.brief), 'brief');
+  pane.answerWith(JSON.stringify(FAKE.requests), 'requests');
   await pane.tell('wait 10500');
   await pane.until(async () => {
     await pane.tell('wait 20');
-    return !(await pane.drawn()).includes('Could not read');
+    return !(await pane.drawn()).includes('No connection to');
   }, 'the failure goes');
 });
 
@@ -641,7 +723,7 @@ test('start: chats are found by their words, and a new question stands on Today'
   assert.ok((await pane.drawn()).includes('Booking screen on Android'));
   await pane.api('need', {project: 'Walnut', question: 'Print 100 or 500 cards?', background: 'The printer waits for the number.', choices: ['100', '500'], key: 'cards'});
   await pane.tab('today');
-  await pane.shows('The printer waits for the number.');
+  await pane.shows('Print 100 or 500 cards?');
 });
 
 test('the line: Enter only looks; telling the lead and adding a todo take a tap, and the answer comes back there', {skip: noTern}, async t => {
@@ -688,32 +770,6 @@ test('the line: a todo that was found opens in its list', {skip: noTern}, async 
   assert.ok((await pane.drawn()).includes('Not needed'));
 });
 
-test('today: what broke and what got finished since he last looked, until he says Seen', {skip: noTern}, async t => {
-  const pane = await open(t, 'today', 'Since you last looked', {own: true});
-  await pane.shows('Walnut API: 2 new errors since yesterday');
-  await pane.shows('A memory for the lead chat.');
-  await pane.shows('All fine. 1 thing is being handled.');
-  pane.answerWith('{}', '/owner/seen');
-  const seen = {at: FAKE.workView.lookedAt, problems: ['Walnut API: 2 new errors since yesterday']};
-  pane.answerWith(JSON.stringify({asks: [], seen}), '/owner/state');
-  await button(pane, 'Seen');
-  await pane.shows('All fine. 2 things are being handled.');
-  assert.deepEqual(pane.asked('/owner/seen'), [seen]);
-  assert.ok(!(await pane.drawn()).includes('Since you last looked'));
-  assert.ok(!(await pane.drawn()).includes('nothing new in errors'));
-  // Gone from a good reading, the problem is new again when it comes back. A reading that missed a part says nothing.
-  const problems = items => JSON.stringify({...FAKE.brief, sections: [{title: 'Production problems', items}]});
-  pane.answerWith(problems([{text: 'Walnut: errors could not be checked', unchecked: true}]), 'brief');
-  await pane.tell('key r');
-  await pane.press('fold-calm');
-  await pane.shows('errors could not be checked');
-  assert.equal(pane.asked('/owner/seen').length, 1);
-  pane.answerWith(problems([{text: 'Walnut: nothing new in errors'}]), 'brief');
-  await pane.tell('key r');
-  await pane.until(() => pane.asked('/owner/seen').length === 2, 'it is forgotten');
-  assert.deepEqual(pane.asked('/owner/seen')[1], {at: seen.at, problems: []});
-});
-
 test('memory: a page with its story; a private fact shows only after his tap and is gone when he leaves', {skip: noTern}, async t => {
   const pane = await open(t, 'memory', 'Dana Fischer', {phone: true, own: true});
   await pane.press('p-p-dana');
@@ -737,11 +793,12 @@ test('memory: a page with its story; a private fact shows only after his tap and
 test('night shift: Start reaches the server as his, with only the jobs left on', {skip: noTern}, async t => {
   const night = nightOf(Date.now());
   const jobs = ['Try the slow map.', 'List what people miss.'].map((text, i) => ({key: `j${i + 1}`, text, project: 'Walnut', task: 'Do it', model: 'anthropic/claude-haiku-5-5', mac: 'light'}));
-  const pane = await openPane(t, 'today', {
+  const pane = await openPane(t, 'needs', {
     phone: true,
     prepare: dir => writeFileSync(join(dir, 'night.json'), JSON.stringify({nights: {[night]: {jobs, proposedAt: 1}}, handled: {}})),
-    seed: ({answerWith}) => Object.entries({...FAKE, nightView: {tonight: {night, proposed: 1, jobs: jobs.map(j => ({...j, plan: 'Claude'}))}, results: [], running: 0}}).forEach(([method, value]) => answerWith(JSON.stringify(value), method)),
+    seed: ({answerWith}) => Object.entries({...FAKE, nightView: {tonight: {night, proposed: 1, jobs: jobs.map(j => ({...j, plan: 'Claude'}))}}}).forEach(([method, value]) => answerWith(JSON.stringify(value), method)),
   });
+  await pane.shows('May these run tonight?');
   await pane.shows('Start 2 jobs');
   await pane.press('j2.switch');
   await pane.shows('Start 1 job');
@@ -751,28 +808,42 @@ test('night shift: Start reaches the server as his, with only the jobs left on',
   assert.deepEqual(made.map(item => item.what), ['Try the slow map.']);
 });
 
-test('releases: one line of time, from what comes to what went out, and an entry opens in its place', {skip: noTern}, async t => {
-  const pane = await open(t, 'releases', 'A note you type stays as you wrote it', {phone: true});
+test('out: day by day, what people notice in the words of the lead, who gets it, his phone and what went wrong; the rest behind a tap', {skip: noTern}, async t => {
+  const train = structuredClone(FAKE.train);
+  Object.assign(train.entries[0], {notice: ['Your notes stay as you wrote them.', 'A reminder can stand beside each line.'], for: 'For everybody', yours: 'Your iPhone has version 1.6.1, so it loads this by itself.'});
+  Object.assign(train.entries[3], {wrong: 'The map stayed white on old phones for an hour.'});
+  train.seenAt = train.entries[1].at;
+  const pane = await open(t, 'releases', 'Your notes stay as you wrote them.', {phone: true, own: true, answers: {...FAKE, train, '/owner/out-seen': {}}});
   await pane.tell('size 390 3600 3');
   await pane.shows('Orders without an address are held back');
   const seen = await pane.drawn();
-  const order = ['Coming up', 'Gift cards can be sent on a chosen day', 'Sat, Dec 26 at the earliest', 'Now', 'A refund shows at once in the booking', '21 of about 28 min', 'Being watched, no trouble so far.', '13 things, for example: A list of all you asked for', 'Version 1.6.1: The place of your garden', 'iPhone app: waiting for the store', 'Did not go out', 'What is out right now'];
-  const at = order.map(text => seen.indexOf(text));
-  assert.ok(at.every((n, i) => n > (at[i - 1] ?? -1)), JSON.stringify(order.map((text, i) => [text, at[i]])));
-  assert.match(seen, /2\d min ago/, 'what is fresh says how long ago');
   const clock = ms => new Date(ms).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\u202f/g, ' ');
-  for (const at of [FAKE.train.entries[0].at, FAKE.train.entries[3].at, FAKE.train.entries[4].at]) assert.ok(seen.includes(clock(at)), `the time ${clock(at)} stands there without a tap`);
-  for (const text of ['test version', 'The map opens where you are', 'How to go back']) assert.ok(!seen.replaceAll('Show test versions', '').includes(text), `${text} waits behind a tap`);
-  await pane.press('e-Walnut-a.is.head');
+  for (const text of ['Going out now', 'A refund shows at once in the booking', '21 of about 28 min', 'A reminder can stand beside each line.', 'For everybody', 'Your iPhone has version 1.6.1, so it loads this by itself.', 'A list of all you asked for', 'It runs already. Nothing to do.', 'Your lead has not said yet what people notice.', 'What went wrong: The map stayed white on old phones for an hour.', 'iPhone app: waiting for the store', 'Did not go out', 'What is out right now', clock(train.entries[0].at)]) assert.ok(seen.includes(text), text);
+  assert.ok(seen.indexOf('Your notes stay as you wrote them.') < seen.indexOf('A list of all you asked for') && seen.indexOf('A list of all you asked for') < seen.indexOf('Order emails show the size'), 'the newest first');
+  assert.equal((await pane.tell('tree .sf-text')).nodes.filter(n => n.text === '● New').length, 1, 'only what came after he last looked');
+  await pane.until(() => pane.asked('/owner/out-seen').length === 1, 'he has seen it');
+  assert.deepEqual(pane.asked('/owner/out-seen'), [{at: train.entries[0].at}]);
+  for (const text of ['A note you type stays as you wrote it', 'test version', 'The map opens where you are', 'How to go back', 'Oldest version the server']) assert.ok(!seen.replaceAll('Show test versions', '').includes(text), `${text} waits behind a tap`);
+  await pane.press('e-Walnut-a.in.do.more');
   for (const text of ['A corrected note replaces the one saved before', 'and 1 smaller change behind the scenes', 'Never change the words of a note', 'Left out: the test server', 'Vercel puts the version before it back within a minute.']) await pane.shows(text);
   assert.ok(!(await pane.drawn()).includes('chore(review)'));
   assert.deepEqual(pane.asked('releaseOne').at(-1), {id: 'Walnut:a'});
-  await pane.press('e-Walnut-a.is.head');
+  await pane.press('e-Walnut-a.in.do.more');
   await pane.until(async () => !(await pane.drawn()).includes('How to go back'), 'it folds again');
   await pane.press('live-now');
   await pane.shows('Oldest version the server lets in');
   const now = await pane.drawn();
   for (const text of ['6 of 40 active people have such a version', '1.6.1 is out since Dec 25, 1:00 PM, for everybody', 'iPhone: not known. Better wait: 23 of 25', 'Android: 1.5.3. Better wait']) assert.ok(now.includes(text), text);
+});
+
+test('out: a dot on its word says that something went out since he last looked', {skip: noTern}, async t => {
+  const pane = await open(t, 'requests', '3 in work', {phone: true, own: true, answers: {...FAKE, requests: {...FAKE.requests, out: 2}, '/owner/out-seen': {}}});
+  await pane.sub('Out ●');
+  await pane.shows('A note you type stays as you wrote it');
+  await pane.until(() => pane.asked('/owner/out-seen').length === 1, 'he has seen it');
+  await pane.tell('wait 900');
+  await pane.sub('Now');
+  await pane.sub('Out');
 });
 
 test('releases: one project alone, test versions only when he wants them, and his card one tap away', {skip: noTern}, async t => {
@@ -781,7 +852,7 @@ test('releases: one project alone, test versions only when he wants them, and hi
   await pane.until(async () => !(await pane.drawn()).includes('A note you type'), 'only ORB');
   await pane.shows('Order emails show the size of every pot');
   await pane.press('filter.f3');
-  await pane.until(async () => !(await pane.drawn()).includes('13 things, for example'), 'its own releases one by one');
+  await pane.until(async () => !(await pane.drawn()).includes('It runs already. Nothing to do.'), 'its own releases one by one');
   await pane.shows('A list of all you asked for');
   await pane.press('filter.f1');
   await pane.shows('A note you type');
@@ -797,9 +868,10 @@ test('releases: whatever an answer leaves out costs its own entry only, never th
   await pane.tell('size 1280 3600 2');
   const reads = async (id, answer) => {
     pane.answerWith(JSON.stringify(answer), 'releaseOne');
-    const head = `e-${id.replace(/\W/g, '-')}.is.head`;
+    const name = id.replace(/\W/g, '-');
+    const head = id.startsWith('p-') ? `e-${name}.is.head` : `e-${name}.in.do.more`;
     await pane.press(head);
-    const shown = async () => (await pane.tell(`tree [data-id$='all-${id.replace(/\W/g, '-')}.in']`)).nodes.length > 0;
+    const shown = async () => id.startsWith('p-') ? (await pane.tell(`tree [data-id$='all-${name}.in']`)).nodes.length > 0 : (await pane.tell(`tree [data-id$='${head}']`)).nodes[0]?.text === 'Less';
     // A view that fails leaves the page as it was, still reading.
     await pane.until(async () => (await shown()) && !(await pane.drawn()).includes('Reading all about it'), `${id} opens with ${JSON.stringify(answer).slice(0, 80)}`);
     const seen = await pane.drawn();
@@ -835,36 +907,24 @@ test('releases: whatever an answer leaves out costs its own entry only, never th
   }
 });
 
-test('releases: what went wrong stays on top, and what could not be read is said', {skip: noTern}, async t => {
+test('releases: what went wrong is on its card, and what could not be read is said', {skip: noTern}, async t => {
   const train = structuredClone(FAKE.train);
   Object.assign(train, {running: [], readAt: Date.now() - 3_600_000, missing: [{name: 'App Store', why: 'Apple does not answer'}]});
   train.entries[4].at = Date.now() - 5 * 3_600_000;
   train.entries[4].watch = {state: 'bad', text: '2 new errors since then: PaymentTimeout.', url: 'https://example.com/issue/9'};
   const pane = await open(t, 'releases', '2 new errors since then: PaymentTimeout.', {answers: {...FAKE, train, leadOpen: {opened: 'Opened the lead chat'}}});
   const seen = await pane.drawn();
-  for (const text of ['and not again since then', 'Could not be read just now: App Store', 'Look at it']) assert.ok(seen.includes(text), text);
+  for (const text of ['and not again since then', 'Could not be read just now: App Store']) assert.ok(seen.includes(text), text);
   await pane.press('do.lead');
   await pane.until(() => pane.asked('leadOpen').length === 1, 'it brings the lead chat up, and does nothing else');
 });
 
-test('today: what comes next and what went live, each once and leading to its entry', {skip: noTern}, async t => {
-  const pane = await open(t, 'today', 'Coming up next', {phone: true});
-  await pane.tell('size 390 3000 3');
-  await pane.shows('Went out');
-  const seen = await pane.drawn();
-  assert.ok(seen.includes('A note you type stays as you wrote it'));
-  assert.ok(!seen.includes('A list of all you asked for'), 'Huskyline itself is no news');
-  assert.ok(!seen.includes('Only smaller things'));
-  await pane.press('live.w0.show');
-  await pane.shows('How to go back');
-});
-
-test('today: what is ready opens in its place, is counted, and private facts come only with his tap', {skip: noTern}, async t => {
+test('today: a meeting that is near opens in its place, is counted, and private facts come only with his tap', {skip: noTern}, async t => {
   const pane = await open(t, 'today', 'Weekly call with the shop, in', {phone: true});
   // So that no button of it is below the edge, whatever else stands on Today.
   await pane.tell('size 390 1800 3');
   await pane.until(() => pane.asked('/ready/seen').length, 'what he sees is counted');
-  assert.deepEqual(pane.asked('/ready/seen')[0].keys, ['call:1', 'crash:WALNUT-APP-33']);
+  assert.deepEqual(pane.asked('/ready/seen')[0].keys, ['call:1']);
   await pane.shows('You promised: Kim will send Dana Lee the export');
   assert.ok(!(await pane.drawn()).includes('Dana Lee asked what it costs'));
   await pane.press('r1');
@@ -881,21 +941,12 @@ test('today: what is ready opens in its place, is counted, and private facts com
   assert.ok(!(await pane.drawn()).includes('Rent is due'));
 });
 
-test('today: nothing prepared, nothing shown; what he never opens takes one line', {skip: noTern}, async t => {
-  const [call, ...rest] = FAKE['/ready/list'].items;
-  const pane = await open(t, 'today', '2 more things are ready', {answers: {...FAKE, '/ready/list': {items: [], less: [call, ...rest], notChecked: []}}});
-  assert.ok(!(await pane.drawn()).includes('Weekly call with the shop'));
-  pane.answerWith(JSON.stringify({items: [], less: [], notChecked: []}), '/ready/list');
-  await pane.tell('key r');
-  await pane.until(async () => !/ready/i.test(await pane.drawn()), 'there is no trace of it');
-});
-
 const ABOUT = JSON.parse(readFileSync(join(ROOT, 'tern/about.json'), 'utf8')).views;
 
 test('every page and every project says in one sentence what it is for', {skip: noTern}, async t => {
   const pane = await open(t, 'today', ABOUT.today.line);
   const heard = new Set([ABOUT.today.line]);
-  for (const [tab, ...subs] of [['needs'], ['ideas'], ['requests'], ['todos', 'Walnut'], ['agents'], ['releases'], ['work', 'Running', 'Done today', 'Chats', 'New project'], ['system'], ['system', 'Mac', 'Routines', 'AI plans', 'Permissions', 'Connections'], ['memory', 'People', 'Goals', 'Topics', 'Decisions']]) {
+  for (const [tab, ...subs] of [['needs'], ['ideas'], ['requests'], ['todos', 'Walnut'], ['done'], ['agents'], ['releases'], ['work', 'Running', 'Done today', 'Chats', 'New project'], ['system'], ['system', 'Mac', 'Routines', 'AI plans', 'Permissions', 'Connections'], ['memory', 'People', 'Goals', 'Topics', 'Decisions']]) {
     await pane.tab(tab);
     await pane.tell('wait 300');
     for (const sub of subs.length ? subs : [null]) {
@@ -912,7 +963,7 @@ test('every page and every project says in one sentence what it is for', {skip: 
   assert.deepEqual([...heard].sort(), Object.entries(ABOUT).filter(([id]) => !['chat', 'subjects'].includes(id)).map(([, v]) => v.line).sort(), 'and none is written for a page that is gone');
   await pane.tab('todos');
   await pane.sub('All');
-  await pane.shows('Your pet app and website.');
+  await pane.shows('Your garden app and website.');
 });
 
 test('the sentence is large once, then gray; ? tells the rest in a few words and closes', {skip: noTern}, async t => {
@@ -974,15 +1025,6 @@ test('lead chat: one opens at once; of several he picks, sees where something wa
   assert.deepEqual(pane.asked('leadNew'), [{name: 'Pets', projects: ['Walnut']}]);
 });
 
-test('today: what got finished before midnight and a failed release are named, also while the briefing cannot be read', {skip: noTern}, async t => {
-  const view = structuredClone(FAKE.workView);
-  view.doneSince = [{id: 'w-9', project: 'Walnut', text: 'The evening piece.', state: '', since: Date.now() - 60_000}, {id: 'w-8', project: 'ORB', text: 'The one before.', state: '', since: Date.now() - 120_000}];
-  view.waiting[0] = {...view.waiting[0], text: 'App update 1.6.1.', state: 'It ended with an error.', since: Date.now() - 60_000, failedRelease: true};
-  view.done = [];
-  const pane = await open(t, 'today', 'The evening piece.', {own: true, answers: {...FAKE, brief: null, workView: view}});
-  for (const text of ['App update 1.6.1.', 'and 1 more finished']) await pane.shows(text);
-});
-
 test('todos: his own stand first in a plain sentence; those for the lead are one line that opens', {skip: noTern}, async t => {
   const pane = await open(t, 'todos', '3 yours', {phone: true});
   writeFileSync(join(pane.dir, 'walnut.txt'), `${LIST.split('==== LATER')[0].replace('Check Android', 'Check Android (branch task/x, 33b8167f). Then tell Dana.')}7. -[] lead: Change the staging password (see ~/.claude.json). It was printed.\n==== LATER ====\n`);
@@ -992,13 +1034,6 @@ test('todos: his own stand first in a plain sentence; those for the lead are one
   assert.ok(seen.includes('Yours · 3') && seen.includes('2. Check Android.') && !/33b8167f|tell Dana|staging password/.test(seen), seen);
   await pane.press('-lead');
   await pane.shows('7. Change the staging password.');
-});
-
-test('today: two columns on a wide Mac, one below that', {skip: noTern}, async t => {
-  const pane = await open(t, 'today', 'Weekly call with the shop', {size: [1900, 900]});
-  assert.ok(!(await pane.drawn()).includes('Running · 10'), 'half of it is one column');
-  await pane.tell('zoom');
-  await pane.shows('Running · 10');
 });
 
 test('a view he goes to stands there with what was read ahead, before anybody answers', {skip: noTern}, async t => {
@@ -1115,16 +1150,16 @@ test('connections: whoever is set up opens on Today and is not asked', {skip: no
 test('memory: topics stand by project and group; one is moved with Undo, opened from its project, and taken apart', {skip: noTern}, async t => {
   const pane = await open(t, 'memory', 'Dana Fischer', {own: true});
   await pane.sub('Topics');
-  await pane.shows('Places and map · 3');
-  assert.ok(!(await pane.drawn()).includes('Dog parks'), 'a group opens on a tap');
+  await pane.shows('Beds and map · 3');
+  assert.ok(!(await pane.drawn()).includes('Flower beds'), 'a group opens on a tap');
   await pane.press('fold-topics-1-1');
   await pane.shows('1 smaller one');
-  const page = {...FAKE_OWNER['/owner/memory-page'], id: 't-map', kind: 'topic', name: 'The map', aka: [], places: [{project: 'Walnut', group: 'Places and map', byOwner: false}], goesWith: [{id: 't-parks', name: 'Dog parks', kind: 'topic', shared: 4, open: 1}]};
+  const page = {...FAKE_OWNER['/owner/memory-page'], id: 't-map', kind: 'topic', name: 'The map', aka: [], places: [{project: 'Walnut', group: 'Beds and map', byOwner: false}], goesWith: [{id: 't-parks', name: 'Flower beds', kind: 'topic', shared: 4, open: 1}]};
   page.facts = [{...page.facts[0], projects: ['Walnut']}, {...page.facts[0], id: 'f9', text: 'ORB wants a map of shops.', projects: ['ORB']}];
   pane.answerWith(JSON.stringify(page), '/owner/memory-page');
   await pane.tell('wait 500');
   await pane.press('p-t-map');
-  for (const text of ['Listed under Walnut, Places and map', 'Dog parks · 1 open', 'About other projects · 1', 'Also in here · 1']) await pane.shows(text);
+  for (const text of ['Listed under Walnut, Beds and map', 'Flower beds · 1 open', 'About other projects · 1', 'Also in here · 1']) await pane.shows(text);
   assert.ok(!(await pane.drawn()).includes('ORB wants a map'));
   assert.deepEqual(pane.asked('/owner/memory-page').at(-1), {id: 't-map', project: 'Walnut'});
   await button(pane, 'Move');
@@ -1132,10 +1167,10 @@ test('memory: topics stand by project and group; one is moved with Undo, opened 
   await button(pane, 'Shipping');
   await button(pane, 'Put it here');
   await pane.until(() => pane.asked('/owner/memory-move').length === 1, 'it is moved');
-  assert.deepEqual(pane.asked('/owner/memory-move')[0], {id: 't-map', places: [{project: 'Walnut', group: 'Places and map'}, {project: 'ORB', group: 'Shipping'}]});
+  assert.deepEqual(pane.asked('/owner/memory-move')[0], {id: 't-map', places: [{project: 'Walnut', group: 'Beds and map'}, {project: 'ORB', group: 'Shipping'}]});
   await pane.press('undo.1');
   await pane.until(() => pane.asked('/owner/memory-move').length === 2, 'and back');
-  assert.deepEqual(pane.asked('/owner/memory-move')[1], {id: 't-map', places: [{project: 'Walnut', group: 'Places and map'}]});
+  assert.deepEqual(pane.asked('/owner/memory-move')[1], {id: 't-map', places: [{project: 'Walnut', group: 'Beds and map'}]});
   await pane.press('fold-memory-joined');
   await button(pane, 'Take apart');
   await pane.shows('Each gets its own page again');
@@ -1155,8 +1190,10 @@ const tooWide = async (pane, width) => {
   const wide = [];
   const look = async page => {
     await pane.tell('wait 400');
+    // What slides sideways in a row of its own goes on beyond the edge.
+    const slides = new Set((await pane.tell("tree [data-role='huskyline.states'] *")).nodes.map(n => n.rect.join()));
     // Tern measures a table in a row of its own that nobody sees, and lets the edge of the numbers on top stand out to the left.
-    for (const n of (await pane.tell('tree .sf, .sf *')).nodes) if (n.rect[2] > 0 && !/^0+$/.test(n.text ?? '') && !/sf-tbl-probe|sf-tbl-h|sf-stat/.test(n.class ?? '') && (n.rect[0] < -1 || n.rect[0] + n.rect[2] > width + 1)) wide.push(`${page}: ${n.id ?? n.class ?? ''} “${(n.text ?? '').slice(0, 60)}” ends at ${Math.round(n.rect[0] + n.rect[2])}`);
+    for (const n of (await pane.tell('tree .sf, .sf *')).nodes) if (n.rect[2] > 0 && !slides.has(n.rect.join()) && !/^0+$/.test(n.text ?? '') && !/sf-tbl-probe|sf-tbl-h|sf-stat/.test(n.class ?? '') && (n.rect[0] < -1 || n.rect[0] + n.rect[2] > width + 1)) wide.push(`${page}: ${n.id ?? n.class ?? ''} “${(n.text ?? '').slice(0, 60)}” ends at ${Math.round(n.rect[0] + n.rect[2])}`);
   };
   return {wide, look};
 };
@@ -1170,11 +1207,11 @@ for (const [width, text] of [[360], [390], [430], [360, 18]]) test(`all five tab
   await look('needs');
   await pane.tab('ideas');
   await look('ideas');
-  await pane.press('i-000001.all.in.text.title');
+  await pane.press('i-000001.all.text.head.title');
   await pane.shows('Would it work at night?');
   await look('one idea');
   await pane.press('back');
-  for (const [tab, subs] of [['work', ['Requests', 'Todos', 'Agents', 'Releases', 'Running', 'Done today', 'Chats', 'New project']], ['system', ['Mac', 'Routines', 'AI plans', 'Permissions', 'Connections', 'Memory', 'People', 'Goals', 'Topics', 'Decisions']]]) {
+  for (const [tab, subs] of [['work', ['Now', 'Todos', 'Done', 'Out', 'Agents', 'Running', 'Done today', 'Chats', 'New project']], ['system', ['Mac', 'Routines', 'AI plans', 'Permissions', 'Connections', 'Memory', 'People', 'Goals', 'Topics', 'Decisions']]]) {
     await pane.tab(tab);
     for (const sub of subs) {
       await pane.sub(sub);
@@ -1231,24 +1268,25 @@ for (const [width, text] of [[360], [360, 18]]) test(`what opens fits a phone ${
 });
 
 test('the tabs keep their look while the width jumps between two devices, and columns change only when it stays', {skip: noTern}, async t => {
-  const pane = await openPane(t, 'today', {size: [1900, 900], seed: ({answerWith}) => Object.entries({...FAKE, ...FAKE_OWNER}).forEach(([method, value]) => answerWith(JSON.stringify(value), method))});
-  await pane.shows('What matters now');
+  const pane = await openPane(t, 'needs', {size: [1900, 900], seed: ({answerWith}) => Object.entries({...FAKE, ...FAKE_OWNER, needs: MANY}).forEach(([method, value]) => answerWith(JSON.stringify(value), method))});
+  await pane.shows('for your word');
   await pane.tell('zoom');
-  await pane.shows('Running · 10');
+  const beside = async () => (await pane.tell("tree [data-id$='open.detail']")).nodes.length > 0;
+  await pane.until(async () => (await pane.tell('wait 500'), beside()), 'the question stands beside the list');
   const top = async () => (await pane.tell("tree [data-id*='main.tabs']")).nodes.map(n => n.text);
   const before = await top();
-  for (const word of ['Today', 'Needs', 'Chat', 'Ideas', 'Work']) assert.ok(before.includes(word), word);
+  for (const word of ['Today', 'Decide', 'Chat', 'Ideas', 'Work']) assert.ok(before.includes(word), word);
   for (const width of [480, 1900, 560, 1900, 390, 1900]) {
     await pane.tell(`size ${width} 900 2`);
     await new Promise(done => setTimeout(done, 100));
     await pane.tell('wait 200');
     assert.deepEqual(await top(), before, `at ${width}`);
-    assert.ok((await pane.drawn()).includes('Running · 10'), `nothing else jumps at ${width}`);
+    assert.ok(await beside(), `nothing else jumps at ${width}`);
   }
   await pane.tell('size 480 900 2');
   await pane.until(async () => {
     await pane.tell('wait 500');
-    return !(await pane.drawn()).includes('Running · 10');
+    return !(await beside());
   }, 'one column once it stays narrow');
   assert.deepEqual(await top(), before);
 });
@@ -1277,7 +1315,7 @@ test('an empty tab says what was found and offers one button; reading mail takes
   await pane.until(() => pane.asked('/first/memory').length === 1, 'it is counted');
   assert.deepEqual(pane.asked('/first/memory'), [{do: 'count'}]);
   await pane.tab('requests');
-  await pane.sub('Releases');
+  await pane.sub('Out');
   await button(pane, 'Show what is live');
   await pane.shows('What I may read');
 });
@@ -1361,21 +1399,21 @@ test('everything says the name the owner uses, what is sent keeps the stored one
   await pane.until(() => readFileSync(join(pane.dir, 'own.txt'), 'utf8').includes('3. -[] Huskyline in blue'), 'and is stored so');
 });
 
-test('look: what is new opens over Today, is leafed through, takes his words, and closing leads back to the same place', {skip: noTern}, async t => {
+test('look: what is new opens over Decide, is leafed through, takes his words, and closing leads back to the same place', {skip: noTern}, async t => {
   const show = {id: 'show-00000001', title: 'The new sign-in', at: Date.now() - 60_000, request: 'r-000002', project: 'Walnut', files: [{kind: 'text', file: '/nowhere/1.md', text: '', label: 'What changed'}, {kind: 'film', file: '/nowhere/2.mp4', name: '2.mp4', seconds: 75}]};
   const {request: _, ...loose} = show;
   const film = {...loose, files: [show.files[1]]};
-  const pane = await open(t, 'requests', 'Walnut · 6', {own: true, phone: true});
+  const pane = await open(t, 'requests', '3 in work, 1 waits for you', {own: true, phone: true});
   show.files[0].text = join(pane.dir, 'changed.md');
   writeFileSync(show.files[0].text, 'One tap instead of three.');
   const shows = seenAt => pane.answerWith(JSON.stringify({shows: [{...show, ...(seenAt && {seenAt})}, {...film, id: 'show-00000002', title: 'His pass', private: true}, {...film, id: 'show-00000003', title: 'Went last week', seenAt: 1, gone: 'opened'}]}), '/owner/shows');
   shows();
-  await pane.tab('today');
+  await onlyToLookAt(pane);
   await pane.shows('The new sign-in');
   await pane.shows('Film, 1 min 15 s');
   await pane.shows('Private');
-  await pane.shows('Seen before · 1');
-  assert.ok(!(await pane.drawn()).includes('Went last week'));
+  await pane.shows('Answered and seen');
+  assert.ok((await pane.drawn()).indexOf('Went last week') > (await pane.drawn()).indexOf('Answered and seen'), 'what is over stands below');
   // What has just moved takes no tap.
   await pane.tell('wait 2000');
   const card = `look-${show.id}.all.in.text`;
@@ -1409,17 +1447,62 @@ test('look: what is new opens over Today, is leafed through, takes his words, an
   assert.deepEqual([said.id, said.text], [`show:${show.id}`, 'Good']);
   pane.answerWith(JSON.stringify({...FAKE_OWNER['/owner/talk'], id: said.id, title: show.title, talk: [{id: said.message, by: 'owner', text: 'Good', at: Date.now() - 2000}, {id: 'b'.repeat(12), by: 'lead', text: 'It goes live tomorrow.', at: Date.now()}]}), '/owner/talk');
   await pane.shows('It goes live tomorrow.');
-  await pane.press('foot.step.next');
+  await pane.press('tools.step.next');
   await pane.shows('2 of 2');
-  await pane.shows('Open in the browser');
-  await pane.press('layer.sheet.close');
+  await pane.press('layer.sheet.top.close');
   await pane.until(async () => (await pane.tell('wait 100'), (await pane.tell('tree .sf-overlay')).nodes.length === 0), 'closed');
   assert.ok(!(await pane.drawn()).includes('It goes live tomorrow.'), 'what was said there stays there');
   assert.deepEqual(await at(), before);
-  await pane.tab('requests');
+  await pane.tab('done');
   await pane.shows('Larger pictures on the visit page');
   await pane.press('r-000002');
   await pane.shows('The new sign-in');
+});
+
+test('look: a page gets all the room between title and field, the whole pane with one tap, and what was said about it looks out from under it', {skip: noTern}, async t => {
+  const show = {id: 'show-00000001', title: 'One hundred lanterns', at: Date.now(), request: 'r-000002', project: 'Walnut', files: [{kind: 'page', file: '/nowhere/1.html', label: 'The wall'}, {kind: 'text', file: '/nowhere/2.md', text: '/nowhere/2.md'}]};
+  const pane = await open(t, 'requests', '3 in work, 1 waits for you', {own: true, phone: true});
+  pane.answerWith(JSON.stringify({shows: [show]}), '/owner/shows');
+  pane.answerWith(JSON.stringify({at: 'http://127.0.0.1:1/look/x'}), '/owner/show-look');
+  const about = {...FAKE_OWNER['/owner/talk'], id: `show:${show.id}`, title: show.title, line: 'It belongs to r-000002', stands: '', decided: [], open: [], earlier: 0, held: false, waits: false, talk: []};
+  pane.answerWith(JSON.stringify(about), '/owner/talk');
+  await onlyToLookAt(pane);
+  await pane.shows('One hundred lanterns');
+  const rests = async () => {
+    await pane.tell('wait 900');
+    await new Promise(done => setTimeout(done, 800));
+    await pane.tell('wait 900');
+  };
+  await rests();
+  await pane.press('look-show-00000001.all.in.text');
+  await pane.shows('Full page');
+  await rests();
+  const box = async at => (await pane.tell(`tree ${at}`)).nodes[0]?.rect.map(Math.round);
+  const [page, body, foot, field] = [await box('.sf-web-box'), await box('.sf-ov-body'), await box('.sf-ov-foot'), await box("[data-id$='say.row']")];
+  assert.ok(page[3] > body[3] - 70, `the page has the room there is: ${page} in ${body}`);
+  assert.ok(foot[1] + foot[3] - field[1] - field[3] < 16, 'no empty strip below the field');
+  assert.equal((await box("[data-id$='tools.judge.good']"))[1] < (await box("[data-id$='tools.step.next']"))[1] + 40, true, 'one row');
+  assert.doesNotMatch(await pane.drawn(), /belongs to|Tap it once/);
+  const web = async () => (await pane.tell('stats')).webviews.find(v => v.url.includes('/look/'));
+  assert.equal((await web()).interactive, true, 'the first touch is the page\'s');
+  // Tern puts one to sleep after 30 seconds without a click, so the page takes a step now and then and the pane follows it.
+  let n = 0;
+  pane.answerWith(() => JSON.stringify({text: '', turn: {part: 1, n: Math.floor(++n / 10)}}), '/owner/show-offer');
+  const {url} = await web();
+  for (let i = 0; i < 8; i++) {
+    await pane.tell('wait 5000');
+    await new Promise(done => setTimeout(done, 30));
+  }
+  assert.match(await web().then(w => w?.url ?? 'asleep'), new RegExp(`^${url}#\\d+$`), 'still awake at the same address');
+  await pane.press('top.full');
+  await rests();
+  assert.deepEqual([(await box('.sf-web-box'))[2], await box('.sf-ov-foot')], [body[2], undefined], 'from rim to rim');
+  await pane.press('top.full');
+  await rests();
+  assert.deepEqual(await box('.sf-web-box'), page, 'and back');
+  pane.answerWith(JSON.stringify({...about, talk: [{id: 'b'.repeat(12), by: 'lead', text: 'Tap one of them.', at: Date.now()}]}), '/owner/talk');
+  await pane.until(async () => (await pane.tell('wait 1000'), await box("[data-role='huskyline.sheet.part']")), 'what the lead said has its place below', 15);
+  assert.ok((await box('.sf-web-box'))[3] > 300, 'and the page keeps most of it');
 });
 
 test('look: he judges, puts away or asks for a change, on the card and in the sheet; it goes at once and Undo brings it back', {skip: noTern}, async t => {
@@ -1427,7 +1510,7 @@ test('look: he judges, puts away or asks for a change, on the card and in the sh
     const at = Date.now() - 60_000;
     const file = {kind: 'text', file: '/nowhere/1.md'};
     const shows = [{id: 'show-00000001', title: 'The new order page', at, project: 'Walnut', request: 'r-000002', files: [file]}, {id: 'show-00000002', title: 'Where the beds go', at, files: [file]}, {id: 'show-00000003', title: 'Three greetings', at, gone: 'newer', files: [file]}];
-    const pane = await open(t, 'requests', 'Walnut · 6', {own: true, phone});
+    const pane = await open(t, 'requests', '3 in work, 1 waits for you', {own: true, phone});
     file.text = join(pane.dir, '1.md');
     writeFileSync(file.text, 'Six steps, each with its picture.');
     pane.answerWith(() => {
@@ -1436,10 +1519,10 @@ test('look: he judges, puts away or asks for a change, on the card and in the sh
     }, '/owner/shows');
     const done = {};
     const judged = n => pane.until(() => pane.asked('/owner/show-judge').length === n, 'the tap arrives');
-    const gone = title => pane.until(async () => (await pane.tell('wait 100'), !(await pane.drawn()).includes(title)), `${title} is gone`);
+    const gone = id => pane.until(async () => (await pane.tell('wait 100'), (await pane.tell(`tree [data-id$='look-${id}.all']`)).nodes.length === 0), `${id} is gone`);
     const rests = async () => (await pane.tell('wait 900'), await new Promise(ok => setTimeout(ok, 900)), await pane.tell('wait 900'));
-    await pane.tab('today');
-    for (const title of ['The new order page', 'Where the beds go', 'Looks good', 'Change something', 'Put away', 'Seen before · 1']) await pane.shows(title);
+    await onlyToLookAt(pane);
+    for (const title of ['The new order page', 'Where the beds go', 'Looks good', 'Change something', 'Put away', 'Answered and seen']) await pane.shows(title);
     await rests();
     const shot = async name => process.env.WB_PICTURES && cpSync((await pane.tell('shot pane')).png, join(process.env.WB_PICTURES, `${name}-${phone ? 'phone' : 'mac'}.png`));
     await shot('look');
@@ -1449,8 +1532,8 @@ test('look: he judges, puts away or asks for a change, on the card and in the sh
     await judged(1);
     const [good] = pane.asked('/owner/show-judge');
     assert.deepEqual([good.id, good.how, /^[0-9a-f]{12}$/.test(good.message)], ['show-00000002', 'good', true]);
-    await gone('Where the beds go');
-    await pane.shows('Seen before · 2');
+    await gone('show-00000002');
+    await pane.shows('Looks good. It lies under Earlier');
     await rests();
     await button(pane, 'Undo');
     await pane.shows('Where the beds go');
@@ -1461,18 +1544,18 @@ test('look: he judges, puts away or asks for a change, on the card and in the sh
     await pane.shows('Six steps, each with its picture.');
     await rests();
     await shot('look-open');
-    await pane.press('foot.judge.raising-lookchange');
+    await pane.press('tools.judge.raising-lookchange');
     const field = "[data-id$='field-about-show-show-00000001']";
     await rests();
     await pane.tell('type "Fewer words"');
     await pane.until(async () => (await pane.tell(`tree ${field}`)).nodes[0].text === 'Fewer words', 'he writes at once');
     await pane.tell('key Escape');
     await rests();
-    await pane.press('foot.judge.away');
+    await pane.press('tools.judge.away');
     await judged(2);
     assert.deepEqual(pane.asked('/owner/show-judge')[1], {id: 'show-00000001', how: 'away'});
     await pane.until(async () => (await pane.tell('wait 100'), (await pane.tell('tree .sf-overlay')).nodes.length === 0), 'the sheet closes');
-    await gone('The new order page');
+    await gone('show-00000001');
 
     await rests();
     await pane.press('look-show-00000002.all.judge.raising-lookchange');
@@ -1490,7 +1573,7 @@ test('what is chosen on a page stands in the field as the page\'s words, never o
   const offer = text => pane.answerWith(JSON.stringify({text}), '/owner/show-offer');
   offer('');
   await pane.tab('needs');
-  await pane.tab('today');
+  await onlyToLookAt(pane);
   await pane.shows('Which list');
   await pane.tell('wait 2000');
   await pane.press(`look-${show.id}.all.in.text`);
@@ -1522,21 +1605,42 @@ test('what is chosen on a page stands in the field as the page\'s words, never o
   assert.deepEqual([pane.asked('/owner/talk-say')[0].id, pane.asked('/owner/talk-say')[0].text], [`show:${show.id}`, 'Take the new list today']);
 });
 
-test('ideas: “Read the answer” leads to the talk of the page', {skip: noTern}, async t => {
-  const pane = await open(t, 'ideas', 'A map of quiet walks', {own: true, phone: true});
-  await pane.tell('wait 900');
-  await pane.press('i-000001.all.in.text.title');
-  await pane.shows('Read the answer');
-  await pane.tell('wait 900');
-  const [found] = (await pane.tell("tree .sf-button, .sf-btn, button")).nodes.filter(n => n.text === 'Read the answer');
-  const talk = async () => (await pane.tell("tree [data-id$='doc.talk']")).nodes[0]?.rect[1] ?? Infinity;
-  const before = await talk();
-  await pane.hit(found.rect);
-  await pane.until(async () => (await pane.tell('wait 200'), await talk() < Math.min(before, 500)), 'the talk comes up');
+test('ideas: one he has talked in opens at what is new, else at the newest, with the idea in a few lines above; an arrow leads back down', {skip: noTern}, async t => {
+  const said = (n, unread) => Array.from({length: n}, (_, i) => ({id: `t-${100 + i}`, at: IDEA.seenAt + (i >= n - unread ? 1000 + i : (i - n) * 60_000), by: i % 2 ? 'lead' : 'owner', text: `Message ${i + 1}. ${'It is quiet there early in the morning. '.repeat(4)}`}));
+  const rests = async pane => {
+    await pane.tell('wait 900');
+    await new Promise(done => setTimeout(done, 800));
+    await pane.tell('wait 900');
+  };
+  for (const [unread, first] of [[0, 't-139'], [9, 't-131']]) {
+    const pane = await open(t, 'ideas', 'A map of quiet walks', {own: true, phone: true, answers: {...FAKE, ideaOne: {...IDEA, asked: undefined, talk: said(40, unread)}}});
+    await pane.tell('wait 900');
+    await pane.press('i-000001.all.text.head.title');
+    await rests(pane);
+    const at = async key => (await pane.tell(`tree [data-id$='.${key}']`)).nodes[0]?.rect;
+    const page = (await pane.tell("tree [data-role='huskyline.page']")).nodes.find(n => n.rect[3] > 100).rect;
+    const [, y, , height] = await at(first);
+    assert.ok(unread ? y >= page[1] && y < page[1] + 120 : y + height > page[1] + page[3] - 40 && y + height <= page[1] + page[3] + 4, `${unread} new: ${y} ${height} in ${page}`);
+    assert.ok((await at('back-row.back'))[1] < page[1], 'the way back is in reach');
+    const words = await pane.drawn();
+    assert.ok(!words.includes('What speaks against it') && !words.includes('Message 1.'), 'only what is needed is drawn');
+    for (let i = 0; i < 9 && ((await at('whole.show'))?.[1] ?? -1) < page[1] + 40; i++) for (const line of ['touch down 1 60 230', 'touch move 1 60 680 steps 6', 'touch up 1 60 680', 'wait 1200']) await pane.tell(line);
+    await pane.hit((await pane.tell('tree .sf-main .sf-scroll-jump')).nodes.at(-1).rect);
+    await rests(pane);
+    const last = await at('t-139');
+    assert.ok(last[1] + last[3] <= page[1] + page[3] + 4, 'the arrow leads to the newest');
+    for (let i = 0; i < 9 && ((await at('whole.show'))?.[1] ?? -1) < page[1] + 40; i++) for (const line of ['touch down 1 60 230', 'touch move 1 60 680 steps 6', 'touch up 1 60 680', 'wait 1200']) await pane.tell(line);
+    await pane.press('earlier.more');
+    await pane.shows('Message 1.');
+    await pane.press('whole.show');
+    await pane.shows('What speaks against it');
+  }
 });
 
-test('each thing has a talk of its own over the page, and an answer that came meanwhile stands above every page', {skip: noTern}, async t => {
-  const pane = await open(t, 'requests', 'Larger pictures on the visit page', {own: true, phone: true});
+test('each thing has a talk of its own over the page, and an answer that came meanwhile stands on Today alone', {skip: noTern}, async t => {
+  const pane = await open(t, 'requests', '3 in work', {own: true, phone: true});
+  await pane.tab('done');
+  await pane.shows('Larger pictures on the visit page');
   const at = Date.now();
   const id = 'request:r-000002';
   const talk = {...FAKE_OWNER['/owner/talk'], title: 'Larger pictures on the visit page', line: 'Being built', stands: 'The size is chosen', decided: [{id: 'd-1', text: 'As wide as the screen', words: 'as wide as it goes', at: at - 3_600_000}], open: ['Whether videos get it too'],
@@ -1565,15 +1669,124 @@ test('each thing has a talk of its own over the page, and an answer that came me
   pane.answerWith(JSON.stringify({...talk, talk: [...talk.talk, {id: said.message, by: 'owner', text: 'And at night?', at}], waits: true}), '/owner/talk');
   await pane.shows('The lead has it');
   if (process.env.WB_PICTURE) cpSync((await pane.tell('shot pane')).png, process.env.WB_PICTURE);
-  await pane.press('layer.sheet.close');
-  await pane.shows('Ask for something');
-  pane.answerWith(JSON.stringify({talks: [{id, title: talk.title, unread: 1, waits: false, last: {by: 'lead', text: 'At night too.', at}}]}), '/owner/talk-list');
+  await pane.press('layer.sheet.top.close');
+  await pane.shows('New to you');
+  pane.answerWith(JSON.stringify({talks: [{id, title: talk.title, unread: 1, waits: false, last: {by: 'lead', text: '**At night too.** It is `one` switch.', at}}]}), '/owner/talk-list');
   await pane.until(async () => (await pane.tell('wait 100'), (await pane.tell('tree .sf-overlay')).nodes.length === 0), 'closed');
   await pane.tab('today');
   await pane.shows('At night too.');
+  assert.ok(!(await pane.drawn()).includes('**'), 'no stars of Markdown');
+  await pane.tab('ideas');
+  await pane.shows('A map of quiet walks');
+  assert.ok(!(await pane.drawn()).includes('At night too.'), 'no other page has the line');
+  await pane.tab('today');
+  await pane.shows('At night too.');
   await pane.tell('wait 1000');
-  await pane.press('news-1');
+  await pane.press('answers.all.list.a1');
   await pane.shows('Say something about this');
+});
+
+test('nothing opens by itself over what he reads: not on the Mac, and on the phone only where no talk and no field is open', {skip: noTern}, async t => {
+  const id = 'show:show-00000009';
+  for (const phone of [false, true]) {
+    const at = Date.now();
+    const pane = await open(t, 'requests', '3 in work', {own: true, phone, answers: {...FAKE, needs: MANY}});
+    pane.answerWith(JSON.stringify({...FAKE_OWNER['/owner/talk'], id, title: 'The security review', line: '', talk: [{id: 'b'.repeat(12), by: 'lead', text: 'May the strip be red?', at, forYou: 'answer'}]}), '/owner/talk');
+    pane.answerWith(JSON.stringify({talks: [{id, title: 'The security review', unread: 1, waits: false, last: {by: 'lead', text: 'May the strip be red?', at, forYou: 'answer'}}]}), '/owner/talk-list');
+    // Now has a field to write in.
+    await pane.tell('wait 400000');
+    await pane.tell('wait 5000');
+    assert.equal((await pane.tell('tree .sf-overlay')).nodes.length, 0, phone ? 'not over a page with a field' : 'not on the Mac');
+    await pane.tab('today');
+    await pane.tell('wait 400000');
+    if (phone) await pane.until(async () => (await pane.tell('wait 5000'), (await pane.drawn()).includes('May the strip be red?') && (await pane.tell('tree .sf-overlay')).nodes.length > 0), 'on the phone it is open already', 60);
+    else {
+      await pane.tell('wait 5000');
+      assert.equal((await pane.tell('tree .sf-overlay')).nodes.length, 0, 'the Mac never');
+    }
+    assert.deepEqual(pane.asked('/owner/talk-seen'), []);
+  }
+});
+
+test('an answer they have not read stands on Today and in Tern\'s notice, opens at that answer, says what is left for them, and is found again later', {skip: noTern}, async t => {
+  const pane = await open(t, 'requests', '3 in work, 1 waits for you', {own: true, phone: true, answers: {...FAKE, needs: MANY}});
+  const at = Date.now();
+  // It was put away as good, so its page is gone from everywhere.
+  const id = 'show:show-00000009';
+  const row = (unread, more) => pane.answerWith(JSON.stringify({talks: [{id, title: 'The security review', unread, waits: false, last: {by: 'lead', text: 'Two things are safe now.', at, ...more}}]}), '/owner/talk-list');
+  const answer = more => pane.answerWith(JSON.stringify({...FAKE_OWNER['/owner/talk'], id, title: 'The security review', line: '', talk: [{id: 'a'.repeat(12), by: 'owner', text: 'Do what you think is best', at: at - 60_000}, {id: 'b'.repeat(12), by: 'lead', text: 'Two things are safe now.', at, ...more}]}), '/owner/talk');
+  const said = async () => JSON.stringify(await pane.tell('state'));
+  answer({forYou: 'need:need-000000000007'});
+  row(1, {forYou: 'need:need-000000000007'});
+  await pane.tab('today');
+  await pane.shows('The lead answered');
+  await pane.shows('It needs you');
+  await pane.until(async () => (await said()).includes('The lead answered: The security review. It needs you.'), 'Tern knows that it waits', 40);
+  await pane.tell('wait 1500');
+  await pane.press('answers.all.list.a1');
+  await pane.shows('Two things are safe now.');
+  await pane.shows('This needs you:');
+  await pane.tell('wait 1000');
+  row(0);
+  await pane.press('for-you.do.answer');
+  await pane.shows('on weekends too, case 7');
+  await pane.until(async () => !(await said()).includes('The lead answered: The security review'), 'and that it waits no longer', 40);
+  answer({forYou: 'nothing'});
+  const rests = async () => {
+    await pane.tell('wait 900');
+    await new Promise(done => setTimeout(done, 800));
+    await pane.tell('wait 900');
+  };
+  await rests();
+  await pane.tab('requests');
+  await pane.shows('Your talks · 1');
+  await rests();
+  await pane.tell(`click "[data-id$='fold-talk-lately'] > .sf-section-head"`);
+  await rests();
+  await pane.press('lately-1');
+  await pane.shows('Nothing to do for you.');
+  // A tap on Tern's notice only brings the pane to the front.
+  await pane.tell('wait 1000');
+  await pane.press('layer.sheet.top.close');
+  await pane.until(async () => (await pane.tell('wait 100'), (await pane.tell('tree .sf-overlay')).nodes.length === 0), 'closed');
+  await pane.tab('today');
+  await pane.tell('tab new');
+  await pane.tell('wait 1000');
+  pane.answerWith(JSON.stringify({talks: [{id, title: 'The security review', unread: 1, waits: false, last: {by: 'lead', text: 'One more thing.', at: at + 1000, forYou: 'answer'}}]}), '/owner/talk-list');
+  answer({text: 'One more thing: may the strip be red?', forYou: 'answer'});
+  await pane.until(async () => (await pane.tell('wait 1000'), (await said()).includes('It asks you something.')), 'Tern knows of it while they are elsewhere', 60);
+  await pane.tell('tab prev');
+  await pane.shows('One more thing: may the strip be red?');
+  await pane.shows('Your answer goes in the field below.');
+  await rests();
+  await pane.press('layer.sheet.top.close');
+  // The phone's Tern tells nothing of a tap on its notice, so after a while without a touch the answer is open before they come. Nobody has read it.
+  answer({text: 'And is Monday all right?', forYou: 'answer'});
+  await pane.tell('wait 400000');
+  row(1, {at: at + 2000, forYou: 'answer'});
+  const read = pane.asked('/owner/talk-seen').length;
+  await pane.until(async () => (await pane.tell('wait 5000'), (await pane.drawn()).includes('And is Monday all right?')), 'it is open already', 60);
+  await rests();
+  assert.equal(pane.asked('/owner/talk-seen').length, read);
+  await pane.press('layer.sheet.top.close');
+  await pane.until(() => pane.asked('/owner/talk-seen').length > read, 'they are here, and have read it');
+  // Below a film the answer is what they came for.
+  await rests();
+  pane.answerWith(JSON.stringify({shows: [{id: 'show-00000009', title: 'The security review', at, project: 'Walnut', files: [{kind: 'film', file: '/nowhere/1.mp4', width: 780, height: 1688, seconds: 9}]}]}), '/owner/shows');
+  const long = Array.from({length: 8}, (_, i) => ({id: `${i}`.repeat(12), by: 'lead', text: `Part ${i + 1} of what I found out about the locks of the app.`, at: at + i, ...(i === 7 && {forYou: 'nothing'})}));
+  pane.answerWith(JSON.stringify({...FAKE_OWNER['/owner/talk'], id, title: 'The security review', line: '', talk: long}), '/owner/talk');
+  row(1, {at: at + 9000, forYou: 'nothing'});
+  await pane.tell('wait 30000');
+  await pane.until(async () => (await pane.tell('wait 1000'), (await pane.tell("tree [data-id$='answers.all.list.a1']")).nodes[0]), 'it stands on Today');
+  await rests();
+  await pane.press('answers.all.list.a1');
+  await rests();
+  await pane.until(async () => {
+    await pane.tell('wait 500');
+    const [line] = (await pane.tell("tree [data-id$='for-you']")).nodes;
+    const [body] = (await pane.tell('tree .sf-ov-body')).nodes;
+    return line && line.rect[1] > body.rect[1] && line.rect[1] + line.rect[3] <= body.rect[1] + body.rect[3] + 1;
+  }, 'the last word is in sight');
 });
 
 test('a thing named anywhere is the same small card, which opens it; one that is gone is none', {skip: noTern}, async t => {
@@ -1675,7 +1888,7 @@ test('a long text wraps in its field on a phone, and the button beside it stays 
     const pane = await openPane(t, 'ideas', {phone: true, width, text, seed: ({answerWith}) => Object.entries({...FAKE, ...FAKE_OWNER, ideas: {...FAKE.ideas, ideas: [{...FAKE.ideas.ideas[0], id: one.id, forYou: true, stage: 'new'}]}}).forEach(([method, value]) => answerWith(JSON.stringify(value), method))});
     await pane.shows('A map of quiet walks');
     await pane.tell('wait 900');
-    await pane.press('i-000001.all.in.text.title');
+    await pane.press('i-000001.all.text.head.title');
     await pane.press(`field-idea-${one.id}`);
     await pane.until(async () => (await pane.tell('tree .ph-typing')).nodes.length > 0, 'the keyboard is up');
     await pane.tell(`type "${long}"`);
@@ -1701,7 +1914,8 @@ test('a page reaches from the line on top down to the navigation, however little
     };
     await pane.until(async () => (await gap()) === 0, `nothing between the page and what is below it, with ${count}`);
     if (!phone) continue;
-    const first = async () => (await rect("[data-id$='in-subs.s1']"))[1];
+    // What stands over the page does not move with it.
+    const first = async () => (await rect("[data-role='huskyline.near']"))[1];
     const top = await first();
     for (const line of ['touch down 1 200 600', 'touch move 1 200 720 steps 8']) await pane.tell(line);
     assert.ok(await first() > top + 10, `pulled near the bottom, with ${count}`);
@@ -1716,21 +1930,21 @@ test('on a narrow phone with large text the name of the needs list stays on one 
   const pane = await openPane(t, 'needs', {phone: true, width: 360, text: 20, seed: async ({api}) => {
     for (let i = 0; i < 12; i++) await api('need', {project: 'Walnut', kind: 'todo', question: `Sign contract ${i + 1}`, background: 'It is in your mail.', onlyYou: 'your signature'});
   }});
-  await pane.shows('12 things need you');
+  await pane.shows('12 wait for your word');
   const rect = async key => (await pane.tell(`tree [data-id$='${key}']`)).nodes[0].rect;
-  const title = (await pane.tell('tree .sf-text')).nodes.find(n => n.text === '12 things need you').rect;
+  const title = (await pane.tell('tree .sf-text')).nodes.find(n => n.text === '12 wait for your word').rect;
   const button = await rect('deck');
   assert.ok(title[3] < button[3], 'one line');
   assert.ok(button[1] >= title[1] + title[3], 'the buttons below it');
   assert.ok(button[0] + button[2] <= 360, 'and in sight');
 });
 
-test('while he writes on a phone a drag scrolls and the keyboard stays; a tap on the page or the button puts it away', {skip: noTern}, async t => {
+test('while he writes on a phone a drag scrolls and the keyboard stays; a tap on the page puts it away', {skip: noTern}, async t => {
   const one = {...FAKE.ideaOne, talk: [{...FAKE.ideaOne.talk[0], id: 't-1', by: 'lead', about: undefined, text: 'It is quiet there early in the morning. '.repeat(40)}]};
   const pane = await openPane(t, 'ideas', {phone: true, seed: ({answerWith}) => Object.entries({...FAKE, ...FAKE_OWNER, ideaOne: one, ideas: {...FAKE.ideas, ideas: [{...FAKE.ideas.ideas[0], id: one.id, forYou: true, stage: 'new'}]}}).forEach(([method, value]) => answerWith(JSON.stringify(value), method))});
   await pane.shows('A map of quiet walks');
   await pane.tell('wait 900');
-  await pane.press('i-000001.all.in.text.title');
+  await pane.press('i-000001.all.text.head.title');
   const name = `field-idea-${one.id}`;
   const typing = async () => (await pane.tell('tree .ph-typing')).nodes.length > 0;
   const write = async () => {
@@ -1749,13 +1963,13 @@ test('while he writes on a phone a drag scrolls and the keyboard stays; a tap on
   await pane.tell('type "Half a sent"');
   await pane.until(async () => await text() === 'Half a sent', 'it is typed');
   const before = await at();
-  // On words, where a finger lands most of the time.
-  for (const line of ['touch down 1 200 170', 'touch move 1 200 300 steps 8']) await pane.tell(line);
+  // On words, where a finger lands most of the time. The page is still where it opened: the keyboard has not moved it.
+  for (const line of ['touch down 1 200 300', 'touch move 1 200 170 steps 8']) await pane.tell(line);
   assert.ok(await typing(), 'the keyboard stays under the moving finger');
-  await pane.tell('touch up 1 200 300');
+  await pane.tell('touch up 1 200 170');
   await pane.tell('wait 900');
   assert.ok(await typing());
-  assert.ok(await at() > before + 100, 'and the page has moved');
+  assert.ok(await at() < before - 100, 'and the page has moved');
   await pane.tell('type "ence"');
   await pane.until(async () => await text() === 'Half a sentence', 'he types on where he was');
   // A finger on a page that still moves only stops it.
@@ -1763,20 +1977,16 @@ test('while he writes on a phone a drag scrolls and the keyboard stays; a tap on
   await pane.tell('touch tap 1 200 250');
   await pane.until(async () => !(await typing()), 'a tap on the page puts it away');
   assert.equal(await text(), 'Half a sentence');
-  await write();
-  await pane.press('say.row.down');
-  await pane.until(async () => !(await typing()), 'and so does the button');
-  assert.equal(await text(), 'Half a sentence');
   // What does something still does it with the first tap.
   await write();
   for (const line of ['touch down 1 200 170', 'touch move 1 200 330 steps 6', 'touch up 1 200 330', 'wait 1500', 'touch down 1 200 170', 'touch move 1 200 330 steps 6', 'touch up 1 200 330', 'wait 1500']) await pane.tell(line);
-  await pane.hit((await pane.tell('tree .sf-main .sf-button')).nodes.find(n => n.text === 'Read the answer' || n.text === 'Walnut').rect);
+  await pane.hit((await pane.tell('tree .sf-main .sf-button')).nodes.find(n => n.text === 'The idea' || n.text === 'Read the answer' || n.text === 'Walnut').rect);
   await pane.until(async () => !(await typing()), 'the keyboard goes for a button');
 });
 
 test('while he writes a drag scrolls wherever it begins, also on a card and in what lies over the page, and a tap on a card opens it', {skip: noTern}, async t => {
   const text = Array.from({length: 60}, (_, i) => `Line ${i + 1}. It is quiet there early in the morning.`).join('\n\n');
-  const pane = await open(t, 'requests', 'Walnut · 6', {phone: true, own: true});
+  const pane = await open(t, 'requests', '3 in work, 1 waits for you', {phone: true, own: true});
   writeFileSync(join(pane.dir, 'long.md'), text);
   const typing = async () => (await pane.tell('tree #panel.ph-typing')).nodes.length > 0;
   const top = async what => (await pane.tell(`tree ${what}`)).nodes[0].rect[1];
@@ -1802,9 +2012,11 @@ test('while he writes a drag scrolls wherever it begins, also on a card and in w
   await pane.shows('You asked');
   await pane.tell('size 390 844 3');
   pane.answerWith(JSON.stringify({shows: [{id: 'show-00000001', title: 'A long text', at: Date.now(), project: 'Walnut', files: [{kind: 'text', file: '/nowhere/long.md', text: join(pane.dir, 'long.md')}]}]}), '/owner/shows');
-  await pane.press('new.row.down');
+  await pane.tell('wait 900');
+  // Beside the cards nothing takes a tap.
+  await pane.tell('touch tap 1 3 300');
   await pane.until(async () => !(await typing()), 'the keyboard goes');
-  await pane.tab('today');
+  await onlyToLookAt(pane);
   await pane.shows('A long text');
   // What has just moved takes no tap.
   await pane.tell('wait 2000');
@@ -1815,22 +2027,22 @@ test('while he writes a drag scrolls wherever it begins, also on a card and in w
   await pane.until(typing, 'the keyboard is up in the sheet');
   await pane.tell('size 390 510 3');
   await pane.tell('wait 500');
-  const body = await top("[data-role='huskyline.sheet.body']");
-  await drag(180, 150);
-  assert.ok(await top("[data-role='huskyline.sheet.body']") > body + 100, 'the text has moved');
+  const body = await top("[data-role='huskyline.sheet.text']");
+  await drag(340, -150);
+  assert.ok(await top("[data-role='huskyline.sheet.text']") < body - 100, 'the text has moved');
   assert.ok(await typing(), 'and the keyboard stays there too');
 });
 
 test('the way to the top comes once and goes once, however the page is moved, on every page at the same place', {skip: noTern}, async t => {
   const people = Array.from({length: 200}, (_, i) => ({id: `p-${i}`, kind: 'person', name: `Person ${i + 1}`, aka: [], line: 'Calls on Mondays.', lastAt: Date.now(), open: 0, openFirst: null, private: 0}));
-  const talk = Array.from({length: 40}, (_, i) => ({id: `t-${100 + i}`, at: IDEA.seenAt - (40 - i) * 60_000, by: i % 2 ? 'lead' : 'owner', text: `Message ${i + 1}. ${'It is quiet there early in the morning. '.repeat(4)}`}));
+  const talk = Array.from({length: 40}, (_, i) => ({id: `t-${100 + i}`, at: IDEA.seenAt - (40 - i) * 60_000, by: 'lead', text: `Message ${i + 1}. ${'It is quiet there early in the morning. '.repeat(4)}`}));
   for (const width of [390, 360]) {
     const pane = await openPane(t, 'ideas', {phone: true, width, seed: ({answerWith}) => Object.entries({...FAKE, ...FAKE_OWNER, ideaOne: {...IDEA, asked: undefined, talk}, '/owner/memory-list': {pages: people}}).forEach(([method, value]) => answerWith(JSON.stringify(value), method))});
     await pane.shows('A map of quiet walks');
     for (const [page, first] of [['an idea', 'doc.title'], ['people', 'p-p-0']]) {
       if (page === 'an idea') {
         await pane.tell('wait 600');
-        await pane.press('i-000001.all.in.text.title');
+        await pane.press('i-000001.all.text.head.title');
         await pane.shows('Against, fairly sure');
       } else {
         await pane.tab('memory');
@@ -1904,14 +2116,14 @@ test('the way to the top comes once and goes once, however the page is moved, on
 });
 
 test('far down in a long talk a small button leads up, and one down to what is new; the way glides, the same short time from anywhere, and a finger stops it', {skip: noTern}, async t => {
-  const talk = Array.from({length: 40}, (_, i) => ({id: `t-${100 + i}`, at: IDEA.seenAt - (40 - i) * 60_000, by: i % 2 ? 'lead' : 'owner', text: `Message ${i + 1}. ${'It is quiet there early in the morning. '.repeat(4)}`}));
+  const talk = Array.from({length: 40}, (_, i) => ({id: `t-${100 + i}`, at: IDEA.seenAt - (40 - i) * 60_000, by: 'lead', text: `Message ${i + 1}. ${'It is quiet there early in the morning. '.repeat(4)}`}));
   const one = {...IDEA, asked: undefined, talk};
   const pane = await open(t, 'ideas', 'A map of quiet walks', {phone: true, own: true, answers: {...FAKE, ideaOne: one}});
-  await pane.press('i-000001.all.in.text.title');
+  await pane.press('i-000001.all.text.head.title');
   await pane.shows('Against, fairly sure');
   await pane.tell('reduce-motion off');
   const place = async () => Math.round((await pane.tell("tree [data-id$='doc.title']")).nodes[0].rect[1]);
-  const button = async key => (await pane.tell(key === 'top' ? "tree [data-role='huskyline.up.shown']" : `tree [data-id$='ways.${key}']`)).nodes[0];
+  const button = async () => (await pane.tell("tree [data-role='huskyline.up.shown']")).nodes[0];
   const swipe = async (from, to) => {
     for (const line of [`touch down 1 60 ${from}`, `touch move 1 60 ${to} steps 10`, `touch up 1 60 ${to}`]) await pane.tell(line);
     await new Promise(done => setTimeout(done, 400));
@@ -1919,14 +2131,14 @@ test('far down in a long talk a small button leads up, and one down to what is n
   };
   await new Promise(done => setTimeout(done, 900));
   const top = await place();
-  assert.equal(await button('top'), undefined, 'not at the top');
+  assert.equal(await button(), undefined, 'not at the top');
   for (let i = 0; i < 4; i++) await swipe(560, 220);
-  await pane.until(() => button('top'), 'far down it is there');
-  const [x, y, w, h] = (await button('top')).rect;
+  await pane.until(() => button(), 'far down it is there');
+  const [x, y, w, h] = (await button()).rect;
   const page = (await pane.tell("tree [data-role='huskyline.page']")).nodes.find(n => n.rect[3] > 100).rect;
   assert.ok(y >= page[1] + page[3], 'beside the words, not over them');
   const up = async () => {
-    const [bx, by] = (await button('top')).rect;
+    const [bx, by] = (await button()).rect;
     for (const line of [`touch down 1 ${Math.round(bx + w / 2)} ${Math.round(by + h / 2)}`, `touch up 1 ${Math.round(bx + w / 2)} ${Math.round(by + h / 2)}`]) await pane.tell(line);
   };
   const way = async (stop = () => false) => {
@@ -1958,22 +2170,22 @@ test('far down in a long talk a small button leads up, and one down to what is n
   // Something new comes while he is far up.
   pane.answerWith(JSON.stringify({...one, talk: [...talk, {id: 't-900', at: Date.now(), by: 'lead', text: 'The newest word.'}]}), 'ideaOne');
   await new Promise(done => setTimeout(done, 5000));
-  await pane.until(async () => (await button('newest'))?.text === 'New below', 'it says so');
-  await pane.hit((await button('newest')).rect);
+  const down = async () => (await pane.tell('wait 200'), (await pane.tell('tree .sf-main .sf-scroll-jump')).nodes.find(n => /^1 ?new message/.test(n.text ?? '')));
+  await pane.hit((await pane.until(down, 'it says so')).rect);
   await pane.tell('wait 900');
   await pane.until(async () => (await pane.tell(`tree [data-id$='t-900']`)).nodes[0]?.rect[1] < page[1] + page[3], 'the newest is in sight');
   // While he types nothing lies over the words.
   await pane.press('field-idea-i-000001');
   await pane.until(async () => (await pane.tell('tree .ph-typing')).nodes.length > 0, 'he types');
-  assert.equal(await button('top'), undefined);
+  assert.equal(await button(), undefined);
 });
 
 /** An idea he has open, with a talk; `more` is said after what is there. */
 const talkOf = (...more) => ({...FAKE.ideaOne, talk: [...FAKE.ideaOne.talk, ...more.map((text, i) => ({id: `t-new-${i}`, by: 'me', at: Date.now(), text}))]});
 const inIdea = async (t, options) => {
   const pane = await open(t, 'ideas', 'A map of quiet walks', {own: true, ...options});
-  await pane.press('i-000001.all.in.text.title');
-  await pane.shows('Against, fairly sure');
+  await pane.press('i-000001.all.text.head.title');
+  await pane.shows('The talk');
   const name = `field-idea-${FAKE.ideaOne.id}`;
   const text = async () => (await pane.tell(`tree [data-id$='${name}']`)).nodes[0]?.text ?? '';
   await pane.tell('wait 600');
@@ -2032,7 +2244,7 @@ test('a draft is there again in a pane opened later', {skip: noTern}, async t =>
   await pane.tab('ideas');
   await pane.shows('A map of quiet walks');
   await pane.tell('wait 600');
-  if (!(await pane.drawn()).includes('Against, fairly sure')) await pane.press('i-000001.all.in.text.title');
+  if (!(await pane.drawn()).includes('The talk')) await pane.press('i-000001.all.text.head.title');
   await pane.until(async () => await pane.text() === 'Half a thought', 'the draft is back');
 });
 
@@ -2050,7 +2262,7 @@ test('the bar: Work remembers what he was on, old ways arrive, Chat opens the le
   await pane.press(pane.chat);
   await pane.until(() => pane.asked('leadOpen').length === 1, 'the chat opens');
   assert.deepEqual(await lit(), ['Todos'], 'and he is where he was');
-  for (const [command, on, words] of [['requests', 'Requests', 'Ask for something'], ['chats', 'Agents', 'Booking screen on Android'], ['memory', null, 'Dana Fischer'], ['decisions', null, 'Reminders wait until Monday'], ['jobs', 'Requests', 'Making the map open faster.']]) {
+  for (const [command, on, words] of [['requests', 'Now', 'Ask for something'], ['chats', 'Now', 'Booking screen on Android'], ['memory', null, 'Dana Fischer'], ['decisions', null, 'Reminders wait until Monday'], ['jobs', 'Now', 'Making the map open faster.']]) {
     await pane.tell(`plugins run plugin.huskyline.${command}`);
     await pane.shows(words);
     assert.deepEqual(await lit(), on ? [on] : [], command);
@@ -2064,4 +2276,76 @@ test('the bar: Work remembers what he was on, old ways arrive, Chat opens the le
   await pane.press('end.help');
   await pane.press('refresh');
   await pane.until(async () => (await pane.tell("tree [data-role='huskyline.dot']")).nodes.length === 1, 'now something does');
+});
+
+test('look: a film or picture of any shape stands whole between title and field, and Full page keeps the second it is at', {skip: noTern || noFfmpeg}, async t => {
+  for (const phone of [true, false]) {
+    const pane = await open(t, 'requests', '3 in work, 1 waits for you', {own: true, phone});
+    const make = (name, size, ...more) => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `testsrc=s=${size}:r=10:d=30`, ...more, join(pane.dir, name)]);
+    const film = (name, size) => make(name, size, '-f', 'lavfi', '-i', 'sine=d=30', '-pix_fmt', 'yuv420p', '-shortest');
+    film('tall.mp4', '240x520');
+    film('wide.mp4', '480x270');
+    film('square.mp4', '240x240');
+    make('phone.png', '400x880', '-frames:v', '1');
+    make('page.png', '300x2400', '-frames:v', '1');
+    const picture = (name, width, height) => ({kind: 'picture', file: join(pane.dir, name), still: join(pane.dir, name), width, height});
+    const files = [...['tall', 'wide', 'square'].map(name => ({kind: 'film', file: join(pane.dir, `${name}.mp4`), seconds: 30})), picture('phone.png', 400, 880), picture('page.png', 300, 2400)];
+    pane.answerWith(JSON.stringify({shows: [{id: 'show-00000001', title: 'Five shapes', at: Date.now(), project: 'Walnut', files}]}), '/owner/shows');
+    pane.answerWith(JSON.stringify({...FAKE_OWNER['/owner/talk'], id: 'show:show-00000001', title: 'Five shapes', line: '', stands: '', decided: [], open: [], earlier: 0, held: false, waits: false, talk: []}), '/owner/talk');
+    await onlyToLookAt(pane);
+    await pane.shows('Five shapes');
+    const rests = async () => {
+      for (let i = 0; i < 3; i++) {
+        await pane.tell('wait 900');
+        await new Promise(done => setTimeout(done, 500));
+      }
+    };
+    await rests();
+    await pane.press('look-show-00000001.all.in.text');
+    await pane.shows('Full page');
+    await rests();
+    const box = async at => (await pane.tell(`tree ${at}`)).nodes[0]?.rect;
+    /** Whether the first of the two lies in the second. */
+    const inside = ([x, y, w, h], [left, top, width, height]) => x >= left && y >= top && x + w <= left + width + 1 && y + h <= top + height + 1;
+    const whole = async (at, what) => {
+      const [it, body] = [await box(at), await box('.sf-ov-body')];
+      assert.ok(inside(it, body) && it[3] > body[3] - 16 && it[2] > body[2] - 20, `${what}: all of it, and it has the room there is: ${it} in ${body}`);
+    };
+    const second = async () => Number((await pane.tell('tree .ed-av-time')).nodes[0].text.match(/^00:(\d\d) \/ 00:30$/)[1]);
+    await whole('.ed-video', 'a tall film');
+    assert.ok(inside(await box('.ed-video-row'), await box('.ed-video')), 'what starts it is in view');
+    await pane.tell('click ".ed-av-play"');
+    await rests();
+    await rests();
+    const [before, small] = [await second(), await box('.ed-video')];
+    assert.ok(before >= 1, 'it plays');
+    await pane.press('top.full');
+    await rests();
+    const large = await second();
+    assert.ok(large >= before && large < before + 6, `it goes on: ${before}, then ${large}`);
+    assert.equal(await box('.sf-ov-foot'), undefined);
+    assert.ok((await box('.ed-video'))[3] > small[3] + 60, 'it has the whole pane');
+    assert.match((await pane.tell('tree .ed-video')).nodes[0].class, /\bplaying\b/);
+    await pane.press('top.full');
+    await rests();
+    assert.ok(await second() >= large, 'and on, back between title and field');
+    assert.deepEqual(await box('.ed-video'), small);
+    if (phone) {
+      await pane.press('field-about-show-show-00000001');
+      await pane.tell('size 390 510 3');
+      await rests();
+      await whole('.ed-video', 'with the keyboard open');
+      await pane.tell('key Escape');
+      await pane.tell('size 390 844 3');
+      await rests();
+    }
+    for (const [at, what] of [['.ed-video', 'a wide film'], ['.ed-video', 'a square film'], ["[data-role='huskyline.picture'] .sf-img-frame", 'a picture as tall as a phone']]) {
+      await pane.press('tools.step.next');
+      await rests();
+      await whole(at, what);
+    }
+    await pane.press('tools.step.next');
+    await rests();
+    assert.ok((await box("[data-role='huskyline.sheet.body'] .sf-img-frame"))[3] > 2000, 'a page as a picture is read, so it scrolls');
+  }
 });

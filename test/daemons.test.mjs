@@ -2,6 +2,7 @@ import './setup.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createDaemonSweep} from '../src/daemons.mjs';
+import {endLeftovers} from '../src/leftovers.mjs';
 
 const MINUTE = 60_000;
 const gradle = (pid, used = 100) => ({pid, used, memory: 7 * 1024 ** 3, command: '/x/Android Studio.app/Contents/jbr/Contents/Home/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.3.1'});
@@ -78,4 +79,20 @@ test('test workers and test databases that lost their run are ended at the secon
   assert.deepEqual(w.killed, []);
   await w.until(5);
   assert.deepEqual(w.killed, [1, 4]);
+});
+
+test('a windowless browser of an agent ends when its driver is gone; a driven one, a connected one and the owner\'s stay', async () => {
+  const browser = (pid, ppid, flags = '--headless=new --remote-debugging-port=0') => ({pid, ppid, used: 1, memory: 1, command: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome ${flags}`});
+  const w = world([browser(1, 1), browser(2, 50), browser(3, 1), browser(4, 1), browser(5, 1, '--profile-directory=Default'), browser(6, 1, '--type=renderer --headless')], [1, 2, 3, 5, 6]);
+  w.connected = 3;
+  await w.until(60);
+  assert.deepEqual([...new Set(w.killed)], [1]);
+});
+
+test('a windowless browser somebody is connected to outlives the job that started it', async () => {
+  const browser = pid => ({pid, ppid: 1, command: '/x/chrome-headless-shell --headless --remote-debugging-port=0'});
+  const killed = [];
+  const slots = async pids => Object.fromEntries(pids.map(p => [p, '7-7']));
+  const {kept} = await endLeftovers('7-7', {list: async () => [browser(1), browser(2)], slots, connected: async pid => pid === 2, kill: pid => killed.push(pid), wait: 1});
+  assert.deepEqual([[...new Set(killed)], kept], [[1], ['a windowless browser']]);
 });

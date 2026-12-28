@@ -12,8 +12,17 @@ iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
 <script nonce="{nonce}">
 // The page reaches nothing itself. What is chosen in it is offered to the pane, where the owner sees it in the field below.
 const frame = document.querySelector('iframe');
+const post = said => fetch('{offer}', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(said)}).catch(() => {});
+// Tern puts a page to sleep that was not clicked for 30 seconds, also while a finger scrolls through it, unless its address changes. So this
+// one takes a step from time to time, which loads nothing, and the pane follows to where it already is.
+let turn = Number(location.hash.slice(1)) || 0;
+post({turn});
+setInterval(() => {
+  history.replaceState(null, '', `#${++turn}`);
+  post({turn});
+}, 12_000);
 addEventListener('message', event => {
   if (event.source !== frame.contentWindow || event.data?.husky !== 'offer' || typeof event.data.text !== 'string') return;
-  fetch('{offer}', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: event.data.text.slice(0, 200)})}).catch(() => {});
+  post({text: event.data.text.slice(0, 200)});
 });
 </script>

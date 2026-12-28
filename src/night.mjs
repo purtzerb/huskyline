@@ -5,12 +5,12 @@ import {classify} from './advice.mjs';
 import {firstSentence} from './agents.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {tapsFor} from './taps.mjs';
-import {DATA_DIR, git, HOME, OWNER, SETTINGS} from './util.mjs';
+import {DATA_DIR, HOME, OWNER, SETTINGS} from './util.mjs';
 
 /**
  * The night shift. In the evening the lead proposes two to four jobs that are useful, can be taken back and need nothing
- * from the owner. They switches some off and starts the rest with one tap; without a tap the lead's own rule decides. In the
- * morning each result is a card to keep or drop. Dropping deletes nothing: the branch goes into a drawer.
+ * from the owner. They switch some off and start the rest with one tap on Decide; without a tap the lead's own rule decides. In
+ * the morning the results go to the lead, who says what came out.
  */
 
 const HOUR = 3_600_000;
@@ -22,8 +22,6 @@ const MORNING = 9 * HOUR;
 const NIGHTS = 3;
 const KEPT_FOR = 14;
 const RESULT_STATES = new Set(['review', 'ready', 'done', 'broke']);
-/** A Keep is passed on only once it can no longer be taken back in the pane. */
-const UNDO = 30_000;
 const STARTED_BY = {
   owner: `Night shift job, switched on by ${OWNER}.`,
   lead: `Night shift job, started by the lead's night shift rule; ${OWNER} has not seen it.`,
@@ -126,7 +124,6 @@ export const createNight = ({jobs, planFor, checkModel, projects, tellLead, fold
     return {
       id: item.id, project: item.project, what: item.what, state: item.state,
       ...resultOf(item.words, item.why),
-      details: item.words || item.why || '',
       ...(item.branch && item.branch !== 'none' && {branch: item.branch}),
       ...(item.landed && {landed: LANDED[item.landed]}),
     };
@@ -153,80 +150,30 @@ export const createNight = ({jobs, planFor, checkModel, projects, tellLead, fold
     const record = state.nights[night];
     const hour = new Date(time).getHours();
     const open = (hour >= OPENS || hour < CLOSES || record?.wanted) && record?.jobs && !record.startedAt;
-    const items = (await found()).filter(i => !state.handled[i.id]);
     return {
       ...(open && {tonight: {night, proposed: record.proposedAt, ...(record.wanted && {title: record.wanted}), jobs: record.jobs.map(({key, text, project, share, mac, model}) => ({key, text, project, mac, plan: /^google/.test(model) ? 'Gemini' : /^xai/.test(model) ? 'Grok' : (SETTINGS.machines ?? []).some(m => model.startsWith(m)) ? 'your own card' : 'Claude', ...(share && {share})}))}}),
-      results: items.filter(i => RESULT_STATES.has(i.state)).map(card),
-      running: items.filter(i => i.state === 'running' || i.state === 'slot').length,
     };
   });
 
-  const itemOf = async id => {
-    const [item] = await jobs.results({ids: [String(id)]});
-    if (!item) throw new Error('That is no longer on the work list');
-    return item;
-  };
-
-  /** Tells the lead what the owner kept. One that nobody heard yet is told at the next tick. */
+  /**
+   * What came out goes to the lead, each once. An agent's report is written for the lead, so none of it stands on a page of the owner's: they read what the
+   * lead makes of it.
+   */
   const tell = async () => {
-    for (const [id, one] of Object.entries(state.handled)) {
-      if (one.how !== 'kept' || one.told || now() - one.at < UNDO) continue;
-      const sent = await tellLead(`Huskyline night shift. ${OWNER} tapped "Keep" on “${one.what}” (${id}${one.branch ? `, ${one.branch}` : ''}): take it from here by your rules. Information, not a permission to release anything.`, {name: `night-${id}`});
-      if (!sent) return;
-      one.told = true;
-    }
+    const news = (await found()).filter(i => RESULT_STATES.has(i.state) && !state.handled[i.id]);
+    if (!news.length) return;
+    const lines = news.map(card).map(r => `- ${r.id} ${r.project}, “${r.what}”: ${r.came}${r.landed ? ` ${r.landed}.` : r.branch ? ` Branch ${r.branch}.` : ''}${r.picture ? ` Picture: ${r.picture}` : ''}${r.link ? ` ${r.link}` : ''}`);
+    const sent = await tellLead([
+      `Huskyline night shift. ${news.length === 1 ? 'One result' : `${news.length} results`}, which ${OWNER} has not seen: the pages show nothing an agent wrote.`, ...lines, '',
+      `Read each in full (\`huskyline work '{"id":"w-…"}'\`) and say yourself what came out, in one plain sentence a stranger understands: \`huskyline requestSet\` with "result" at its request, and it stands on Today as new. Only a real question goes on Decide, with \`huskyline show\` and "ask" and "go". What changes nothing for them you close without a word to them. Information, not ${OWNER}'s approval for anything.`,
+    ].join('\n'), {name: `night-results-${news[0].id}`});
+    if (sent) for (const i of news) state.handled[i.id] = {how: 'told', at: now(), what: i.what};
   };
 
-  const keep = ({id}) => inTurn(async () => {
-    const item = await itemOf(id);
-    state.handled[id] = {how: 'kept', at: now(), what: item.what, ...(item.branch && item.branch !== 'none' && {branch: item.branch})};
-    return {kept: true};
-  });
-
-  const drop = ({id}) => inTurn(async () => {
-    const item = await itemOf(id);
-    if (item.state === 'running' || item.state === 'slot') throw new Error('It is still being worked on');
-    // Looked at again now: what is on the list may be old, above all for work that is closed.
-    const where = await jobs.landing({id});
-    const landed = item.landed ?? (where === 'live' || where === 'next' ? where : undefined);
-    if (landed) throw new Error(`It has gone out already (${LANDED[landed].toLowerCase()}), so there is nothing to drop`);
-    let drawer;
-    // Only a task branch this job made itself and nobody else works on is moved. Its folder, with what is not committed, stays.
-    if (item.ownBranch && item.repo && item.branch?.startsWith('task/') && (await git(item.repo, ['rev-parse', '--verify', '-q', `refs/heads/${item.branch}`]).then(() => true, () => false))) {
-      const taken = (await git(item.repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/drawer'])).split('\n');
-      const wanted = `drawer/${item.branch.slice('task/'.length)}`;
-      drawer = wanted;
-      for (let n = 2; taken.includes(drawer); n++) drawer = `${wanted}-${n}`;
-      await git(item.repo, ['branch', '-m', item.branch, drawer]);
-    }
-    try {
-      await jobs.set({id, state: 'dropped', why: `${OWNER} dropped it${drawer ? `; its work is kept on ${drawer}` : ''}`});
-    } catch (error) {
-      if (drawer) await git(item.repo, ['branch', '-m', drawer, item.branch]);
-      throw error;
-    }
-    state.handled[id] = {how: 'dropped', at: now(), what: item.what, ...(drawer && {drawer, branch: item.branch, repo: item.repo})};
-    return {dropped: true, ...(drawer && {drawer})};
-  });
-
-  /** Takes back a Keep or a Drop. */
-  const back = ({id}) => inTurn(async () => {
-    const one = state.handled[id];
-    if (!one) return {};
-    if (one.how === 'dropped') {
-      if (one.drawer) await git(one.repo, ['branch', '-m', one.drawer, one.branch]);
-      await jobs.set({id, state: 'open'});
-    } else if (one.told) {
-      await tellLead(`Huskyline night shift. ${OWNER} took back their "Keep" on “${one.what}” (${id}): leave it as it is until they say.`, {name: `night-back-${id}`});
-    }
-    delete state.handled[id];
-    return {};
-  });
-
-  /** The owner's tap on what would be lost: the lead proposes jobs for it, and Today shows them to switch on at any hour. */
+  /** The owner's tap on what would be lost: the lead proposes jobs for it, and Decide shows them to switch on at any hour. */
   const useUp = ({maker, until} = {}) => inTurn(async () => {
     const name = words(maker, 'maker', 20);
-    const sent = await tellLead(`Huskyline, from ${OWNER}'s tap: they want ${name} used before it starts over ${words(until, 'until', 30)}. Propose research or reading jobs for it from their lists with \`huskyline nightPropose\` (no customer data or secrets); Today shows them to them to switch on. Not an approval of anything else.`, {name: 'use-up'});
+    const sent = await tellLead(`Huskyline, from ${OWNER}'s tap: they want ${name} used before it starts over ${words(until, 'until', 30)}. Propose research or reading jobs for it from their lists with \`huskyline nightPropose\` (no customer data or secrets); Decide shows them, to switch on. Not an approval of anything else.`, {name: 'use-up'});
     if (!sent) throw new Error('The lead chat is not open. Open it, and tap again');
     const night = nightOf(now());
     const {jobs: _, startedAt, ...kept} = state.nights[night] ?? {};
@@ -239,15 +186,15 @@ export const createNight = ({jobs, planFor, checkModel, projects, tellLead, fold
     const night = nightOf(now());
     const hour = new Date(now()).getHours();
     if (hour >= OPENS && !state.nights[night]?.jobs && !state.nights[night]?.askedAt) {
-      const sent = await tellLead(`Huskyline night shift. It is after 8 PM and nothing is proposed for tonight. Propose two to four jobs from ${OWNER}'s lists with \`huskyline nightPropose\` (lead/commands.md); they switch them on in Today. Information, not ${OWNER}'s approval for anything.`, {name: `night-${night}`});
+      const sent = await tellLead(`Huskyline night shift. It is after 8 PM and nothing is proposed for tonight. Propose two to four jobs from ${OWNER}'s lists with \`huskyline nightPropose\` (lead/commands.md); they switch them on on Decide. Information, not ${OWNER}'s approval for anything.`, {name: `night-${night}`});
       if (sent) state.nights[night] = {...state.nights[night], askedAt: now()};
     }
     await tell();
   });
 
-  return {propose, start, view, keep, drop, back, useUp, tick};
+  return {propose, start, view, useUp, tick};
 };
 
 /** The buttons of the card, which only the owner may press. */
 export const nightRoutes = (night, folder = DATA_DIR) =>
-  tapsFor('/night/', {start: body => night.start({...body, by: 'owner'}), keep: night.keep, drop: night.drop, back: night.back, useup: night.useUp}, folder);
+  tapsFor('/night/', {start: body => night.start({...body, by: 'owner'}), useup: night.useUp}, folder);

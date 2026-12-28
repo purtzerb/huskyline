@@ -190,8 +190,8 @@ test('agreement, talk and what was answered in words need no note; what asks for
     w.mainChat.says('Answered.');
   };
   // Work was going on in each of these turns, so only the words decide.
-  const quiet = ["okay, that's fine", 'did we lose the photo page? the one with the tomatoes?', "it's the one with the tomatoes by the way", 'I agree with that. and also I like that you asked the one who knows the shop. that was smart'];
-  const wishes = ["the calendar page doesn't help me much as it is. I like the colors, but I need to see a whole week, so I know what is coming up, what is today and what was yesterday.",
+  const quiet = ["okay, that's fine", 'did we lose the photo page? the one with the tomatoes?', "it's the one with the tomatoes by the way", 'good. it was right to ask the one who knows the shop'];
+  const wishes = ["the calendar is too small. it should show me a whole week, with today in the middle and the days before in gray.",
     'I should be able to open an order and see who packed it', 'photos in the shop are starting to overflow the page on a small screen.', "the photos keep changing size, from small to huge. what's going on?",
     'I just want it simple, and I don’t want to have to scroll for the price. should be right at the top'];
   for (const text of [...quiet, ...wishes]) say(text, true);
@@ -454,4 +454,36 @@ test('an order that speaks about several requests of another project is not work
   const works = (await w.work.requests()).open.filter(r => ids.includes(r.id)).map(r => r.steps.map(x => x.text));
   assert.equal(works.length, 2);
   for (const texts of works) assert.deepEqual([texts.some(x => /^These read wrong/.test(x)), texts.some(x => /^Go on with both/.test(x))], [false, true]);
+});
+
+test('an order names what Kim asked for, or why it belongs to nothing they asked for', async t => {
+  const w = world(t);
+  w.mainChat.kim('Make the product photos bigger, and the search faster please');
+  const photos = await w.work.request({from: 'main-1', title: 'Bigger product photos', project: 'Cards', words: 'make the product photos bigger'});
+  const search = await w.work.request({from: 'main-1', title: 'Faster search', project: 'Cards', words: 'the search faster'});
+  const no = await w.work.unnamed(['Rework the product photos on the visit page'], w.main);
+  assert.match(no, /Nothing was started/);
+  assert.ok(no.includes(photos.id) && !no.includes(search.id), 'it says which one it may be');
+  assert.equal(await w.work.unnamed([`Rework the photos. Request: ${photos.id}`], w.main), null);
+  assert.equal(await w.work.unnamed(['Clean up old folders.\nNo request: the disk is full'], w.main), null);
+  assert.match(await w.work.unnamed(['Clean up old folders.\nNo request:'], w.main), /with the reason/, 'an empty reason is none');
+  assert.match(await w.work.unnamed(['Rework the photos. Request: r-000000'], w.main), /Nothing was started/, 'one that is not there names nothing');
+  assert.match(await w.work.unnamed([`For ${photos.id}`, 'Something else'], w.main), /Nothing was started/, 'each order of a call');
+  w.mainChat.orders('Mender', `Mend why ${photos.id} and ${search.id} look wrong.\nNo request: the page itself is mended`);
+  await w.work.look();
+  assert.deepEqual((await w.work.requests()).open.map(r => r.state), ['waiting', 'waiting'], 'numbers only spoken of tie no work');
+  await assert.rejects(w.work.requestSet({id: photos.id, text: 'The pieces are being joined'}), /goes into "now"/);
+});
+
+test('a request says how many agents are on it right now', async t => {
+  const w = world(t);
+  w.mainChat.kim('Titles must sound better');
+  const r = await w.work.request({from: 'main-1', title: 'Better titles', project: 'Cards'});
+  w.mainChat.orders('Titles', `Rework the titles (${r.id}).`);
+  w.mainChat.orders('Prices', `Look at the prices for the titles too (${r.id}).`);
+  await w.work.look();
+  assert.equal((await by(w, 'Better titles')).agents, 2);
+  w.mainChat.ends('Titles', 'Written.');
+  await w.work.look();
+  assert.equal((await by(w, 'Better titles')).agents, 1);
 });

@@ -1,8 +1,7 @@
 import './setup.mjs';
-// The paid plans as Kim reads them, which model takes a job, and the night shift with a real git repo.
+// The paid plans as Kim reads them, which model takes a job, and the night shift.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -187,34 +186,21 @@ test('advice: the order is held once with a better model, a reason lets it throu
   assert.deepEqual(await advise({orders: [{...order, model: 'xai-oauth/grok-4.7:high'}, {...order, text: 'Look.\nModel reason: Kim asked for Opus', model: 'anthropic/claude-opus-5-6'}]}), {});
 });
 
-test('night: Kim starts some jobs; in the morning Drop keeps the work, also what was never committed', async t => {
+test('night: Kim starts some jobs; in the morning the lead hears each result once, and his page shows none of it', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'huskyline-night-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
-  const repo = join(dir, 'repo');
-  const tree = join(dir, 'tree');
-  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], {encoding: 'utf8'}).trim();
-  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
-  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'start');
-  git(repo, 'worktree', 'add', '-q', '-b', 'task/slow-map', tree);
-  writeFileSync(join(tree, 'draft.txt'), 'not committed');
-
   let time = new Date('2026-12-25T21:00:00').getTime();
   const added = [];
-  const closed = [];
-  const item = {id: 'w-000001', project: 'Walnut', what: 'Try the slow map.', state: 'review', repo, branch: 'task/slow-map', ownBranch: true, words: 'Result: The map opens in 2 seconds. See https://example.com/x.'};
+  const item = {id: 'w-000001', project: 'Walnut', what: 'Try the slow map.', state: 'running', branch: 'task/slow-map', words: 'Result: The map opens in 2 seconds. See https://example.com/x.'};
   const told = [];
+  let hears = true;
   const night = createNight({
     folder: dir,
     checkModel: async () => {},
-    jobs: {
-      add: async request => ({id: added.push(request) && item.id}),
-      results: async ({ids}) => (ids.includes(item.id) ? [item] : []),
-      landing: async () => null,
-      set: async request => closed.push(request),
-    },
+    jobs: {add: async request => ({id: added.push(request) && item.id}), results: async ({ids}) => (ids.includes(item.id) ? [item] : [])},
     planFor: async () => ({model: 'anthropic/claude-haiku-5-5'}),
     projects: () => ['Walnut'],
-    tellLead: async text => told.push(text),
+    tellLead: async text => (hears ? told.push(text) : null),
     now: () => time,
   });
   const job = text => ({text, project: 'Walnut', task: 'Do it'});
@@ -235,31 +221,17 @@ test('night: Kim starts some jobs; in the morning Drop keeps the work, also what
   await night.useUp({maker: 'Grok', until: '3 PM'});
   await night.propose({jobs: [job('Read the reviews.')]});
   assert.equal((await night.view()).tonight.title, 'Jobs for Grok, if you like');
+  const results = () => told.filter(text => /not seen/.test(text));
   time = new Date('2026-12-26T08:00:00').getTime();
-  const [card] = (await night.view()).results;
-  assert.deepEqual([card.came, card.link], ['The map opens in 2 seconds.', 'https://example.com/x']);
-  // A Keep he takes back in time never reaches the lead.
-  await night.keep({id: item.id});
   await night.tick();
-  await night.back({id: item.id});
-  time += 60_000;
+  assert.deepEqual(results(), [], 'one that is still worked on is no result');
+  item.state = 'review';
+  hears = false;
   await night.tick();
-  assert.deepEqual(told.filter(t => /Keep/.test(t)), []);
-  // What has gone out cannot be dropped, and a branch the job only names stays where it is.
-  item.landed = 'next';
-  await assert.rejects(night.drop({id: item.id}), /gone out already/);
-  item.landed = undefined;
-  item.ownBranch = false;
-  await night.drop({id: item.id});
-  assert.equal(git(tree, 'branch', '--show-current'), 'task/slow-map');
-  await night.back({id: item.id});
-  item.ownBranch = true;
-  closed.length = 0;
-  await night.drop({id: item.id});
-  assert.equal(git(tree, 'branch', '--show-current'), 'drawer/slow-map');
-  assert.equal(readFileSync(join(tree, 'draft.txt'), 'utf8'), 'not committed');
-  assert.equal(closed[0].state, 'dropped');
-  assert.deepEqual((await night.view()).results, []);
-  await night.back({id: item.id});
-  assert.equal(git(tree, 'branch', '--show-current'), 'task/slow-map');
+  hears = true;
+  await night.tick();
+  await night.tick();
+  assert.equal(results().length, 1, 'once, as soon as the lead is there to hear it');
+  for (const text of ['w-000001', 'The map opens in 2 seconds.', 'https://example.com/x', 'task/slow-map']) assert.ok(results()[0].includes(text), text);
+  assert.doesNotMatch(JSON.stringify(await night.view()), /2 seconds/);
 });

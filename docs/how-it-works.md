@@ -18,18 +18,19 @@ one chat. Your own folder is not touched. The brief says how to build, test and 
 A copy counts as done only when its commits are on the live branch, nothing in it is unsaved, no program is working in it and it has been idle.
 Everything else is listed with the reason why it stays.
 
-## The Needs list
+## Decide: the list of what needs you
 
 ![Open, answered, lead told, closed; an approval becomes ready and still asks for your yes in chat](diagrams/needs.svg)
 
 - The same question asked twice is one item. When it changes after your answer, the answer no longer counts and it is asked again.
-- An approval names the commit, changes, risk and tests. **Accepting it on the page permits nothing.** It says that you are ready; the lead then asks for
-  your yes in chat, for exactly that.
+- An approval names the commit, changes, risk and tests. **Out of the box, accepting it on the page permits nothing.** It says that you are ready; the lead then asks for
+  your yes in chat, for exactly that. [A setting](settings.md#a-yes-on-the-page) lets a tap on your phone count.
+- Reviews, films and pictures that ask something stand there too. **Go** on one starts work and is never a yes to a release.
 - The page's own key tells its answers from those of a program that merely knows the address. It does not stop one that reads your files.
 
 ## Routines
 
-Named times at which plain code looks at things: the Needs list, stuck agents, releases, errors, the Mac, contradictions. No model is asked. When the
+Named times at which plain code looks at things: what waits for you, stuck agents, releases, errors, the Mac, contradictions. No model is asked. When the
 routine says so, and for `watch` only when something is new, the lead gets one message with the facts. There is a daily limit on wakes, quiet hours, and
 never more than one message on its way. It says what could not be checked.
 

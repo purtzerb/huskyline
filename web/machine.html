@@ -48,6 +48,7 @@
 <main>
   <section id="findings"></section>
   <section id="numbers" class="grid"></section>
+  <section id="disk"></section>
   <section id="room"></section>
   <section id="rules"></section>
   <section id="uses"></section>
@@ -113,7 +114,7 @@ const draw = data => {
   const now = data.now;
   $('title').textContent = data.title;
   $('title').className = data.forYou.length ? 'warn' : '';
-  $('note').textContent = data.at ? `Measured ${clock(data.at)}. Only leftovers of finished jobs and chat dev servers unused for 12 hours are stopped automatically.` : 'Huskyline has not measured the Mac yet.';
+  $('note').textContent = data.at ? `Measured ${clock(data.at)}. Only leftovers of finished jobs and what chats started and nobody used for 20 minutes are stopped automatically.` : 'Huskyline has not measured the Mac yet.';
   $('findings').replaceChildren(...data.forYou.map(f => el('article', {},
     el('div', {className: 'warn', textContent: f.text}),
     el('p', {className: 'meta', textContent: f.does}),
@@ -127,6 +128,7 @@ const draw = data => {
     figure('Writing', `${size(now.writeRate)}/s`),
     figure('Load', now.load.toFixed(0)),
   ] : []));
+  $('disk').replaceChildren(...((data.disk ?? []).length ? [el('h3', {textContent: 'Disk, as it is shared out'}), el('article', {}, ...data.disk.map(l => el('p', {className: l.over ? 'warn' : ''}, `${l.name}: ${l.used} of ${l.limit} GB`)))] : []));
   const room = data.room;
   $('room').replaceChildren(el('h3', {textContent: 'Room for more now'}), el('article', {},
     el('div', {textContent: `${room.fits.heavy} heavy · ${room.fits.light} light · ${room.fits.simulator} simulator`}),

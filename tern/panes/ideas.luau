@@ -3,35 +3,47 @@
 
 local ui = tern.ui
 local about = require("./about")
+local naming = require("./name")
 local pictures = require("./pictures")
 local words = require("./words")
 
 local ALL = "All"
 local WAY = { "Spark", "Talk", "Go", "Being built", "Out" }
-local ACTS = { yes = "Go", more = "Tell me more", later = "Later", no = "No thanks" }
+--- Subjects stand in the Chat tab, which has pages of its own only with the lead chat's window.
+local SUBJECTS = naming.has("chatWindow")
+local BECOMES = "For what goes on for months: a place of its own, and all that was said moves along. It decides nothing"
+local ACTS = { yes = "Go", more = "Tell me more", later = "Later", done = "Done", no = "No thanks" }
 local SPARK = "This gives me another idea"
 local ALONG = "What you wrote goes along"
 local BEGIN = { "What if ", "It annoys me that ", "People would love " }
---- What is over, folded away.
-local FOLDED = { { "later", "Later" }, { "no", "No thanks" } }
-local PLACES = { { "", "All" }, { "talk", "Undecided" }, { "built", "Being built" }, { "live", "Finished" } }
-local PLACE = { new = "talk", talking = "talk", yes = "built", trying = "built", live = "live" }
-local RANK = { new = 2, talking = 3, yes = 4, trying = 4, live = 5, later = 6, no = 7 }
+--- Where an idea stands, in the word its card and its chip have, in the order of the page. What is over is folded there.
+local STATES = {
+	{ "yours", "New answer", "accent strong" }, { "built", "Being built", "accent" }, { "talk", "Talking" }, { "new", "New" },
+	{ "later", "Later" }, { "live", "Done" }, { "no", "No thanks" },
+}
+local OVER = { later = true, live = true, no = true }
+local PLACE = { new = "new", talking = "talk", yes = "built", trying = "built", live = "live", later = "later", no = "no" }
+local STATE = {}
+for _, one in STATES do
+	STATE[one[1]] = one
+end
 --- Back from an idea the wall stands as they left it, also when what they read there would have moved it.
-local HOLD_MS = 10 * 60 * 1000
 --- How long a card says that something arrived.
 local TOLD_MS = 6_000
 --- And how long the question about the old idea stands, after another one came out of it.
 local ASK_MS = 60_000
 
+--- So much of a long talk is drawn at first, and so much more with each tap.
+local TAIL, MORE = 20, 40
+
 local ideas = { id = "ideas", label = "Ideas", title = "Ideas", every = 4_000 }
 
 function ideas.new(saved)
-	return { open = saved and saved.open, project = saved and saved.project or "", place = saved and saved.place or "", through = saved and saved.through, where = {}, busy = {}, since = {}, kept = {}, way = "next" }
+	return { open = saved and saved.open, land = saved and saved.open, tail = TAIL, place = saved and STATE[saved.place] and saved.place or "", through = saved and saved.through, where = {}, busy = {}, since = {}, kept = {}, way = "next" }
 end
 
 function ideas.save(vs)
-	return { open = vs.open, project = vs.project, place = vs.place, through = vs.through }
+	return { open = vs.open, place = vs.place, through = vs.through }
 end
 
 function ideas.inner(vs): string?
@@ -57,6 +69,29 @@ local function find(vs, id: string?): any
 end
 
 --- The open one in full, or an older version of it.
+--- They come back to an idea they have talked in: to the first thing the lead said since, else to what is newest. The idea itself is
+--- then a few lines above the talk, and all of it one tap away.
+local function land(vs, h, one)
+	vs.land = nil
+	local theirs, first = false, nil
+	for i, t in one.talk do
+		theirs = theirs or t.by == "owner"
+		if not first and t.by == "lead" and t.at > one.seenAt then
+			first = i
+		end
+	end
+	-- Said once: when it changes, Tern counts all that lies below as new.
+	vs.whole, vs.loose = not theirs, not theirs or first ~= nil
+	if vs.whole then
+		return
+	elseif first then
+		vs.tail = math.max(TAIL, #one.talk - first + 1)
+		h.start_at(if h.wide then `idea.two.beside.talk.{one.talk[first].id}` else one.talk[first].id)
+	else
+		h.to_end()
+	end
+end
+
 local function load_one(vs, h, done)
 	local id, version = vs.open, vs.version
 	if not id then
@@ -66,7 +101,14 @@ local function load_one(vs, h, done)
 	h.ask("ideaOne", { id = id, version = version }, function(one, problem, refused)
 		if vs.open == id and vs.version == version then
 			if one then
+				if vs.one and vs.one.id == id and #one.talk > #vs.one.talk then
+					-- What comes in takes nothing away at the top.
+					vs.tail += #one.talk - #vs.one.talk
+				end
 				vs.one = one
+				if vs.land == id then
+					land(vs, h, one)
+				end
 			elseif refused then
 				vs.open, vs.version = nil, nil
 			end
@@ -75,16 +117,20 @@ local function load_one(vs, h, done)
 	end)
 end
 
+--- The open one and the wall at the same time: a page that opens with an idea on it would else wait for both, one after the other.
 function ideas.load(vs, h, done)
+	local left, failed = 2, nil
+	local function got(problem: string?)
+		left -= 1
+		failed = failed or problem
+		if left == 0 then
+			done(failed)
+		end
+	end
+	load_one(vs, h, got)
 	h.ask("ideas", {}, function(data, problem)
-		if data then
-			vs.data = data
-		end
-		if problem then
-			done(problem)
-		else
-			load_one(vs, h, done)
-		end
+		vs.data = data or vs.data
+		got(problem)
 	end)
 end
 
@@ -107,7 +153,8 @@ end
 
 --- They have read what is there. What was new stays marked as long as the page is open.
 local function read(vs, h, id: string, opening: boolean)
-	h.as_owner("/ideas/seen", { id = id }, function(result)
+	local drawn = not opening and vs.one and vs.one.id == id and vs.one.talk
+	h.as_owner("/ideas/seen", { id = id, last = if not drawn then nil elseif drawn[1] then drawn[#drawn].id else "" }, function(result)
 		if result and opening then
 			vs.since[id] = result.was
 		end
@@ -121,22 +168,18 @@ local function open(vs, h, id: string)
 	end
 	vs.open, vs.version, vs.about, vs.pen, vs.drawn, vs.choosing, vs.times = id, nil, nil, nil, nil, nil, nil
 	vs.spark, vs.message, vs.sparked = nil, nil, nil
-	vs.far, vs.read_to = false, nil
+	vs.land, vs.whole, vs.loose, vs.tail, vs.above = id, nil, nil, TAIL, nil
 	if vs.one and vs.one.id ~= id then
 		vs.one = nil
 	end
 	load_one(vs, h, h.render)
 end
 
-local function mine(vs, idea): boolean
-	return vs.project == "" or table.find(idea.projects, vs.project) ~= nil or (vs.project ~= "?" and idea.projects[1] == ALL)
-end
-
 --- Those that wait for a word of theirs, the best first.
 local function deck_of(vs): { any }
 	local list = {}
 	for _, idea in vs.data.ideas do
-		if idea.forYou and mine(vs, idea) then
+		if idea.forYou then
 			table.insert(list, idea)
 		end
 	end
@@ -209,26 +252,40 @@ local function chosen(vs, h, full: boolean?): any?
 	return if m and (not full or words.now() < m.at + h.sign_ms) then m else nil
 end
 
+--- The days it can come back on.
+local function times(vs, h, idea): any
+	if vs.times ~= idea.id then
+		return nil
+	end
+	local days = {}
+	for i, time in dates() do
+		days[i] = ui.button(time.label, { size = "sm", actions = { click = h.tap("later", `{idea.id}|{time.at or ""}`) } })
+	end
+	return ui.node("row", { key = "times", gap = "xs", wrap = true }, days)
+end
+
+local function deciding(vs): boolean?
+	return vs.busy.yes or vs.busy.no or vs.busy.later or vs.busy.more or vs.busy.back or vs.busy.done
+end
+
+--- What came before the last choice, for as long as nobody was told.
+local function undoing(vs, h, idea): any
+	return if (idea.undo or 0) > 0 and not chosen(vs, h, true) then ui.button("Undo", { key = "undo", icon = "undo", variant = "quiet", actions = { click = h.tap("take_back", idea.id) } }) else nil
+end
+
 --- What they can say to it with one tap. What stands in its field goes along with it, and the words on the buttons say so.
 local function choices(vs, h, idea, small: boolean?): any
-	local busy = vs.busy.yes or vs.busy.no or vs.busy.later or vs.busy.more or vs.busy.back
-	if idea.stage == "later" or idea.stage == "no" then
+	local busy = deciding(vs)
+	if OVER[idea.stage] and #idea.requests == 0 then
 		return ui.node("row", { key = "choose", gap = "sm" }, words.nodes(
 			ui.button("Take it up again", { icon = "repeat", busy = busy, actions = { click = h.tap("back", idea.id) } }),
-			if (idea.undo or 0) > 0 and not chosen(vs, h, true) then ui.button("Undo", { key = "undo", icon = "undo", variant = "quiet", actions = { click = h.tap("take_back", idea.id) } }) else nil
+			undoing(vs, h, idea)
 		))
 	elseif idea.stage ~= "new" and idea.stage ~= "talking" then
 		return nil
 	end
 	local typed = small and h.typed(`idea-{idea.id}`) ~= ""
 	local size = if small then "sm" else nil
-	local times
-	if vs.times == idea.id then
-		times = {}
-		for i, time in dates() do
-			times[i] = ui.button(time.label, { size = "sm", actions = { click = h.tap("later", `{idea.id}|{time.at or ""}`) } })
-		end
-	end
 	return ui.node("col", { key = "choose", gap = "sm" }, words.nodes(
 		ui.node("row", { key = "taps", role = if small then "huskyline.quick" else "huskyline.taps", gap = "sm", wrap = true }, words.nodes(
 			ui.button(if typed then "Go, and …" else ACTS.yes, { size = size, title = if typed then ALONG else nil, variant = "primary", icon = "check", busy = vs.busy.yes, disabled = busy, actions = { click = h.tap("yes", idea.id) } }),
@@ -236,7 +293,7 @@ local function choices(vs, h, idea, small: boolean?): any
 			ui.button(if typed then "Later, and …" else ACTS.later, { key = "later", size = size, title = if typed then ALONG else nil, on = vs.times == idea.id, disabled = busy, actions = { click = `times={idea.id}` } }),
 			ui.button(if typed then "No, and …" else ACTS.no, { size = size, title = if typed then ALONG else nil, variant = "quiet", busy = vs.busy.no, disabled = busy, actions = { click = h.tap("no", idea.id) } })
 		)),
-		if times then ui.node("row", { key = "times", gap = "xs", wrap = true }, times) else nil
+		times(vs, h, idea)
 	))
 end
 
@@ -253,7 +310,7 @@ local function front(vs, h, idea): any
 		ui.node("col", { key = "head", gap = "xs", actions = { click = h.tap("open", idea.id) } }, text),
 		if drawing then ui.node("col", { key = "look", role = "huskyline.look" }, { drawing }) else nil,
 		ui.node("col", { key = "brief", gap = "md", actions = { click = h.tap("open", idea.id) } }, words.nodes(
-			ui.node("text", { key = "text", spans = { ui.span(if idea.brief ~= "" then idea.brief else idea.words or "") }, lines = 5 }),
+			ui.node("text", { key = "text", spans = { ui.span(if idea.brief ~= "" then words.unmarked(idea.brief) else idea.words or "") }, lines = 5 }),
 			if idea.stand then ui.text({ ui.span("The lead: ", "muted"), ui.span(idea.stand, if idea.stand == "Against" then "warning" else "strong") }) else nil,
 			way(idea, false)
 		)),
@@ -283,38 +340,72 @@ local function deck(vs, h): any?
 	))
 end
 
---- One on the wall: its drawing small, what it is, whose turn it is, and what takes no decision. All of it opens the idea.
+--- Which of the page's groups it is in. An answer of the lead's comes first, except in what is over: that stays where they put it.
+local function place_of(idea): string
+	local place = PLACE[idea.stage] or "talk"
+	return if idea.yours and not OVER[place] then "yours" else place
+end
+
+--- Where it can go from where it stands: always one, two or four places, so that the sheet has even rows.
+local function goes(idea): { { verb: string, label: string, icon: string? } }
+	local place = PLACE[idea.stage]
+	if place == "built" then
+		return { { verb = "stop", label = "Stop it" } }
+	elseif #idea.requests > 0 then
+		return {}
+	end
+	local go = { verb = "yes", label = ACTS.yes, icon = "check" }
+	local back = { verb = "back", label = "Take it up again", icon = "repeat" }
+	local done, no = { verb = "done", label = ACTS.done }, { verb = "no", label = ACTS.no }
+	if place == "later" then
+		return { go, back, done, no }
+	elseif place == "live" then
+		return { back, no }
+	elseif place == "no" then
+		return { back, done }
+	end
+	return { go, { verb = "later", label = ACTS.later }, done, no }
+end
+
+--- The same for a long press on a phone and a right click on the Mac.
+local function moves(h, idea): { any }
+	local list = {}
+	for i, to in goes(idea) do
+		list[i] = { id = h.tap(to.verb, idea.id), label = to.label, icon = to.icon }
+	end
+	return list
+end
+
+--- One on the wall: its drawing small, what it is, where it stands, and what was last. All of it opens the idea.
 local function tile(vs, h, idea): any
-	local names = if #idea.projects == 0 then "No project yet" elseif idea.projects[1] == ALL then "All projects" else table.concat(idea.projects, ", ")
-	local brief = if idea.brief ~= "" then idea.brief else idea.words or ""
-	local told = vs.told and vs.told.id == idea.id and words.now() < vs.told.till and (vs.told.yours or not idea.yours) and vs.told.text
-	local turn = told or idea.turn
-	local yours = not told and idea.yours
-	local saying = vs.saying == idea.id
-	local m = chosen(vs, h)
-	local can_undo = m and m.id == idea.id and not chosen(vs, h, true)
+	local names = if #idea.projects == 0 then nil elseif idea.projects[1] == ALL then "All projects" else table.concat(idea.projects, ", ")
+	local place = place_of(idea)
+	local state = STATE[place]
+	local told = vs.told and vs.told.id == idea.id and words.now() < vs.told.till and vs.told.text
+	local said = idea.last and idea.last.text ~= "" and `{if idea.last.by == "owner" then "You" else "The lead"}: {words.unmarked(idea.last.text)}`
+	-- How far it is says more than what was said, and so does the day it comes back.
+	local last = if place == "built" and idea.turn then idea.turn
+		elseif place == "later" and idea.label ~= state[2] then idea.label
+		elseif place == "no" and idea.line ~= "" then idea.line
+		elseif said then said
+		elseif idea.brief ~= "" then words.unmarked(idea.brief)
+		else idea.words or ""
 	local drawing = figure(vs, h, idea)
-	return ui.node("card", { key = idea.id, role = "huskyline.tile", min = { w = 1 }, actions = { click = h.tap("open", idea.id) } }, { ui.node("col", { key = "all", role = "huskyline.tile.all", gap = "sm" }, words.nodes(
-		ui.node("row", { key = "in", role = "huskyline.tile.in", gap = "md", align = "start", wrap = true }, words.nodes(
-			if drawing then ui.node("col", { key = "thumb", role = "huskyline.thumb", max = { w = "14ch" } }, { drawing }) else nil,
-			-- With large text the words go below the drawing.
-			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0, min = { w = "17ch" } }, words.nodes(
-				ui.node("text", { key = "title", spans = { ui.span(idea.title, "strong") }, lines = 2 }),
-				if brief ~= "" and brief ~= idea.title then ui.node("text", { key = "brief", spans = { ui.span(brief) }, lines = if turn and drawing then 1 else 2 }) else nil,
-				if turn then ui.node("row", { key = "turn", gap = "xs", align = "center" }, {
-					ui.node("icon", { name = if told then "check" elseif idea.going then "play" elseif yours then "message" else "clock", tone = if told then "success" elseif yours or idea.going then "accent" else "muted" }),
-					ui.node("text", { key = "says", spans = { ui.span(turn, if yours or idea.going then "accent strong" elseif told then "success" else "muted") }, lines = 2, grow = 1, basis = 0 }),
-				}) else nil,
-				ui.node("text", { key = "where", spans = { ui.span(if turn then names else `{names} · {idea.label}`, "muted") }, lines = 1 })
-			))
-		)),
-		ui.node("row", { key = "do", role = "huskyline.light", gap = "xs", align = "center" }, words.nodes(
-			ui.button(if idea.loved then "♥ Liked" else "♡ Like", { key = "love", size = "sm", variant = "quiet", aria = "I like this. It decides nothing", title = "It decides nothing. The lead hears what you like", on = idea.loved == true, actions = { click = h.tap("love", idea.id) } }),
-			h.raising("saying", idea.id, nil, "Say something", { size = "sm", variant = "quiet", icon = "message", on = saying }),
-			if can_undo then ui.button("Undo", { key = "undo", size = "sm", variant = "quiet", icon = "undo", busy = vs.busy.undo, actions = { click = h.tap("take_back", idea.id) } }) else nil,
-			ui.button("More", { key = "more", size = "sm", variant = "quiet", title = "Decide, copy, change the project", actions = { click = `more={idea.id}` } })
-		)),
-		if saying then h.write(`idea-{idea.id}`, { key = "write", verb = "say", arg = idea.id, placeholder = "What do you think?" }) else nil
+	local ways = moves(h, idea)
+	return ui.node("card", { key = idea.id, role = "huskyline.tile", min = { w = 1 }, actions = { click = h.tap("open", idea.id), hold = ways, menu = ways } }, { ui.node("row", { key = "all", role = "huskyline.tile.in", gap = "md", align = "start" }, words.nodes(
+		if drawing then ui.node("col", { key = "thumb", role = "huskyline.thumb", max = { w = "10ch" } }, { drawing }) else nil,
+		ui.node("col", { key = "text", role = "huskyline.tile.text", gap = "xs" }, words.nodes(
+			ui.node("row", { key = "head", gap = "xs", align = "start" }, {
+				ui.node("text", { key = "title", spans = { ui.span(idea.title, "strong") }, lines = 2, grow = 1, basis = 0 }),
+				ui.button("", { key = "more", role = "huskyline.tile.more", icon = "more", size = "sm", variant = "quiet", title = "Move it, like it, copy it", aria = `Move {idea.title}`, actions = { click = `more={idea.id}` } }),
+			}),
+			if told then ui.node("text", { key = "last", spans = { ui.span(told, "success") }, lines = 1 }) elseif last ~= "" then ui.node("text", { key = "last", spans = { ui.span(last) }, lines = 1 }) else nil,
+			ui.node("text", { key = "where", spans = words.nodes(
+				ui.span(state[2], state[3] or "strong"),
+				if idea.yours and place ~= "yours" then ui.span(" · New answer", "accent strong") else nil,
+				ui.span(` · {words.dots({ words.ago(idea.at), names }, 2)}`, "muted")
+			), lines = 1 })
+		))
 	)) })
 end
 
@@ -337,37 +428,46 @@ local function has(idea, list: { string }): boolean
 	return true
 end
 
---- All that fit the choice on top, in their order: something new said there, what they like, the new ones, then by how far each is.
-local function wall_of(vs, find: { string }?): { any }
-	local held = if vs.hold and tern.now() - vs.hold.at < HOLD_MS then vs.hold.of else nil
-	local list, order = {}, {}
-	for i, idea in vs.data.ideas do
-		if mine(vs, idea) and (vs.place == "" or PLACE[idea.stage] == vs.place) and (not find or has(idea, find)) then
-			table.insert(list, idea)
-			local rank = if idea.stage == "later" or idea.stage == "no" then RANK[idea.stage] elseif idea.id == vs.fresh then -1 elseif idea.unread > 0 then 0 elseif idea.loved then 1 else RANK[idea.stage]
-			order[idea.id] = if held then (held[idea.id] or 0) + i / 10_000 else rank * 10_000 + i
+--- All that fit, each with its group, in the order of the page and the newest first in each.
+local function wall_of(vs, find: { string }?): { { idea: any, place: string } }
+	local held = vs.hold
+	local list, rank = {}, {}
+	for i, one in STATES do
+		rank[one[1]] = i
+	end
+	for _, idea in vs.data.ideas do
+		if not find or has(idea, find) then
+			local was = held and held[idea.id]
+			-- An answer that came meanwhile is never held back.
+			if was and idea.yours and not was.yours then
+				was = nil
+			end
+			table.insert(list, { idea = idea, place = was and was.place or place_of(idea), at = was and was.at or idea.at, yours = idea.yours })
 		end
 	end
 	table.sort(list, function(a, b)
-		return order[a.id] < order[b.id]
+		if a.place ~= b.place then
+			return rank[a.place] < rank[b.place]
+		elseif a.at ~= b.at then
+			return a.at > b.at
+		end
+		return a.idea.id < b.idea.id
 	end)
 	return list
 end
 
---- What they do to one must not move the others under their finger.
+--- What they read or like in one must not move the others under their finger.
 local function hold(vs)
 	local of = {}
-	for i, idea in wall_of(vs) do
-		of[idea.id] = i
+	for _, one in wall_of(vs) do
+		of[one.idea.id] = one
 	end
-	vs.hold = { at = tern.now(), of = of }
+	vs.hold = of
 end
 
 --- A small sign at the idea itself that it arrived.
 local function tell(vs, h, id: string, text: string)
-	local idea = find(vs, id)
-	-- An answer that comes meanwhile says more.
-	vs.told = { id = id, text = text, yours = idea ~= nil and idea.yours, till = words.now() + TOLD_MS }
+	vs.told = { id = id, text = text, till = words.now() + TOLD_MS }
 	h.for_a_while(TOLD_MS)
 end
 
@@ -393,7 +493,7 @@ local function drop(vs, h): { any }
 		chips(vs, "where", "where", function(name)
 			return table.find(vs.where, name) ~= nil
 		end, ui.button("The lead decides", { key = "none", size = "sm", on = #vs.where == 0, actions = { click = "where=" } })),
-		h.write("idea-new", { key = "new", verb = "add", placeholder = "What if …", aria = "A new idea", title = "Drop it in", about = { label = "A new idea. Which project?", act = "adding=" } }),
+		h.write("idea-new", { key = "new", verb = "add", along = true, placeholder = "What if …", aria = "A new idea", title = "Drop it in", about = { label = "A new idea. Which project?", act = "adding=" } }),
 	}
 end
 
@@ -415,64 +515,38 @@ local function learned(vs, h): any
 	return h.fold("ideas-learned", "What your decisions say", { ui.node("col", { key = "in", gap = "sm" }, {
 		ui.node("md", { text = vs.data.learned.text }),
 		words.muted(`The lead reads this before it brings an idea. Written {words.when(vs.data.learned.at)}.`),
-		h.write("ideas-correct", { key = "right", verb = "correct", placeholder = "Not right? Say it here", title = "Correct it" }),
+		h.write("ideas-correct", { key = "right", verb = "correct", along = true, placeholder = "Not right? Say it here", title = "Correct it" }),
 	}) })
 end
 
---- What of them is shown: by project, by how far they are, or one after another for whoever feels like it. Each choice closes it.
-local function show(vs, h): any
-	local there, places = {}, { [""] = true }
-	for _, idea in vs.data.ideas do
-		places[PLACE[idea.stage] or ""] = true
-		for _, name in idea.projects do
-			there[name] = true
-		end
-	end
-	local names, far = { ui.button("All projects", { key = "all", size = "sm", on = vs.project == "", actions = { click = "project=" } }) }, {}
-	for i, name in vs.data.projects do
-		if there[name] or vs.project == name then
-			table.insert(names, ui.button(name, { key = `n{i}`, size = "sm", on = vs.project == name, actions = { click = `project={name}` } }))
-		end
-	end
-	for i, one in PLACES do
-		if places[one[1]] or vs.place == one[1] then
-			table.insert(far, ui.button(one[2], { key = `p{i}`, size = "sm", on = vs.place == one[1], actions = { click = `place={one[1]}` } }))
-		end
-	end
-	return h.pop("show", "Show", words.nodes(
-		ui.node("row", { key = "far", role = "huskyline.chips", gap = "xs", wrap = true }, far),
-		if #names > 2 then ui.node("row", { key = "names", role = "huskyline.chips", gap = "xs", wrap = true }, names) else nil,
-		if #deck_of(vs) > 1 then ui.node("row", { key = "do", role = "huskyline.chips" }, { ui.button("Swipe through them", { key = "through", size = "sm", variant = "quiet", icon = "layers", actions = { click = "through=on" } }) }) else nil
-	))
-end
-
---- One line on top. It scrolls away with the page and is there again as soon as they scroll up.
-local function top(vs, h): any
+--- One line on top: the states with how many are in each, or the search. It scrolls away with the page and is there again as soon as they
+--- scroll up.
+local function top(vs, h, all: { { idea: any, place: string } }): any
 	local finding = vs.finding or h.typed("find-idea") ~= ""
-	local label = if vs.project ~= "" then vs.project else "All"
-	for _, one in PLACES do
-		if one[1] ~= "" and one[1] == vs.place then
-			label = if vs.project ~= "" then `{vs.project} · {one[2]}` else one[2]
+	local role = if vs.back or finding then "huskyline.stay" else "huskyline.top"
+	if finding then
+		return ui.node("row", { key = "top", role = role, gap = "sm", align = "center", justify = "between" }, {
+			ui.node("col", { key = "field", grow = 1, basis = 0 }, { h.field("find-idea", { one = true, icon = "search", placeholder = "Find an idea" }) }),
+			ui.button("", { key = "none", icon = "x", variant = "quiet", title = "Show all again", aria = "Show all again", actions = { click = "finding=" } }),
+		})
+	end
+	local many = {}
+	for _, one in all do
+		many[one.place] = (many[one.place] or 0) + 1
+	end
+	local list = { ui.button(`All {#all}`, { key = "all", size = "sm", on = vs.place == "", actions = { click = "place=" } }) }
+	for _, state in STATES do
+		local place = state[1]
+		if many[place] or vs.place == place then
+			table.insert(list, ui.button(`{state[2]} {many[place] or 0}`, { key = `s-{place}`, size = "sm", on = vs.place == place, actions = { click = `place={place}` } }))
 		end
 	end
-	return ui.node("row", { key = "top", role = if vs.back or finding then "huskyline.stay" else "huskyline.top", gap = "sm", align = "center", justify = "between" }, if finding then {
-		ui.node("col", { key = "field", grow = 1, basis = 0 }, { h.field("find-idea", { one = true, icon = "search", placeholder = "Find an idea" }) }),
-		ui.button("", { key = "none", icon = "x", variant = "quiet", title = "Show all again", aria = "Show all again", actions = { click = "finding=" } }),
-	} else {
-		ui.button(`{label} ▾`, { key = "show", aria = `Shown: {label}. Choose others`, on = vs.project ~= "" or vs.place ~= "", actions = { click = "more=show" } }),
-	})
+	return ui.node("row", { key = "top", role = role }, { ui.node("row", { key = "states", role = "huskyline.states", gap = "xs", align = "center", grow = 1, basis = 0, min = { w = 1 } }, list) })
 end
 
 --- The page came to rest. Up a little brings the line on top back.
-function ideas.scrolled(vs, at: number, whole)
-	if vs.open then
-		local left = whole.content.h - whole.view.h - at
-		vs.far = left > 1.5 * whole.view.h
-		if left < 60 and vs.one and vs.one.id == vs.open and vs.one.talk[1] then
-			vs.read_to = vs.one.talk[#vs.one.talk].at
-		end
-		return
-	end
+function ideas.scrolled(vs, at: number, all)
+	vs.above = all.content.h - all.view.h - at > 40
 	local was = vs.scroll or 0
 	if not vs.open and not vs.through and math.abs(at - was) > 4 then
 		vs.scroll, vs.back = at, at < was and at > 60
@@ -485,25 +559,42 @@ local function overview(vs, h): { any }
 		table.insert(nodes, nothing(h))
 		return nodes
 	end
-	nodes = words.nodes(about.sentence("ideas"), top(vs, h))
+	nodes = words.nodes(about.sentence("ideas"), top(vs, h, wall_of(vs)))
 	local find = wanted(h)
-	local shown, over = {}, { later = {}, no = {} }
-	for _, idea in wall_of(vs, find) do
-		-- Whoever looks for something, or for just these, sees them at once.
-		table.insert(if over[idea.stage] and not find and vs.place == "" then over[idea.stage] else shown, idea)
+	local groups = {}
+	for _, one in wall_of(vs, find) do
+		groups[one.place] = groups[one.place] or {}
+		table.insert(groups[one.place], one.idea)
 	end
-	if #shown > 0 then
-		table.insert(nodes, wall(vs, h, "wall", shown))
-	elseif find then
-		table.insert(nodes, words.muted("No idea says that."))
-	elseif #over.later + #over.no == 0 then
-		table.insert(nodes, words.muted("Nothing stands here."))
-	end
-	for _, group in FOLDED do
-		local list = over[group[1]]
-		if #list > 0 then
-			table.insert(nodes, h.fold(`ideas-{group[1]}`, `{group[2]} · {#list}`, { wall(vs, h, "list", list) }))
+	local some = false
+	-- A search looks through all of them, whatever is chosen.
+	if vs.place ~= "" and not find then
+		some = groups[vs.place] ~= nil
+		if some then
+			table.insert(nodes, wall(vs, h, "wall", groups[vs.place]))
 		end
+		groups = {}
+	end
+	for _, state in STATES do
+		local place, list = state[1], groups[state[1]]
+		if not list then
+			continue
+		end
+		some = true
+		if OVER[place] and not find then
+			table.insert(nodes, h.fold(`ideas-{place}`, `{state[2]} · {#list}`, { wall(vs, h, "list", list) }))
+		else
+			table.insert(nodes, ui.node("col", { key = `in-{place}`, gap = "sm" }, {
+				ui.node("row", { key = "head", gap = "sm", align = "center", justify = "between" }, words.nodes(
+					ui.node("text", { key = "name", spans = { ui.span(state[2], "strong") } }),
+					if place == "new" and #deck_of(vs) > 1 then ui.button("One by one", { key = "through", size = "sm", variant = "quiet", icon = "arrow-right", actions = { click = "through=on" } }) else nil
+				)),
+				wall(vs, h, "wall", list),
+			}))
+		end
+	end
+	if not some then
+		table.insert(nodes, words.muted(if find then "No idea says that." else "Nothing stands here."))
 	end
 	if vs.data.learned and not find then
 		table.insert(nodes, learned(vs, h))
@@ -620,21 +711,28 @@ local function map(h, one): any
 	return ui.node("col", { key = "map", role = "huskyline.map", gap = "none" }, nodes)
 end
 
-local function talk(vs, h, one): any
+local function talk(vs, h, one): { any }
 	local nodes = { ui.rule("The talk") }
 	if #one.talk == 0 then
 		table.insert(nodes, words.muted("Nothing was said yet. Write below, or tap Comment at any part."))
 	end
 	local since = vs.since[one.id] or one.seenAt
 	local before
-	for _, t in one.talk do
+	local skipped = math.max(0, #one.talk - vs.tail)
+	if skipped > 0 then
+		table.insert(nodes, ui.node("row", { key = "earlier", justify = "center" }, { ui.button(`{skipped} earlier`, { key = "more", size = "sm", variant = "quiet", icon = "arrow-up", actions = { click = "older" } }) }))
+	end
+	for i, t in one.talk do
+		if i <= skipped then
+			continue
+		end
 		local you = t.by == "owner"
 		local new = not you and t.at > since
 		table.insert(nodes, ui.node("message", {
 			key = t.id, side = if you then "end" else "start", author = if you then "You" else "Lead", time = words.when(t.at), continued = before == t.by, status = if new then "New" else nil,
 		}, {
 			-- A tap on what was said offers to make an idea of it.
-			ui.node("col", { key = "said", role = "huskyline.said", gap = "xs", actions = { click = `message={t.id}` } }, words.nodes(if t.about then words.muted(`About: {t.about.label}`) else nil, if you then words.plain(t.text) else h.said(t.text))),
+			ui.node("col", { key = "said", role = "huskyline.said", gap = "xs", actions = { click = `message={t.id}` } }, words.nodes(if t.about then words.muted(`About: {t.about.label}`) else nil, if you then h.mine(t.text) else h.said(t.text))),
 		}))
 		if one.asked == t.id and vs.notyet ~= t.id then
 			table.insert(nodes, ui.node("row", { key = `ask-{t.id}`, gap = "sm", wrap = true }, {
@@ -661,15 +759,15 @@ local function talk(vs, h, one): any
 	end
 	table.insert(nodes, h.posted(`idea-{one.id}`, function(text)
 		local last = one.talk[#one.talk]
-		return last ~= nil and (last.text == text or (one.talk[#one.talk - 1] or last).text == text)
+		return last ~= nil and (words.has(last.text, text) or words.has((one.talk[#one.talk - 1] or last).text, text))
 	end))
 	if one.waits then
 		table.insert(nodes, ui.node("shimmer", { key = "waits", text = "The lead is on it…" }))
 	end
-	return ui.node("col", { key = "talk", gap = "sm" }, nodes)
+	return nodes
 end
 
-local function changed(vs, one, wide: boolean): any
+local function changed(vs, h, one): any
 	local since = vs.since[one.id] or one.seenAt
 	local new = {}
 	for _, c in one.changes do
@@ -681,13 +779,13 @@ local function changed(vs, one, wide: boolean): any
 	for _, t in one.talk do
 		answers += if t.by == "lead" and t.at > since then 1 else 0
 	end
-	if (#new == 0 and answers == 0) or since == 0 then
+	if (#new == 0 and (answers == 0 or not vs.whole)) or since == 0 then
 		return nil
 	end
 	return ui.node("row", { key = "changed", role = "huskyline.changed", gap = "sm", align = "start", wrap = true }, words.nodes(
 		ui.node("icon", { name = "sparkle", tone = "accent" }),
 		ui.node("col", { key = "text", grow = 1, basis = 0, min = { w = "20ch" } }, { if #new > 0 then ui.text({ ui.span("Since you last looked: ", "muted"), ui.span(table.concat(new, " ")) }) else words.muted("The lead has answered.") }),
-		if answers > 0 and not wide then ui.button("Read the answer", { key = "answer", size = "sm", actions = { click = "talk" } }) else nil
+		if answers > 0 and vs.whole and not h.wide then ui.button("Read the answer", { key = "answer", size = "sm", actions = { click = "talk" } }) else nil
 	))
 end
 
@@ -748,12 +846,17 @@ local function document(vs, h, one): { any }
 			return table.find(one.projects, name) ~= nil
 		end, ui.button("All projects", { key = "all", size = "sm", on = one.projects[1] == ALL, actions = { click = `of={ALL}` } })))
 	end
-	add(changed(vs, one, h.wide))
+	add(changed(vs, h, one))
 	add(way(one, true))
 	if one.going and not old then
 		add(under_way(vs, h, one))
 	elseif one.covers and not old then
 		add(words.muted(`Your Go covered: {one.covers}`))
+	end
+	if one.subject and SUBJECTS then
+		add(ui.node("col", { key = "goes-on", gap = "xs" }, words.nodes(words.muted("It goes on as a subject, with all that was said here"), h.card(one.subject))))
+	elseif one.going and SUBJECTS and not old then
+		add(ui.node("row", { key = "goes-on" }, { ui.button("Make it a subject", { key = "subject", size = "sm", icon = "layers", busy = vs.busy.subject, title = BECOMES, actions = { click = h.tap("subject", one.id) } }) }))
 	end
 	if one.line ~= "" and #one.requests == 0 then
 		add(words.muted(one.line))
@@ -768,9 +871,9 @@ local function document(vs, h, one): { any }
 		add(ui.node("card", { key = "outcome", tone = if one.outcome.kept == "yes" then "success" elseif one.outcome.kept == "no" then "warning" else nil }, { ui.node("col", { key = "in", gap = "xs" }, { words.plain(one.outcome.says, "strong"), words.plain(one.outcome.text) }) }))
 	end
 	if one.brief ~= "" then
-		add(words.plain(one.brief))
+		add(words.plain(words.unmarked(one.brief)))
 	elseif one.words[1] then
-		add(words.plain(`“{one.words[1].text}”`))
+		add(h.mine(one.words[1].text))
 	end
 	if one.cover then
 		add(ui.node("md", { key = "cover", role = "huskyline.figure", text = one.cover }))
@@ -831,56 +934,106 @@ local function document(vs, h, one): { any }
 	return nodes
 end
 
+--- Above a talk they are in: what it is about and how it stands, in a few lines.
+local function short(vs, h, one): { any }
+	return words.nodes(
+		ui.node("text", { key = "title", role = "huskyline.big", spans = { ui.span(one.title, "title") }, lines = 3 }),
+		changed(vs, h, one),
+		if one.going then under_way(vs, h, one) else nil,
+		if one.brief ~= "" then ui.node("text", { key = "brief", spans = { ui.span(words.unmarked(one.brief)) }, lines = 3 }) else nil,
+		if one.stage == "later" or one.stage == "no" then choices(vs, h, one) else nil,
+		ui.node("row", { key = "whole" }, { ui.button("The idea", { key = "show", icon = "chevron-down", title = "How it works, its pictures and its questions", actions = { click = "whole" } }) })
+	)
+end
+
 local function page(vs, h): { any }
-	local back = ui.node("row", { key = "back-row", role = "huskyline.stay" }, { ui.button("Ideas", { key = "back", icon = "arrow-left", variant = "quiet", actions = { click = h.tap("close") } }) })
 	local one = vs.one
 	if not one or one.id ~= vs.open then
-		return { back, ui.node("skeleton", { key = "wait", shape = "rows", rows = 5 }) }
+		return { ui.node("skeleton", { key = "wait", shape = "rows", rows = 5 }) }
 	end
-	local doc = document(vs, h, one)
+	-- Beside each other the two are laid out anew: the talk stays where it was, at its newest.
+	if vs.was_wide ~= nil and vs.was_wide ~= h.wide and not vs.whole and not vs.above then
+		h.to_end()
+	end
+	vs.was_wide = h.wide
+	local whole = vs.whole or one.version ~= nil
+	local doc = if whole then document(vs, h, one) else short(vs, h, one)
 	if h.wide then
-		return { back, ui.node("row", { key = "two", gap = "lg", align = "start" }, {
-			ui.node("col", { key = "doc", gap = "md", grow = 3, basis = 0, max = { w = "80ch" } }, doc),
-			ui.node("col", { key = "beside", grow = 2, basis = 0, max = { w = "60ch" } }, { talk(vs, h, one) }),
+		return { ui.node("row", { key = "two", gap = "lg", align = "start" }, {
+			ui.node("col", { key = "doc", role = if whole then nil else "huskyline.beside.talk", gap = "md", grow = if whole then 3 else 2, basis = 0, max = { w = "80ch" } }, doc),
+			ui.node("col", { key = "beside", grow = if whole then 2 else 3, basis = 0, max = { w = "60ch" } }, { ui.node("col", { key = "talk", gap = "sm" }, talk(vs, h, one)) }),
 		}) }
 	end
-	table.insert(doc, talk(vs, h, one))
-	return { back, ui.node("col", { key = "doc", gap = "md", max = { w = "80ch" } }, doc) }
+	-- Each message is a part of the page of its own: Tern counts those below that are new.
+	local nodes = talk(vs, h, one)
+	table.insert(nodes, 1, ui.node("col", { key = "doc", gap = "md", max = { w = "80ch" } }, doc))
+	return nodes
+end
+
+--- Over the page and not in it, so that it is there however far down the talk they are.
+function ideas.way_back(vs, h): any?
+	return if vs.open then ui.node("row", { key = "back-row" }, { ui.button("Ideas", { key = "back", icon = "arrow-left", variant = "quiet", actions = { click = h.tap("close") } }) }) else nil
+end
+
+--- A page with a talk has Tern's arrow to what is newest. "end": it also opens there and stays there.
+function ideas.talks(vs): string?
+	local one = vs.one
+	if not vs.open or not one or one.id ~= vs.open or one.version or not one.talk[1] then
+		return nil
+	end
+	return if vs.loose then "loose" else "end"
 end
 
 function ideas.view(vs, h): { any }
-	return if vs.open then { ui.node("col", { key = "idea", gap = "md" }, page(vs, h)) } elseif vs.through then through(vs, h) else overview(vs, h)
+	return if vs.open and h.wide then { ui.node("col", { key = "idea", gap = "md" }, page(vs, h)) } elseif vs.open then page(vs, h) elseif vs.through then through(vs, h) else overview(vs, h)
 end
 
---- What they can do with one from the wall, beside what stands on it: decide, pass it on, put it under another project.
+--- Where one from the wall goes, and folded below it what else they can do with it.
 function ideas.pop(vs, h): any
-	if vs.more == "show" then
-		return show(vs, h)
-	end
 	local idea = find(vs, vs.more)
 	if not idea then
 		return h.pop("more", "This idea is gone", {})
 	end
+	local taps = {}
+	for i, to in goes(idea) do
+		taps[i] = ui.button(to.label, {
+			key = to.verb, icon = to.icon, variant = if to.verb == "yes" then "primary" else nil, on = to.verb == "later" and vs.times == idea.id, busy = vs.busy[to.verb], disabled = deciding(vs),
+			actions = { click = if to.verb == "later" then `times={idea.id}` else h.tap(to.verb, idea.id) },
+		})
+	end
+	local function quiet(key: string, node: any): any
+		return ui.node("row", { key = key, role = "huskyline.chips" }, { node })
+	end
 	return h.pop("more", idea.title, words.nodes(
-		choices(vs, h, idea),
-		if #idea.requests == 0 then ui.node("col", { key = "which", gap = "xs" }, { words.muted("It belongs to"), chips(vs, "projects", "of", function(name)
-			return table.find(idea.projects, name) ~= nil
-		end, ui.button("All projects", { key = "all", size = "sm", on = idea.projects[1] == ALL, actions = { click = `of={ALL}` } })) }) else nil,
-		ui.node("row", { key = "spark", role = "huskyline.chips" }, { h.raising("spark", `{idea.id}-t-all`, nil, SPARK, { size = "sm", variant = "quiet", icon = "sparkle" }) }),
-		ui.node("row", { key = "do", role = "huskyline.chips" }, { ui.button("Copy the text, to send it to someone", { key = "copy", size = "sm", variant = "quiet", actions = { click = `copy={idea.id}` } }) })
+		if #taps > 0 then ui.node("row", { key = "goes", role = "huskyline.goes", gap = "sm", wrap = true }, taps) else nil,
+		times(vs, h, idea),
+		undoing(vs, h, idea),
+		h.fold(`idea-more-{idea.id}`, "More", { ui.node("col", { key = "in", gap = "sm" }, words.nodes(
+			if #idea.requests == 0 then ui.node("col", { key = "which", gap = "xs" }, { words.muted("It belongs to"), chips(vs, "projects", "of", function(name)
+				return table.find(idea.projects, name) ~= nil
+			end, ui.button("All projects", { key = "all", size = "sm", on = idea.projects[1] == ALL, actions = { click = `of={ALL}` } })) }) else nil,
+			if idea.stage == "new" or idea.stage == "talking" then quiet("tell", ui.button(ACTS.more, { size = "sm", variant = "quiet", icon = "message", busy = vs.busy.more, disabled = deciding(vs) or idea.waits, actions = { click = h.tap("more", idea.id) } })) else nil,
+			quiet("spark", h.raising("spark", `{idea.id}-t-all`, nil, SPARK, { size = "sm", variant = "quiet", icon = "sparkle" })),
+			if SUBJECTS and not idea.subject then ui.node("col", { key = "becomes", gap = "xs" }, {
+				quiet("subject", ui.button("Make it a subject", { key = "subject", size = "sm", variant = "quiet", icon = "layers", busy = vs.busy.subject, actions = { click = h.tap("subject", idea.id) } })),
+				words.muted(BECOMES),
+			}) else nil,
+			quiet("do", ui.button("Copy the text, to send it to someone", { key = "copy", size = "sm", variant = "quiet", icon = "copy", actions = { click = `copy={idea.id}` } })),
+			quiet("like", ui.button(if idea.loved then "♥ Liked" else "♡ Like", { key = "love", size = "sm", variant = "quiet", on = idea.loved == true, title = "It decides nothing. The lead hears what you like", actions = { click = h.tap("love", idea.id) } }))
+		)) })
 	))
 end
 
-local SAID = { yes = "You said go:", later = "Put off:", no = "Put away:", back = "It is back:" }
+--- Where it went, in the word of its group.
+local SAID = { yes = "Now in Being built:", later = "Now in Later:", done = "Now in Done:", no = "Now in No thanks:", back = "Taken up again:" }
 
 --- What they have just chosen: what a Go covers, Undo as long as nobody was told, and why, for one tap nobody has to make.
 local function made(vs, h): any?
-	local m = chosen(vs, h, not vs.through)
+	local m = chosen(vs, h)
 	if not m then
 		return nil
 	end
 	if not chosen(vs, h, true) then
-		-- Where no card of it is in sight, the small one stands here.
 		return ui.node("row", { key = "made", justify = "end" }, { ui.button("Undo", { size = "sm", icon = "undo", busy = vs.busy.undo, actions = { click = h.tap("take_back", m.id) } }) })
 	end
 	local list = {}
@@ -908,7 +1061,7 @@ local function sparking(vs, h): any
 		n += 1
 	end
 	local along = if spark.about then `“{spark.label}”` elseif not spark.talk then "the whole talk" elseif n == 1 then "one message" else `{n} messages`
-	return h.write(`spark-{spark.id}`, { key = "spark", verb = "spark", arg = spark.id, placeholder = "What is the other idea?", about = { label = `A new idea. Goes along: {along}`, act = "spark=" } })
+	return h.write(`spark-{spark.id}`, { key = "spark", verb = "spark", arg = spark.id, along = true, placeholder = "What is the other idea?", about = { label = `A new idea. Goes along: {along}`, act = "spark=" } })
 end
 
 --- One question after it, about the one it came from. No answer is one as well.
@@ -936,12 +1089,7 @@ function ideas.foot(vs, h): any?
 	if not one or one.id ~= vs.open or vs.spark then
 		return nil
 	end
-	local last = one.talk[#one.talk]
-	local newer = vs.far and last and last.by == "lead" and last.at > (vs.read_to or vs.since[one.id] or one.seenAt)
-	return ui.node("row", { key = "ways", role = "huskyline.ways", gap = "xs", align = "center", justify = "between" }, words.nodes(
-		h.raising("spark", `{one.id}-t-all`, nil, if newer then "Another idea" else SPARK, { size = "sm", variant = "quiet", icon = "sparkle", title = SPARK }),
-		if newer then ui.button("New below", { key = "newest", size = "sm", icon = "arrow-down", title = "To the newest", aria = "To the newest", actions = { click = "newest" } }) else nil
-	))
+	return ui.node("row", { key = "ways", role = "huskyline.ways", gap = "xs", align = "center" }, { h.raising("spark", `{one.id}-t-all`, nil, SPARK, { size = "sm", variant = "quiet", icon = "sparkle" }) })
 end
 
 function ideas.dock(vs, h): { any }
@@ -959,7 +1107,7 @@ function ideas.dock(vs, h): { any }
 		table.insert(nodes, 1, h.raising("adding", "on", if round then "huskyline.new.round" else "huskyline.new", if round then "" else "New idea", { icon = "plus", title = "New idea", aria = "New idea" }))
 	end
 	local idea = if vs.open or h.wide or not vs.through then nil else find(vs, vs.at)
-	if idea and idea.forYou and mine(vs, idea) then
+	if idea and idea.forYou then
 		table.insert(nodes, choices(vs, h, idea))
 	end
 	local one = vs.open and vs.one
@@ -967,7 +1115,7 @@ function ideas.dock(vs, h): { any }
 		if one.stage == "new" or one.stage == "talking" then
 			table.insert(nodes, choices(vs, h, one, true))
 		end
-		table.insert(nodes, h.write(`idea-{one.id}`, { key = "say", verb = "say", arg = one.id, placeholder = "Say what you think", talk = true, about = if vs.about then { label = `About: {vs.about.label}`, act = "about=" } else nil }))
+		table.insert(nodes, h.write(`idea-{one.id}`, { key = "say", verb = "say", arg = one.id, placeholder = "Say what you think", talk = true, along = true, about = if vs.about then { label = `About: {vs.about.label}`, act = "about=" } else nil }))
 	end
 	return nodes
 end
@@ -975,11 +1123,13 @@ end
 --- A choice, with Undo. What stands in the field of the open idea goes along as their words. The next one comes up by itself.
 local function choose(vs, h, name: string, id: string, body: any)
 	local field = `idea-{id}`
-	local text = if vs.open == id and name ~= "more" and name ~= "back" then h.typed(field) else ""
+	local takes = vs.open == id and name ~= "more" and name ~= "back"
+	local text, files = if takes then h.typed(field) else "", if takes then h.chosen_files(field) else {}
 	h.stop_typing()
-	hold(vs)
-	vs.sparked = nil
+	-- It goes where they sent it, and the others close up.
+	vs.hold, vs.sparked = nil, nil
 	body.id = id
+	body.along = if takes then h.going(field) else nil
 	if text ~= "" then
 		body.text, body.about = text, vs.about and vs.about.of
 	end
@@ -989,6 +1139,9 @@ local function choose(vs, h, name: string, id: string, body: any)
 		local idea = find(vs, id)
 		if idea then
 			idea.forYou = false
+			if name ~= "more" then
+				idea.stage, idea.yours = if name == "done" then "live" elseif name == "back" then "talking" else name, false
+			end
 		end
 		if text ~= "" then
 			vs.about = nil
@@ -1008,7 +1161,7 @@ local function choose(vs, h, name: string, id: string, body: any)
 			-- What happens now stands on top.
 			h.to_top()
 		end
-		vs.made = { id = id, to = name, title = idea and idea.title or "", covers = result.covers, at = words.now(), till = words.now() + (result.undo or 0), text = text, why = text ~= "" or body.asked ~= nil }
+		vs.made = { id = id, to = name, title = idea and idea.title or "", covers = result.covers, at = words.now(), till = words.now() + (result.undo or 0), text = text, files = files, why = text ~= "" or body.asked ~= nil }
 		h.for_a_while(h.sign_ms)
 		h.for_a_while(result.undo or 0)
 	end)
@@ -1022,6 +1175,9 @@ local function undo(vs, h, id: string)
 		if was and was.id == id and was.text ~= "" and h.typed(`idea-{id}`) == "" then
 			h.type(`idea-{id}`, was.text)
 		end
+		if was and was.id == id then
+			h.bring_back(`idea-{id}`, was.files)
+		end
 	end)
 end
 
@@ -1030,7 +1186,6 @@ function ideas.tap(vs, h, verb: string, arg: string)
 		if not vs.open and not vs.through then
 			hold(vs)
 		end
-		vs.saying = nil
 		open(vs, h, arg)
 		read(vs, h, arg, true)
 	elseif verb == "close" then
@@ -1051,9 +1206,8 @@ function ideas.tap(vs, h, verb: string, arg: string)
 			if made.joined then
 				h.toast("success", `It belongs to “{made.joined}”, so it went there.`)
 			else
-				vs.hold, vs.fresh, vs.place, vs.project = nil, made.id, "", ""
-				tell(vs, h, made.id, "It is in. The lead looks at it now")
-				h.to_top()
+				vs.hold = nil
+				h.toast("success", "It is in, under New. The lead looks at it now.")
 			end
 			h.reload("ideas")
 		end)
@@ -1063,17 +1217,10 @@ function ideas.tap(vs, h, verb: string, arg: string)
 		h.post(`idea-{arg}`, "/ideas/say", function(text)
 			return { id = arg, text = text, about = about and about.of }
 		end, function()
-			if vs.open then
-				read(vs, h, arg, false)
-			else
-				vs.saying = nil
-				h.stop_typing()
-				tell(vs, h, arg, "Got it. The lead looks into it")
-				h.reload("ideas")
-			end
+			read(vs, h, arg, false)
 		end, about and about.label)
 	elseif verb == "later" then
-		local id, at = string.match(arg, "^([^|]+)|(.*)$")
+		local id, at = string.match(arg, "^([^|]+)|?(.*)$")
 		choose(vs, h, "later", id, { ["until"] = if at ~= "" then at else nil })
 	elseif verb == "spark" and vs.spark then
 		local spark = vs.spark
@@ -1086,14 +1233,14 @@ function ideas.tap(vs, h, verb: string, arg: string)
 		end, function(made)
 			h.stop_typing()
 			vs.spark, vs.message = nil, nil
-			vs.fresh, vs.sparked = made.id, { id = arg, became = made.id, title = made.title, till = words.now() + ASK_MS }
+			vs.sparked = { id = arg, became = made.id, title = made.title, till = words.now() + ASK_MS }
 			h.for_a_while(ASK_MS)
 			h.reload("ideas")
 		end)
 	elseif verb == "split" then
 		local id, offer = string.match(arg, "^([^|]+)|(.*)$")
 		send(vs, h, "spark", { id = id, offered = offer }, function(made)
-			vs.fresh, vs.sparked = made.id, { id = id, became = made.id, title = made.title, till = words.now() + ASK_MS }
+			vs.sparked = { id = id, became = made.id, title = made.title, till = words.now() + ASK_MS }
 			h.for_a_while(ASK_MS)
 		end)
 	elseif verb == "stop" then
@@ -1107,8 +1254,14 @@ function ideas.tap(vs, h, verb: string, arg: string)
 		choose(vs, h, "yes", id, { asked = question })
 	elseif verb == "take_back" then
 		undo(vs, h, arg)
-	elseif verb == "yes" or verb == "no" or verb == "more" or verb == "back" then
+	elseif verb == "yes" or verb == "no" or verb == "done" or verb == "more" or verb == "back" then
 		choose(vs, h, verb, arg, {})
+	elseif verb == "subject" then
+		send(vs, h, "subject", { id = arg }, function(made)
+			h.close_pop()
+			h.reload("subjects", true)
+			h.open_thing(made.subject)
+		end)
 	elseif verb == "love" then
 		local idea = find(vs, arg)
 		if idea then
@@ -1182,7 +1335,7 @@ end
 
 --- They went to another tab.
 function ideas.leave(vs)
-	vs.sparked = nil
+	vs.sparked, vs.hold = nil, nil
 	if vs.made then
 		vs.made.at = 0
 	end
@@ -1199,9 +1352,8 @@ function ideas.act(vs, h, act: string, value: string)
 	elseif act == "through" then
 		vs.through, vs.times, vs.way = value == "on", nil, "next"
 		h.close_pop()
-	elseif act == "place" or act == "project" then
-		vs[act], vs.hold = value, nil
-		h.close_pop()
+	elseif act == "place" then
+		vs.place, vs.hold = value, nil
 		h.to_top()
 	elseif act == "finding" then
 		vs.finding = value == "on"
@@ -1214,14 +1366,6 @@ function ideas.act(vs, h, act: string, value: string)
 		vs.adding = value == "on"
 		if vs.adding then
 			h.start_typing("idea-new", "dock.new.row.field-idea-new")
-		else
-			h.stop_typing()
-		end
-	elseif act == "saying" then
-		vs.saying, vs.about = if vs.saying == value then nil else value, nil
-		if vs.saying then
-			hold(vs)
-			h.start_typing(`idea-{value}`, `wall.{value}.all.write.row.field-idea-{value}`)
 		else
 			h.stop_typing()
 		end
@@ -1241,7 +1385,7 @@ function ideas.act(vs, h, act: string, value: string)
 		-- The idea, and what of it goes along: all of the talk, one message, or one part.
 		local id, kind, which = string.match(value, "^(i%-%x+)%-(%a)%-(.+)$")
 		if id then
-			vs.spark, vs.sparked, vs.about, vs.saying, vs.message = { id = id }, nil, nil, nil, nil
+			vs.spark, vs.sparked, vs.about, vs.message = { id = id }, nil, nil, nil
 			if kind == "m" then
 				vs.spark.talk = { [which] = true }
 			elseif kind == "s" then
@@ -1265,8 +1409,11 @@ function ideas.act(vs, h, act: string, value: string)
 		end
 		of[value] = if of[value] then nil else true
 		vs.spark.talk, vs.spark.about = of, nil
-	elseif act == "newest" then
-		h.to_newest()
+	elseif act == "older" then
+		vs.tail += MORE
+	elseif act == "whole" then
+		vs.whole = true
+		h.to_top()
 	elseif act == "more" then
 		vs.more, vs.times = value, nil
 		h.show_pop("view")
@@ -1307,7 +1454,7 @@ function ideas.act(vs, h, act: string, value: string)
 			vs.about = { of = { [kind] = id }, label = label }
 		end
 	elseif act == "talk" and vs.one then
-		h.reveal(`main.ideas-in-{vs.open}.idea.doc.talk`)
+		h.to_newest()
 	elseif act == "pen" then
 		vs.pen, vs.drawn = if vs.pen == value then nil else value, nil
 	elseif act == "version" then

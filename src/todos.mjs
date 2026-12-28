@@ -144,9 +144,9 @@ export const change = ({file, line, raw, done, details}, backups) => edit(file, 
 
 /**
  * Numbers are how the owner refers to items, so a new one is never a number that was used before. A list whose numbers mean
- * something else, such as tickets, passes its own `number`, or null for none.
+ * something else, such as tickets, passes its own `number`, or null for none. `notes` are lines that stand below it.
  */
-export const add = async ({file, section, text, forLead, number: given}, backups) => {
+export const add = async ({file, section, text, forLead, number: given, notes = []}, backups) => {
   const words = text.replace(/\s+/g, ' ').trim();
   if (!words) throw new Error('Write something first');
   const title = forLead && !FOR_LEAD.test(words) ? `lead: ${words}` : words;
@@ -167,7 +167,7 @@ export const add = async ({file, section, text, forLead, number: given}, backups
       number = Math.max(0, ...inSection) + 1;
       while (used.includes(number)) number++;
     }
-    lines.splice(end, 0, `${number ? `${number}. ` : ''}-[] ${title}`);
+    lines.splice(end, 0, `${number ? `${number}. ` : ''}-[] ${title}`, ...notes.map(n => `   ${n}`));
     return {text: lines.join('\n'), result: {number}};
   });
 };

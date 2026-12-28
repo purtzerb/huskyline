@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {basename, dirname, join} from 'node:path';
 import test from 'node:test';
 import {openLine} from '../src/chat-link.mjs';
 import {findIn} from '../src/chat-find.mjs';
+import {createPictures} from '../src/chat-pictures.mjs';
 import {createChatWindow} from '../src/chat-window.mjs';
 import {typedTurns} from '../src/own-words.mjs';
 import {handedOver, isListening, sendToLead, takeMessages} from '../src/talk.mjs';
@@ -161,9 +162,9 @@ test('any file goes along: from the phone, and dropped or pasted as paths of thi
   assert.equal(said[0], 200);
   writeFileSync(join(home, 'two words.csv'), 'a,b');
   writeFileSync(join(home, "it's.zip"), 'PK');
-  assert.deepEqual(await attach({text: '/etc is a folder'}), {added: 0});
-  assert.deepEqual(await attach({text: `${home}/none.txt`}), {added: 0});
-  assert.deepEqual(await attach({text: `${home}/two\\ words.csv ${home}/it\\'s.zip `}), {added: 2});
+  assert.deepEqual(await attach({text: '/etc is a folder'}), {added: 0, words: true});
+  assert.deepEqual(await attach({text: `${home}/none.txt`}), {added: 0, words: true});
+  assert.deepEqual(await attach({text: `${home}/two\\ words.csv ${home}/it\\'s.zip `}), {added: 2, words: false});
   const {draft} = await view();
   assert.deepEqual(draft.map(d => [d.name, d.kind, readFileSync(d.file, 'utf8')]), [['The plan 1.pdf', 'pdf', '%PDF-1.7'], ['two words.csv', 'text', 'a,b'], ["it's.zip", undefined, 'PK']]);
   assert.ok(draft.every(d => dirname(d.file) === join(home, 'chat-pictures')));
@@ -174,6 +175,27 @@ test('any file goes along: from the phone, and dropped or pasted as paths of thi
   assert.deepEqual(mine.files.map(f => f.path), draft.map(d => d.file));
   await assert.rejects(window.taps.open({id: '/etc/hosts'}), /not in the talk/);
   assert.match((await window.taps.open({id: mine.files[0].path})).at, /\/chat-file\/[0-9a-f]{32}$/);
+});
+
+test('a picture goes along by its path in the words, and from the clipboard', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'huskyline-pictures-'));
+  t.after(() => rmSync(folder, {recursive: true, force: true}));
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const shot = join(folder, 'Screenshot 2027-01-05 at 8.49.12\u202fAM.png');
+  writeFileSync(shot, png);
+  writeFileSync(join(folder, 'notes.txt'), 'x');
+  const added = [];
+  let copied = true;
+  const pictures = createPictures({folder: join(folder, 'taken'), add: async one => void added.push(one.name), tool: async (command, args) => {
+    if (copied) writeFileSync(args.at(-1), png);
+    return copied ? 'yes\n' : '\n';
+  }});
+  assert.deepEqual(await pictures.attach(shot.replaceAll(' ', '\\ ')), {added: 1, words: false});
+  assert.deepEqual(await pictures.attach(`Is ${shot} right? See ${folder}/notes.txt and ${folder}/none.png`), {added: 1, words: true});
+  assert.deepEqual(await pictures.attach(''), {added: 1});
+  copied = false;
+  assert.deepEqual(await pictures.attach(''), {added: 0});
+  assert.deepEqual(added, [basename(shot), basename(shot), 'Pasted picture.png']);
 });
 
 test('Stop is for the turn they saw, and what the lead has not read can be taken back', async t => {

@@ -504,6 +504,42 @@ test('a release is on the list whoever runs it, and how it ended comes from the 
   assert.deepEqual(await state(), {'App update': 'broke', 'API release': 'done', 'Jobs release': 'broke'});
 });
 
+test('a failed release is settled by a later one of its kind on the same or a later commit, and by no other', async t => {
+  const w = world(t, {});
+  const work = w.make();
+  w.chat();
+  const repo = join(w.root, 'repo');
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {encoding: 'utf8'}).trim();
+  mkdirSync(repo);
+  git('init', '-qb', 'main');
+  const commit = name => {
+    writeFileSync(join(repo, name), name);
+    git('add', name);
+    git('commit', '-qm', name);
+    return git('rev-parse', 'HEAD');
+  };
+  const [first, second] = [commit('a'), commit('b')];
+  const ended = join(w.root, 'data/heavy-ended');
+  mkdirSync(ended, {recursive: true});
+  let n = 0;
+  const release = async (what, same, at, code) => {
+    const name = `${++n}-1.json`;
+    w.minute = n;
+    w.tickets = [{name, kind: 'release', what, at: w.now(), chat: 'lead-1', cwd: repo, startedAt: w.now(), run: {same, repo: join(repo, '.git'), commit: at}}];
+    await work.look();
+    writeFileSync(join(ended, name), JSON.stringify({code}));
+    w.tickets = [];
+    await work.look();
+  };
+  await release('Staging', 'staging', second, 1);
+  await release('Older staging', 'staging', first, 0);
+  await release('Production', 'prod', second, 0);
+  const states = async () => Object.fromEntries((await work.items()).map(i => [i.what, i.state]));
+  assert.equal((await states()).Staging, 'broke', 'neither an earlier commit nor another kind makes up for it');
+  await release('Staging again', 'staging', second, 0);
+  assert.equal((await states()).Staging, 'done');
+});
+
 test('another message to an agent does not take the place of the word that waits for it', async t => {
   const w = world(t);
   const chat = w.chat();

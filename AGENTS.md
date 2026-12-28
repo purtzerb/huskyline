@@ -5,6 +5,7 @@ Read [docs/index.md](docs/index.md) first: it says which page answers what.
 ## Commands
 
 - `npm test`: everything. One file: `node --test test/tasks.test.mjs`. Tests that time real pictures are in `test/alone` and run after the rest.
+  The tests of the panes start a Tern of their own without a window. They pass with Tern 1.0.5; with 1.0.1 one of them often fails.
 - A server of your own, away from the one in use: set `HUSKYLINE_PORT`, `HUSKYLINE_DATA` and `HUSKYLINE_HOME`, then `node src/server.mjs`.
   With any of them set, no routine runs and nothing is tidied.
 

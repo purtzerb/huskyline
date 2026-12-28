@@ -90,7 +90,7 @@ export const FAKE = {
   requests: {
     projects: [{name: 'Walnut', open: 6}, {name: 'ORB', open: 1}, {name: 'Personal', open: 0}, {name: 'Misc', open: 1}],
     open: [
-      {id: 'r-000001', title: 'The map opens faster', project: 'Walnut', state: 'built', label: 'Being built', line: 'Built; the test on both phones comes next.', place: 1, at: NOW - 3 * HOUR, since: NOW - 3 * HOUR, urgent: true, later: false, unseen: false, over: false, words: [{at: NOW - 3 * HOUR, text: 'the map takes forever to open, any way we can speed that up?'}, {at: NOW - HOUR, text: 'still slow on my phone'}], steps: [{text: 'Finding out why the map opens slowly.', state: 'done', at: NOW - 2 * HOUR, work: 'w-000009'}, {text: 'Making the map open faster.', state: 'It runs the tests.', at: NOW - HOUR, work: 'w-000001'}]},
+      {id: 'r-000001', title: 'The map opens faster', project: 'Walnut', state: 'built', label: 'Being built', line: 'Built; the test on both phones comes next.', place: 1, at: NOW - 3 * HOUR, since: NOW - 3 * HOUR, urgent: true, later: false, unseen: false, over: false, words: [{at: NOW - 3 * HOUR, text: 'the map opens slowly, please make it faster'}, {at: NOW - HOUR, text: 'still slow on my phone'}], steps: [{text: 'Finding out why the map opens slowly.', state: 'done', at: NOW - 2 * HOUR, work: 'w-000009'}, {text: 'Making the map open faster.', state: 'It runs the tests.', at: NOW - HOUR, work: 'w-000001'}]},
       {id: 'r-000002', title: 'Larger pictures on the visit page', project: 'Walnut', state: 'look', label: 'Ready to look at', line: 'The pictures fill the page now.', at: NOW - 5 * HOUR, since: NOW - 20 * MINUTE, urgent: false, later: false, unseen: true, over: true, words: [{at: NOW - 5 * HOUR, text: 'make the pictures bigger on the visit page'}], result: {text: 'The pictures fill the page now.', link: 'https://example.com', at: NOW - 20 * MINUTE}, steps: []},
       {id: 'r-000007', title: 'A map in winter colors', project: 'Walnut', state: 'checked', label: 'Out, switched off', line: 'It is switched on once you have seen the pictures.', place: 3, at: NOW - 9 * HOUR, since: NOW - 9 * HOUR, urgent: false, later: false, unseen: false, over: false, words: [{at: NOW - 9 * HOUR, text: 'the map in winter colors would be nice'}], steps: [],
         way: {key: 'off', label: 'Out, switched off', line: 'Out since 4:30 PM, but nobody can use it yet.', steps: [
@@ -192,11 +192,6 @@ export const FAKE = {
       {key: 'j1', text: 'Try why the map opens slowly, and make it faster on a branch.', project: 'Walnut', mac: 'heavy', plan: 'Claude', share: 6},
       {key: 'j2', text: 'Read the last reviews and list what people miss.', project: 'Walnut', mac: 'light', plan: 'Grok', share: 3},
     ]},
-    results: [
-      {id: 'w-000001', project: 'Walnut', what: 'Make the map open faster.', state: 'review', came: 'The map now opens in 2.6 seconds instead of 7.8.', details: 'Result: The map now opens in 2.6 seconds. Not merged yet.', branch: 'task/slow-map', link: 'https://example.com'},
-      {id: 'w-000002', project: 'ORB', what: 'Tidy the docs.', state: 'done', came: 'Three out of date pages were rewritten.', details: 'They are live.', landed: 'Live'},
-    ],
-    running: 1,
   },
 };
 
@@ -233,7 +228,7 @@ export const IDEA = {
 export const FAKE_OWNER = {
   // Set up long ago.
   '/owner/shows': {shows: []}, '/owner/show-judge': {id: ''}, '/owner/show-back': {id: ''}, '/owner/show-open': {open: true}, '/owner/show-look': {at: 'http://127.0.0.1:1/look/x/y'},
-  '/owner/subjects': {subjects: []}, '/owner/subject-add': {id: 'subject:garden'}, '/owner/talk-list': {talks: []}, '/owner/talk-say': {id: ''}, '/owner/talk-seen': {id: ''},
+  '/owner/subjects': {subjects: []}, '/owner/subject': {id: '', name: '', blocks: []}, '/owner/subject-add': {id: 'subject:garden'}, '/owner/talk-list': {talks: []}, '/owner/talk-say': {id: ''}, '/owner/talk-seen': {id: ''},
   '/owner/talk': {id: 'request:r-000002', title: 'Larger pictures on the visit page', line: 'Being built', talk: [], earlier: 0, waits: false, held: false, seenAt: 0, stands: '', decided: [], open: []},
   '/first/view': {step: 'done', busy: null, work: [], offers: [], screens: []},
   '/owner/sources': {sources: [
@@ -257,12 +252,12 @@ export const FAKE_OWNER = {
   '/owner/memory-topics': {
     projects: [
       {name: 'Walnut', id: 'p-walnut', groups: [
-        {name: 'Places and map', pages: [topic('t-map', 'The map', 'It opens in 2.6 seconds since Tuesday.', {open: 2, openFirst: 'You want to see it on an old phone'}), topic('t-parks', 'Dog parks', '412 parks from the city, checked by hand.')], smaller: [topic('t-tides', 'Tide times', '')]},
+        {name: 'Beds and map', pages: [topic('t-map', 'The map', 'It opens in 2.6 seconds since Tuesday.', {open: 2, openFirst: 'You want to see it on an old phone'}), topic('t-parks', 'Flower beds', '40 beds along the path, counted by hand.')], smaller: [topic('t-tides', 'Tide times', '')]},
         {name: 'Services it runs on', pages: [topic('t-pay', 'Payments', 'Both projects are paid through it.')], smaller: []},
       ]},
       {name: 'ORB', id: null, groups: [{name: 'Payments', pages: [topic('t-pay', 'Payments', 'Both projects are paid through it.')], smaller: []}]},
     ],
-    groups: [{name: 'Walnut', groups: ['Places and map', 'Pets and care', 'Services it runs on']}, {name: 'ORB', groups: ['Payments', 'Shipping']}],
+    groups: [{name: 'Walnut', groups: ['Beds and map', 'Plants and care', 'Services it runs on']}, {name: 'ORB', groups: ['Payments', 'Shipping']}],
     joined: [{id: 7, at: NOW - 2 * DAY, name: 'Map screen', into: {id: 't-map', name: 'The map'}, byOwner: false}],
   },
   '/owner/memory-move': {}, '/owner/memory-split': {},

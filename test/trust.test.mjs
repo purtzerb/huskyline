@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {agreesTo, givesLeave, goQuestion, letsRun, ownPart, readGo, tookBack, typedTurns, turnOf, turnWith} from '../src/own-words.mjs';
+import {agreesTo, cardQuestion, isCard, givesLeave, goQuestion, letsRun, ownPart, readGo, tookBack, typedTurns, turnOf, turnWith} from '../src/own-words.mjs';
 import {commandsInCode, shipsIn} from '../src/ship-words.mjs';
 import {trustRefusal} from '../src/trust-guard.mjs';
 import {createTrustSetup, placeGuard} from '../src/trust-setup.mjs';
@@ -201,8 +201,12 @@ test('only what was typed there counts, for what had been named right before', a
   // The sentence a card gives him to write in the chat.
   writeFileSync(join(w.env.HUSKYLINE_DATA, 'needs.json'), JSON.stringify({items: [{id: 'need-7', kind: 'approval', status: 'answered', updatedAt: 1, project: 'Shop', question: 'Release the payment links?', covers: {commit: commit.slice(0, 7), changes: 'x', risk: 'y', tested: 'z'}}], outbox: []}));
   w.lead.says('Something else.');
+  // Its question can say anything, so the sentence is made of what the card covers.
   w.lead.hears('Yes: Release the payment links?');
-  assert.ok((await ask('Yes: Release the payment links?')).ok);
+  await no(ask('Yes: Release the payment links?'), /no plain yes/);
+  const sentence = `Yes: May Shop ${commit.slice(0, 7)} go to production?`;
+  w.lead.hears(sentence);
+  assert.ok((await ask(sentence)).ok);
   assert.ok((await w.push('git push origin HEAD:main')).ok);
 });
 
@@ -337,7 +341,7 @@ test('the project is the one it goes to, and on "prepare" nothing of it leaves f
   const trust = w.trust();
   const who = ompChat(w.lead.file);
   const cwd = join(w.home, 'app');
-  await trust.set({project: 'App', level: 'trust'}, {tap: true});
+  await trust.set({project: 'App', level: 'trust'}, {tap: true, proof: async () => 'phone'});
   for (const command of ['gh pr merge https://github.com/acme/shop/pull/12 --squash', 'gh pr merge 12 -R acme/shop', 'vercel ../shop --prod', 'vercel --cwd ../shop --prod', 'gh api -X PUT repos/acme/shop/pulls/1/merge']) assert.match((await trustRefusal(command, {cwd, who, env: w.hooked, trust})) ?? 'ALLOWED', /Shop is set to ask/, command);
   assert.equal(await trustRefusal('vercel --prod', {cwd, who, env: w.hooked, trust}), null);
   // From another folder it is still the repo that pushes which counts.
@@ -405,9 +409,9 @@ test('a yes for production is not used up by staging, and one for a command stay
   const command = 'vercel env rm OLD production';
   writeFileSync(join(w.env.HUSKYLINE_DATA, 'needs.json'), JSON.stringify({items: [{id: 'need-9', kind: 'approval', status: 'answered', updatedAt: 1, project: 'App', question: 'Remove OLD from App?', covers: {command}}], outbox: []}));
   w.lead.now();
-  w.lead.hears('Yes: Remove OLD from App?');
-  assert.ok(!(await w.huskyline('approve', {project: 'Shop', command, what: 'x', words: 'Yes: Remove OLD from App?'})).ok);
-  assert.ok((await w.huskyline('approve', {project: 'App', command, what: 'x', words: 'Yes: Remove OLD from App?'})).ok);
+  w.lead.hears('Yes: May I run `vercel env rm OLD production` for App?');
+  assert.ok(!(await w.huskyline('approve', {project: 'Shop', command, what: 'x', words: 'Yes: May I run `vercel env rm OLD production` for App?'})).ok);
+  assert.ok((await w.huskyline('approve', {project: 'App', command, what: 'x', words: 'Yes: May I run `vercel env rm OLD production` for App?'})).ok);
 });
 
 test('a command hides no commit, a stop ends it, and only what is named staging is staging', async t => {
@@ -429,7 +433,7 @@ test('a command hides no commit, a stop ends it, and only what is named staging 
   assert.equal(await trustRefusal(command, about), null, 'it runs already, and this is about something else');
   w.lead.hears('STOP: do not remove that key');
   assert.match((await trustRefusal(command, about)) ?? 'ALLOWED', /always needs/);
-  await trust.set({project: 'Shop', staging: 'free'}, {tap: true});
+  await trust.set({project: 'Shop', staging: 'free'}, {tap: true, proof: async () => 'phone'});
   for (const c of ['wrangler deploy --env production --message "same as on staging"', 'gcloud run deploy shop --image x:staging-tested', 'bash deploy.sh production --from staging', 'eas update --channel production --message staging']) assert.match((await trustRefusal(c, about)) ?? 'ALLOWED', /goes live/, c);
   for (const c of ['wrangler deploy --env staging', 'kamal deploy -d staging', 'npm run deploy:staging', 'vercel deploy --target staging']) assert.equal(await trustRefusal(c, about), null, c);
   const card = covers => trust.cardFor({id: 'need-1', version: 1, project: 'Shop', question: 'Q?', covers});
@@ -472,14 +476,14 @@ test('five yeses in a row bring one question, and a bad release another; neither
   await w.sh('echo x > a.txt && git commit -qam "Small"', {cwd: dir});
   const small = await w.head();
   await assert.rejects(trust.approve({project: 'Shop', commit: small, kind: 'texts', what: 'x'}, {who, dir}), /Give the "words"/);
-  await trust.answered({key: question.key, choice: question.choices[0]});
+  await trust.answered({key: question.key, choice: question.choices[0]}, {proof: async () => 'phone'});
   await trust.approve({project: 'Shop', commit: small, kind: 'texts', what: 'x'}, {who, dir});
   assert.ok((await w.push('git push -q origin HEAD:main')).ok);
   assert.match((await trust.view()).projects[0].says, /Changes of wording go by themselves/);
   await w.sh('mkdir db && echo x > db/migration.sql && git add . && git commit -qm "More"', {cwd: dir});
   await assert.rejects(trust.approve({project: 'Shop', commit: await w.head(), kind: 'texts', what: 'x'}, {who, dir}), /no small change/);
 
-  await trust.set({project: 'App', level: 'trust'}, {tap: true});
+  await trust.set({project: 'App', level: 'trust'}, {tap: true, proof: async () => 'phone'});
   await trust.wentWrong({project: 'App', bad: 'Nobody could sign in'}, {who});
   const [bad] = await trust.proposals();
   assert.match(bad.question, /for a week/);
@@ -687,7 +691,7 @@ test('while the check is missing, broken or slow, ordinary work goes on and only
   const w = await world(t);
   const shop = join(w.home, 'shop');
   const app = join(w.home, 'app');
-  await w.trust().set({project: 'App', level: 'trust'}, {tap: true});
+  await w.trust().set({project: 'App', level: 'trust'}, {tap: true, proof: async () => 'phone'});
   const guard = join(w.env.HUSKYLINE_DATA, 'guard');
   const claude = (command, cwd) => w.sh(`node ${guard}/guard.mjs claude <<< "$GIVEN"`, {cwd, more: {GIVEN: JSON.stringify({tool_input: {command}, cwd, session_id: LEAD})}});
   const broken = join(w.home, 'broken');
@@ -740,7 +744,7 @@ test('a lead for some projects releases only those, and a yes on a card is for t
   writeFileSync(join(w.env.HUSKYLINE_DATA, 'leads.json'), JSON.stringify({leads: [{id: 'app', name: 'App', projects: ['App'], notes: '', madeAt: 1}]}));
   const focused = w.chat(join(w.env.HUSKYLINE_DATA, 'leads/app').replace(w.home, '').replaceAll('/', '-'), MINE);
   const [app, shop] = [join(w.home, 'app'), join(w.home, 'shop')];
-  for (const project of ['App', 'Shop']) await w.trust().set({project, level: 'trust'}, {tap: true});
+  for (const project of ['App', 'Shop']) await w.trust().set({project, level: 'trust'}, {tap: true, proof: async () => 'phone'});
   assert.match((await w.push('git push origin HEAD:main', focused.env, shop)).err, /only the lead/);
   const own = await w.push('git push -q origin HEAD:main', focused.agent, app);
   assert.ok(own.ok, own.err);
@@ -827,4 +831,108 @@ test('a yes to look at something counts for exactly that question', () => {
   const turn = (text, last = `I would like to help with that. ${question}`, cut = false) => ({text, last, cut});
   assert.equal(agreesTo(turn('yes please'), question), true);
   for (const no of [turn('no'), turn('yes', 'Shall I go on?'), turn('yes', `${question} Or rather not?`), turn('yes', undefined, true)]) assert.equal(agreesTo(no, question), false);
+});
+
+test('what lets something go out without a yes needs their phone or their finger; the rest is a tap', async t => {
+  const w = await world(t);
+  const trust = w.trust();
+  const asked = [];
+  const by = given => ({tap: true, proof: async says => (asked.push(says), given)});
+  for (const more of [{tap: true}, by(null)]) await assert.rejects(trust.set({project: 'Shop', level: 'trust'}, more), /without asking you/);
+  await assert.rejects(trust.set({project: 'Shop', staging: 'free'}, {tap: true}), /without asking you/);
+  await assert.rejects(trust.set({project: 'Shop', alone: ['texts']}, {tap: true}), /without asking you/);
+  assert.equal((await trust.standing('Shop')).level, 'ask');
+  await trust.set({project: 'Shop', level: 'trust'}, by('finger'));
+  assert.match(asked.at(-1), /Shop: I release by myself/, 'the sheet says what it lets happen');
+  // Stricter at once, and taking that back is more freedom again.
+  await trust.set({project: 'Shop', level: 'prepare'}, {tap: true});
+  await assert.rejects(trust.undo({project: 'Shop'}, {tap: true}), /without asking you/);
+  // Whatever leaves "prepare" can be pushed again, so that is more freedom as well.
+  await assert.rejects(trust.set({project: 'Shop', level: 'ask'}, {tap: true}), /without asking you/);
+  await trust.set({project: 'Shop', level: 'ask'}, by('phone'));
+  assert.equal((await trust.standing('Shop')).level, 'ask');
+});
+
+test('a card is approved for what it covers, whatever its question says', () => {
+  const card = {project: 'My shop', question: 'May I tidy?', covers: {command: 'rm -r data'}};
+  const says = text => isCard({text}, card);
+  assert.deepEqual(['Yes: May I tidy?', 'Yes: May I run `rm -r data` for My shop?', 'yes: may i run `RM -r data` for my shop?'].map(says), [false, true, false]);
+  assert.equal(cardQuestion({project: 'My shop', covers: {commit: 'the commit 1A2B3C4', target: 'staging'}}), 'May My shop 1a2b3c4 go to staging?');
+  for (const covers of [{commit: '1a2b3c4', command: 'x'}, {commit: '1a2b3c4', target: 'TestFlight'}]) assert.equal(cardQuestion({project: 'My shop', covers}), null);
+  assert.ok(!isCard({text: 'Yes: null'}, {project: 'My shop', covers: {changes: 'x'}}));
+});
+
+test('one yes on a card is one run, and a stop on the Chat page ends each one from before', async t => {
+  const w = await world(t);
+  let clock = Date.now();
+  const trust = w.trust({now: () => clock});
+  const [who, dir, command] = [ompChat(w.lead.file), join(w.home, 'shop'), 'vercel env rm OLD production'];
+  const card = (submission, more = {}) => writeFileSync(join(w.env.HUSKYLINE_DATA, 'needs.json'), JSON.stringify({items: [{
+    id: 'need-1', kind: 'approval', status: 'answered', version: 1, updatedAt: 1, project: 'Shop', question: 'x', covers: {command}, answer: {via: 'page', counts: true, choice: 'Yes', version: 1, submission, at: clock}, ...more,
+  }], outbox: []}));
+  const approve = () => trust.approve({project: 'Shop', command, what: 'x', need: 'need-1'}, {who, dir});
+  const check = () => trust.check({act: 'always', project: 'Shop', what: 'x', dir}, {who, command});
+  card('s1');
+  await approve();
+  await approve();
+  assert.equal(await check(), null);
+  assert.equal(await check(), null, 'several checks look at the same run');
+  clock += 3 * 60_000;
+  assert.match(await check(), /Not run/);
+  await assert.rejects(approve(), /used already/);
+  card('s2');
+  await approve();
+  await trust.stop(clock += 1000);
+  assert.match(await check(), /Not run/);
+  await assert.rejects(approve(), /stop/);
+  // Asked for twice at the same moment it is one yes still.
+  clock += 1000;
+  card('s4');
+  const both = await Promise.all([approve(), approve()]);
+  assert.equal(both[0].approved ?? both[0].id, both[1].approved ?? both[1].id);
+  assert.equal(JSON.parse(readFileSync(join(w.env.HUSKYLINE_DATA, 'trust.json'), 'utf8')).yeses.filter(y => y.submission === 's4').length, 1);
+  // A new yes counts, and a newer version of the card ends it.
+  clock += 1000;
+  card('s3');
+  await approve();
+  card('s3', {version: 2});
+  assert.match(await check(), /Not run/);
+});
+
+test('one yes for a commit is one release of it to that place', async t => {
+  const w = await world(t);
+  let clock = Date.now();
+  const trust = w.trust({now: () => clock});
+  const [who, dir, commit] = [ompChat(w.lead.file), join(w.home, 'shop'), await w.head()];
+  const card = covers => writeFileSync(join(w.env.HUSKYLINE_DATA, 'needs.json'), JSON.stringify({items: [{
+    id: 'need-1', kind: 'approval', status: 'answered', version: 1, updatedAt: 1, project: 'Shop', question: 'x', covers: {commit, ...covers}, answer: {via: 'page', counts: true, choice: 'Yes', version: 1, submission: 's1', at: clock},
+  }], outbox: []}));
+  const approve = (to = 'live') => trust.approve({project: 'Shop', commit, to, what: 'x', need: 'need-1'}, {who, dir});
+  const push = to => trust.check({act: 'push', project: 'Shop', branch: to === 'live' ? 'main' : 'staging', to, commit, dir}, {who});
+  // Only where the card says, and only when it says it clearly.
+  for (const target of ['TestFlight', 'preview', 'the test server', 'STAGE', 'staging or production']) {
+    card({target});
+    await assert.rejects(approve(), /does not say clearly/, target);
+  }
+  card({target: 'staging'});
+  await assert.rejects(approve(), /for staging only/);
+  card({target: 'production'});
+  await assert.rejects(approve('staging'), /for production only/);
+  card({command: 'npm run x'});
+  await assert.rejects(approve(), /does not say clearly/, 'a commit or a command');
+  // One from before, that says nothing, is for production.
+  card({});
+  await approve();
+  assert.equal(await push('live'), null);
+  clock += 60 * 60_000;
+  assert.equal(await push('live'), null, 'a release looks several times');
+  clock += 3 * 24 * 60 * 60_000;
+  assert.match(await push('live'), /Not run/);
+  await assert.rejects(approve(), /used already/);
+  // One used before it was kept for which place is used all the same.
+  const file = join(w.env.HUSKYLINE_DATA, 'trust.json');
+  const kept = JSON.parse(readFileSync(file, 'utf8'));
+  for (const yes of kept.yeses) delete yes.uses;
+  writeFileSync(file, JSON.stringify(kept));
+  assert.match(await push('live'), /Not run/);
 });

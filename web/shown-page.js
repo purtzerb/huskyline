@@ -16,6 +16,13 @@
 
   const ready = run => (document.readyState === 'loading' ? addEventListener('DOMContentLoaded', run) : run());
   const made = (name, props) => Object.assign(document.createElement(name), props);
+  // A bar that stays at the bottom lies over the buttons of a page this small, and what is chosen stands in the field below it anyway.
+  addEventListener('load', () => {
+    for (const one of document.body.querySelectorAll('*')) {
+      const {position, bottom} = getComputedStyle(one);
+      if (position === 'sticky' && bottom !== 'auto') one.style.setProperty('position', 'static', 'important');
+    }
+  });
   ready(() => {
     for (const box of document.querySelectorAll('husky-compare')) {
       const [before, after] = box.children;

@@ -3,8 +3,9 @@ import {createReadStream} from 'node:fs';
 import {copyFile, open, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {basename, extname, join, sep} from 'node:path';
 import {tmpdir} from 'node:os';
+import {answered, asksOf, awake, drawn, goes, standOf, takenBack, touchedAt, waitsIn} from './asks.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
-import {DATA_DIR, realPlaces, ROOT, run} from './util.mjs';
+import {DATA_DIR, OWNER, realPlaces, ROOT, run} from './util.mjs';
 
 /**
  * What the lead and agents show the owner: pictures, films, sound, PDFs, models, texts and pages, each kept as a copy of its own for
@@ -14,7 +15,7 @@ import {DATA_DIR, realPlaces, ROOT, run} from './util.mjs';
  */
 const DAY = 86_400_000;
 const KEEP = 30 * DAY;
-/** How long it stands under Look when nobody says anything to it. One just opened stays a little, however old: they come back from it. */
+/** How long what asks nothing stands on Decide when nobody says anything to it. One just opened stays a little, however old: they come back from it. */
 const OPENED_FOR = 2 * DAY;
 const UNOPENED_FOR = 7 * DAY;
 const JUST_OPENED = 60 * 60_000;
@@ -94,10 +95,10 @@ const asMarkdown = (whole, end) => {
 
 const given = name => readFile(join(ROOT, 'web', name), 'utf8');
 
-/** `folders()` are the places something may be shown from, `keep` how long it stays, unless `stays()` has its "show:…" in it, and `path` where its pages are. `decided()` gives the "show:…" something was
- * decided about in its talk.
+/** `folders()` are the places something may be shown from, `keep` how long it stays, unless `stays()` has its "show:…" in it, and `path` where its pages are. With `mustAsk` each says what it asks of them (asks.mjs). `decided()` gives the "show:…" something was
+ * decided about in its talk, with the time of the last decision.
  */
-export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base_ = '/look', stays = async () => new Set(), decided = () => new Set(), mostAll = MOST_ALL, now = Date.now, tool = run} = {}) => {
+export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base_ = '/look', stays = async () => new Set(), decided = () => new Map(), mostAll = MOST_ALL, mustAsk = false, now = Date.now, tool = run} = {}) => {
   const root = join(folder, 'shows');
   const metaOf = id => join(root, id, 'show.json');
   const allowed = async path => {
@@ -112,6 +113,8 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
   };
   /** What each show's page offers just now, and which frames may load their page: both only as long as this server runs. */
   const offers = new Map();
+  /** How often the page that is open took a step: {part, n}, see shown-frame.html. */
+  const turns = new Map();
   const frames = new Map();
   const ffmpeg = (...args) => tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...args], {timeout: 300_000});
   /** Read as what it is by its first bytes, and as nothing else: a playlist under the name of a film would make ffmpeg open other files. */
@@ -203,12 +206,15 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
   };
   /** The files of a folder, together. */
   const weight = async dir => (await Promise.all((await readdir(dir).catch(() => [])).map(n => stat(join(dir, n)).then(f => f.size, () => 0)))).reduce((a, b) => a + b, 0);
+  /** It still asks them something, or comes back to ask: then it is never too old. */
+  const waits = show => !show.replacedBy && ['asks', 'held'].includes(standOf(show, now())?.state);
   const clean = async () => {
     const held = await stays();
     const left = [];
     for (const id of (await readdir(root).catch(() => [])).filter(n => ID.test(n) || n.startsWith('.making-'))) {
-      const at = (await readJsonFile(metaOf(id), null).catch(() => null))?.at ?? (await stat(join(root, id)).catch(() => null))?.mtimeMs;
-      if (at === undefined || held.has(`show:${id}`)) continue;
+      const show = await readJsonFile(metaOf(id), null).catch(() => null);
+      const at = show ? touchedAt(show) : (await stat(join(root, id)).catch(() => null))?.mtimeMs;
+      if (at === undefined || held.has(`show:${id}`) || (show && waits(show))) continue;
       if (now() - at > (id.startsWith('.') ? DAY : keep)) await rm(join(root, id), {recursive: true, force: true});
       else if (!id.startsWith('.')) left.push({id, at});
     }
@@ -233,10 +239,16 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
     return done;
   };
   const opened = s => (s.seenAt ? s : {...s, seenAt: now(), openedAt: now()});
-  /** Why it stands under Look no more, or undefined while it does. */
+  /** Why it waits on Decide no more, or undefined while it does. */
   const goneFrom = (s, settled) => {
-    if (s.away) return s.away.how;
     if (s.replacedBy) return 'newer';
+    const stand = standOf(s, now());
+    if (stand) {
+      // Lines of a review are answered one by one, never by a word about all of it.
+      if (!s.parts && stand.state !== 'answered' && settled.get(`show:${s.id}`) >= touchedAt(s)) return 'decided';
+      return stand.state === 'asks' ? undefined : stand.state;
+    }
+    if (s.away) return s.away.how;
     if (settled.has(`show:${s.id}`)) return 'decided';
     // Opened when that alone took it away. What they saw then does not come back.
     if (s.seenAt && !s.openedAt) return 'opened';
@@ -248,6 +260,12 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
   const makeWay = async (id, older) => {
     for (const old of older) if (old !== id) await change(old, s => ({...s, replacedBy: id}));
   };
+  const asking = async ids => (await Promise.all(ids.map(id => readJsonFile(metaOf(id), null)))).filter(s => s && waits(s));
+  /** What they have not answered yet does not go with an older version when the newer one asks nothing. */
+  const mayGo = async (asks, ids) => {
+    const [open] = asks ? [] : await asking(ids);
+    if (open) throw new Error(`“${open.title}” (${open.id}) still waits for an answer. Give the newer one its question, "ask" and "go" or "parts", or say why it needs no answer any more: '{"id":"${open.id}","settled":"…"}'`);
+  };
   const mustBe = async ids => {
     for (const id of ids) if (!ID.test(id) || !(await readJsonFile(metaOf(id), null))) throw new Error(`There is no ${id} to replace`);
   };
@@ -258,47 +276,75 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
     clean,
     /**
      * Copies the files and makes what the phone needs of them. It takes the place of those in `replaces`, and of an older one made of
-     * the same path for the same request. With the `id` of one that is there it only takes that place.
+     * the same path for the same request, unless that still asks them something else. With the `id` of one that is there it only takes that place.
      */
-    show: async ({id: known, file, files, title, request, project, private: isPrivate = false, by, replaces} = {}) => {
+    show: async ({id: known, file, files, title, request, project, private: isPrivate = false, by, replaces, settled: over, ask, go, parts, choose, nothing} = {}) => {
       const older = idsIn(replaces);
+      const given = {ask, go, parts, choose, nothing};
+      const says = Object.values(given).some(v => v !== undefined);
       await mustBe(older);
+      if (known !== undefined && over !== undefined) {
+        const [id] = idsIn(known);
+        const why = flat(over);
+        if (why.length < 8 || why.length > 200) throw new Error(`Say in "settled" why it needs no answer any more, in a sentence ${OWNER} can read`);
+        await mustBe([id]);
+        await change(id, s => {
+          if (!waits(s)) throw new Error('It waits for no answer');
+          return {...s, settled: {why, at: now()}};
+        });
+        return {id, settled: why};
+      }
       if (known !== undefined) {
         const [id] = idsIn(known);
-        if (!older.length || file !== undefined || files !== undefined) throw new Error('With "id" give only "replaces": the older ones whose place it takes');
+        if (!(older.length || says) || file !== undefined || files !== undefined) throw new Error('With "id" give only "replaces", the older ones whose place it takes, or what it asks: "ask" and "go", "parts", "choose" or "nothing"');
         await mustBe([id]);
+        const asks = says ? asksOf(given) : null;
+        const known_ = await readJsonFile(metaOf(id), null);
+        if (known_.replacedBy) throw new Error(`There is a newer one, ${known_.replacedBy}: say it of that`);
+        await mayGo(asks ? asks.ask : waits(known_), older);
+        if (asks && !asks.ask) await mayGo(false, [id]);
+        if (asks) {
+          if (known_.answers && Object.keys(known_.answers).length) throw new Error(`${OWNER} has answered it already. Show what is new as something new`);
+          await change(id, ({ask: _, go: __, parts: ___, choose: ____, nothing: _____, settled: ______, ...s}) => ({...s, ...asks, askedAt: now()}));
+        }
         await makeWay(id, older);
-        return {id, replaced: older};
+        return {id, ...(older.length && {replaced: older}), ...(asks && {asks: asks.ask ?? 'nothing'})};
       }
       const asked = files ?? (file === undefined ? [] : [file]);
       const list = Array.isArray(asked) ? await inFolders(asked) : [];
       const from = JSON.stringify((await Promise.all((Array.isArray(asked) ? asked : []).map(one => realpath(String(typeof one === 'string' ? one : one?.file).replace(/^~(?=\/)/, process.env.HOME)).catch(() => null)))).sort());
       if (!list.length || list.length > MOST_FILES) throw new Error(`Give "file", or "files" with up to ${MOST_FILES}`);
       if (!flat(title)) throw new Error('Say in "title" what it shows, in a few plain words');
+      const asks = mustAsk || says ? asksOf(given) : {};
+      await mayGo(asks.ask, older);
       const id = `show-${randomBytes(4).toString('hex')}`;
       const making = join(root, `.making-${id}`);
       await mkdir(making, {recursive: true, mode: 0o700});
       try {
         const made = [];
         for (const [i, one] of list.entries()) made.push(await taken(one, i, making));
+        for (const {text, name} of asks.nothing ? made : []) {
+          const said = text && waitsIn(await readFile(text, 'utf8'));
+          if (said) throw new Error(`${name} says “${said}”, so it asks something. Give "ask", "go" and "parts"`);
+        }
         const settled = JSON.parse(JSON.stringify(made).replaceAll(JSON.stringify(making).slice(1, -1), JSON.stringify(join(root, id)).slice(1, -1)));
-        await writePrivate(join(making, 'show.json'), {id, word: randomBytes(16).toString('hex'), title: flat(title).slice(0, 90), at: now(), ...(request && {request}), ...(project && {project}), ...(isPrivate && {private: true}), ...(by && {by}), from, files: settled});
+        await writePrivate(join(making, 'show.json'), {id, word: randomBytes(16).toString('hex'), title: flat(title).slice(0, 90), at: now(), ...(request && {request}), ...(project && {project}), ...(isPrivate && {private: true}), ...(by && {by}), from, ...asks, files: settled});
         await rename(making, join(root, id));
       } catch (error) {
         await rm(making, {recursive: true, force: true});
         throw error;
       }
-      const same = (await all()).filter(s => s.id !== id && !s.replacedBy && s.from === from && s.request === request && (request || s.by === by)).map(s => s.id);
+      const same = (await all()).filter(s => s.id !== id && !s.replacedBy && s.from === from && s.request === request && (request || s.by === by) && (!waits(s) || (!s.parts && s.ask === asks.ask))).map(s => s.id);
       await makeWay(id, [...new Set([...older, ...same])]);
       await clean();
-      return {id, title: flat(title), ...((older.length || same.length) && {replaced: [...new Set([...older, ...same])]}), say: `Tell them in one short line: it stands under "Look" on Today${request ? ' and at the request' : ''}, as “${flat(title)}”.`};
+      return {id, title: flat(title), ...((older.length || same.length) && {replaced: [...new Set([...older, ...same])]}), say: `Tell them in one short line: it stands on Decide${asks.ask ? '' : ', under “Only to look at”'}${request ? ', and at the request' : ''}, as “${asks.ask ?? flat(title)}”.`};
     },
-    /** For the owner's own pane: the newest first, with the paths it draws them from. `gone` says why one stands under Look no more. */
+    /** For the owner's own pane: the newest first, with the paths it draws them from. `gone` says why one waits there no more, `stand` how it is with what it asks. */
     list: async () => {
       const [list, held] = await Promise.all([all(), stays()]);
       const settled = decided();
-      return {shows: list.filter(s => now() - s.at <= keep || held.has(`show:${s.id}`)).map(({word: _, from: __, ...s}) => {
-        const gone = goneFrom(s, settled);
+      return {shows: list.filter(s => now() - touchedAt(s) <= keep || held.has(`show:${s.id}`) || waits(s)).map(({word: _, from: __, ...one}) => {
+        const [gone, s] = [goneFrom(one, settled), drawn(one, now())];
         return gone ? {...s, gone} : s;
       })};
     },
@@ -309,6 +355,27 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
     },
     /** Takes that back: it is as it was before the tap. */
     back: ({id}) => change(id, ({away, ...s}) => ({...s, ...(away?.before && {away: away.before})})),
+    /** Their answer to what it asks, or to some of its lines, and the way back. What follows from it is done with `follow`. */
+    answer: async ({id, parts, how, until, message, turn, quiet}) => {
+      await change(id, s => opened(answered(s, {parts, how, until, message, turn, quiet}, now())));
+    },
+    unanswer: ({id, message}) => change(id, s => takenBack(s, message)),
+    wake: ({id}) => change(id, s => awake(s, now())),
+    turnOf: async id => (await readJsonFile(metaOf(id), null))?.turn ?? 0,
+    /**
+     * Does what their taps on one of them still owe, in order, and once: `work({show, goes, owed})` puts their Go in Work and tells the lead, and may be
+     * asked for the same again when it was cut off. Without an id all that is owed, as after a start.
+     */
+    follow: async (id, work) => {
+      for (const show of id ? [await readJsonFile(metaOf(id), null)] : await all()) {
+        if (!show?.owed?.length) continue;
+        await work({show, goes: goes(show), owed: show.owed});
+        await change(show.id, ({owed = [], ...s}) => {
+          const left = owed.filter(o => !show.owed.some(done => done.n === o.n));
+          return {...s, ...(left.length && {owed: left})};
+        });
+      }
+    },
     /** Those that went unopened between two moments, for one line in the morning. */
     unopened: async (since, until) => {
       const settled = decided();
@@ -317,7 +384,7 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
     /** What is chosen on its page just now. These are the page's words, until the owner sends them. */
     offer: async ({id}) => {
       if (!ID.test(id ?? '')) throw new Error('There is no such thing to look at');
-      return {text: offers.get(id) ?? ''};
+      return {text: offers.get(id) ?? '', ...(turns.has(id) && {turn: turns.get(id)})};
     },
     /** What the lead needs to know about one of them the owner speaks of. */
     named: async id => {
@@ -329,6 +396,7 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
     look: async ({id}, base) => {
       let at;
       offers.delete(id);
+      turns.delete(id);
       await change(id, s => {
         at = `${base}${address(s)}`;
         return opened(s);
@@ -366,7 +434,7 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
       };
       if (!id || !(of === '/offer' ? ['POST'] : ['GET', 'HEAD']).includes(req.method)) return none();
       const show = await readJsonFile(metaOf(id), null);
-      if (!show || !timingSafeEqual(Buffer.from(show.word), Buffer.from(word)) || (now() - show.at > keep && !(await stays()).has(`show:${id}`))) return none();
+      if (!show || !timingSafeEqual(Buffer.from(show.word), Buffer.from(word)) || (now() - touchedAt(show) > keep && !waits(show) && !(await stays()).has(`show:${id}`))) return none();
       const safe = {'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY'};
       if (part === undefined) {
         const items = show.files.map((f, i) => {
@@ -382,8 +450,9 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
       if (!one || (of && one.kind !== 'page')) return none();
       if (of === '/offer') {
         if (req.headers['content-type'] !== 'application/json') return none();
-        const {text} = await readBody(req);
-        offers.set(id, flat(text).slice(0, MOST_OFFER));
+        const {text, turn} = await readBody(req);
+        if (Number.isInteger(turn)) turns.set(id, {part: Number(part), n: turn});
+        else offers.set(id, flat(text).slice(0, MOST_OFFER));
         res.writeHead(204, safe);
         res.end();
         return true;
@@ -392,6 +461,7 @@ export const createShows = ({folder = DATA_DIR, folders, keep = KEEP, path: base
         const [nonce, pass] = [randomBytes(16).toString('base64'), randomBytes(16).toString('hex')];
         for (const [old, until] of frames) if (until < now()) frames.delete(old);
         frames.set(pass, now() + FRAME_WAITS);
+        turns.delete(id);
         const at = `${address(show)}/${part}`;
         const filled = {title: escaped(one.label ?? show.title), nonce, src: `${at}?${pass}`, offer: `${at}/offer`};
         const here = `http://${req.headers.host}${at}`;

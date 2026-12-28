@@ -176,7 +176,7 @@ const send = async (id, item) => {
     cards.get(id)?.text.blur();
     leaving.add(id);
     const yes = item.kind === 'approval' && answer.choice === 'Yes';
-    offerUndo(answer.reject ? 'Rejected' : yes && item.confirm ? 'The lead asks you once more in the chat' : yes ? 'Your yes. It starts in a minute' : answer.choice === 'Accept' ? 'Accepted. It starts in a minute' : 'Sent', () => {
+    offerUndo(answer.reject ? 'Rejected' : yes ? 'Noted that you are ready. The yes that counts is the tap in Tern' : answer.choice === 'Accept' ? 'Accepted. It starts in a minute' : 'Sent', () => {
       if (!sending.has(id)) return undo();
       changedMind = true;
       leaving.delete(id);
@@ -375,7 +375,7 @@ const card = (item, old) => {
       }
     })),
     item.covers && coversList(item.project, item.covers),
-    item.kind === 'approval' && el('p', {className: 'meta', textContent: item.confirm ? 'The lead asks you once more in the chat.' : 'Your yes counts when you tap it in Tern. You can undo it for a minute, then the lead starts.'}),
+    item.kind === 'approval' && el('p', {className: 'meta', textContent: item.confirm ? 'The lead asks you once more in the chat.' : 'A yes here only says that you are ready. The one that counts is the tap in Tern: on Needs, or below your words in Chat.'}),
     item.doable && el('p', {className: 'meta', textContent: 'Accept: the lead starts on it in a minute.'}),
     item.onlyYou && el('p', {className: 'warn', textContent: `Only you: ${item.onlyYou}`}),
     item.fromMessage && item.accepts && item.choices.includes(item.project) && el('p', {className: 'meta', textContent: `Accept puts it on the ${item.accepts} list.`}),
@@ -402,6 +402,8 @@ const tickFor = item => picked.set(item.id, item.version);
 let selecting = false;
 let openItems = [];
 let batch = null;
+/** What a yes to an approval covers stands on its own card, so it is given there. */
+const together = item => item.accepts && item.kind !== 'approval';
 
 const paintPicks = () => {
   for (const [id, version] of picked) if (!openItems.some(i => i.id === id && i.version === version)) picked.delete(id);
@@ -421,13 +423,11 @@ const paintPicks = () => {
   $('groups').replaceChildren(...(selecting ? [group('All', openItems), ...projects.map(p => group(p, openItems.filter(i => i.project === p)))] : []));
   $('bar').hidden = !selecting || !picked.size;
   const chosen = openItems.filter(i => picked.has(i.id));
-  const acceptable = chosen.filter(i => i.accepts);
+  const acceptable = chosen.filter(together);
   const own = chosen.length - acceptable.length;
-  const asked = acceptable.filter(i => i.confirm).length;
   $('bar-title').textContent = [
     `${picked.size} selected`,
     own && `${own} ${own === 1 ? 'needs its' : 'need their'} own answer and cannot be accepted here`,
-    asked && `for ${asked} the lead asks you once more in the chat`,
   ].filter(Boolean).join(' · ');
   $('bar-accept').textContent = `Accept ${acceptable.length}`;
   $('bar-accept').disabled = !acceptable.length;
@@ -482,7 +482,7 @@ $('bar-words').oninput = () => {
   paintPicks();
 };
 $('bar-chips').replaceChildren(readyWords($('bar-words')));
-$('bar-accept').onclick = () => sendBatch('accept', openItems.filter(i => picked.has(i.id) && i.accepts));
+$('bar-accept').onclick = () => sendBatch('accept', openItems.filter(i => picked.has(i.id) && together(i)));
 $('bar-reject').onclick = () => sendBatch('reject', openItems.filter(i => picked.has(i.id)));
 $('bar-snooze').onclick = () => {
   $('bar-times').hidden = !$('bar-times').hidden;

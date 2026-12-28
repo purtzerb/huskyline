@@ -1,11 +1,8 @@
--- "Already ready": what the owner needs next, prepared before they ask. The next meeting with what is open between them, a new crash
--- with its cause and its fix, a question with what was made ready for it. Nothing prepared, nothing shown.
+-- The meetings of the day, on Today. One that is near opens: who is there, and what is open between them. No meetings, nothing shown.
 
 local ui = tern.ui
 local rows = require("./rows")
 local words = require("./words")
-
-local MISSING = { call = "the calendar and memory", crash = "Sentry", question = "the Needs list" }
 
 local ready = { id = "ready" }
 
@@ -16,16 +13,17 @@ end
 function ready.load(vs, h, render)
 	h.as_owner("/ready/list", {}, function(data)
 		if type(data) == "table" and type(data.items) == "table" and type(data.less) == "table" and type(data.notChecked) == "table" then
-			-- Questions stand on Needs already, the first of them right above.
+			-- Questions stand on Decide, and a crash is the lead's to mend.
 			for _, name in { "items", "less" } do
 				local kept = {}
 				for _, item in data[name] do
-					if item.kind ~= "question" then
+					if item.kind == "call" then
 						table.insert(kept, item)
 					end
 				end
 				data[name] = kept
 			end
+			data.day = if type(data.day) == "table" then data.day else {}
 			vs.data = data
 			-- What is private goes with the thing it was opened for.
 			if not vs.open then
@@ -121,40 +119,17 @@ local function call(vs, h, item): { any }
 	return nodes
 end
 
-local function crash(item): { any }
-	local others = {}
-	for i, o in item.others or {} do
-		others[i] = rows.row(`o{i}`, o.title, "", nil, words.nodes(rows.link(o.url)))
-	end
-	return words.nodes(
-		if item.cause then rows.row("cause", item.cause, "", "The cause") else nil,
-		if item.work then rows.row("work", item.work, "", words.dots({ item.fix, item.why }, 2)) else nil,
-		if #others > 0 then ui.node("col", { key = "others", gap = "xs" }, { ui.text({ ui.span("Along with it", "muted strong") }), table.unpack(others) }) else nil,
-		ui.node("row", { key = "do", gap = "sm" }, words.nodes(rows.link(item.url, "Look at it")))
-	)
-end
-
-local function line(item): (string, string, string)
-	if item.kind == "call" then
-		return "clock", `{item.title}, {soon(item.at)}`, first(item)
-	elseif item.kind == "crash" then
-		return "bug", item.title, words.dots({ item.fix or "The lead has been told", if item.others then `{words.count(#item.others, "more crash", "more crashes")} with the same fix` else nil }, 2)
-	end
-	return "help", item.title, words.dots({ if item.recommended then `Recommended: {item.recommended}` else nil, item.tested }, 2)
-end
-
+--- One that is near, with what was made ready for it behind a tap.
 local function entry(vs, h, item, i: number): any
 	local open = vs.open == item.key
-	local icon, title, about = line(item)
-	local act = { click = h.act(if item.kind == "question" then "answer" else "open", tostring(item.key)) }
-	local detail = if not open then {} elseif item.kind == "call" then call(vs, h, item) else crash(item)
+	local act = { click = h.act("open", tostring(item.key)) }
 	return ui.node("card", { key = `r{i}`, selected = open, min = { w = 1 }, actions = if open then nil else act }, { ui.node("col", { key = "in", gap = "md" }, {
 		ui.node("row", { key = "top", gap = "sm", align = "start" }, words.nodes(
-			ui.node("icon", { name = icon, tone = "muted" }),
-			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0, actions = if open then act else nil }, words.nodes(words.plain(title, "strong"), if about ~= "" and not (open and item.kind == "call") then words.muted(about) else nil)),
+			ui.node("icon", { name = "clock", tone = "muted" }),
+			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0, actions = if open then act else nil }, words.nodes(words.plain(`{item.title}, {soon(item.at)}`, "strong"), if open then nil else words.muted(first(item)))),
 			if item.join then ui.button("Join", { key = "join", size = "sm", variant = "primary", actions = { click = h.act("join", item.key) } }) else nil
 		)),
-		table.unpack(detail),
+		table.unpack(if open then call(vs, h, item) else {}),
 	}) })
 end
 
@@ -162,35 +137,31 @@ function ready.card(vs, h): any
 	if not vs.data then
 		return nil
 	end
-	local missing = {}
-	for i, one in vs.data.notChecked do
-		missing[i] = MISSING[one.kind] or one.kind
+	local nodes, shown = {}, {}
+	for _, list in { vs.data.items, vs.data.less } do
+		for _, item in list do
+			shown[item.key] = true
+			table.insert(nodes, entry(vs, h, item, #nodes + 1))
+		end
 	end
-	if #vs.data.items + #vs.data.less + #missing == 0 then
+	for i, one in vs.data.day do
+		if not shown[one.key] then
+			table.insert(nodes, ui.node("row", { key = `d{i}`, gap = "sm", align = "center" }, words.nodes(
+				ui.text({ ui.span(words.clock(one.at), "mono") }),
+				ui.node("col", { key = "text", grow = 1, basis = 0 }, { words.plain(one.title) }),
+				if one.join then ui.button("Join", { key = "join", size = "sm", actions = { click = h.act("join", one.key) } }) else nil
+			)))
+		end
+	end
+	if #nodes == 0 then
 		return nil
 	end
-	local nodes, less = {}, {}
-	for i, item in vs.data.items do
-		nodes[i] = entry(vs, h, item, i)
-	end
-	for i, item in vs.data.less do
-		less[i] = entry(vs, h, item, i)
-	end
-	if #nodes > 0 then
-		table.insert(nodes, 1, ui.rule("Already ready"))
-	end
-	if #less > 0 then
-		-- They never opened one of these, so they take one line until they do.
-		table.insert(nodes, h.fold("ready-less", `{words.count(#less, "more thing is", "more things are")} ready`, { ui.node("col", { key = "less", gap = "sm" }, less) }))
-	end
-	if #missing > 0 then
-		table.insert(nodes, words.muted(`Not all of it could be read: {table.concat(missing, ", ")}.`))
-	end
+	table.insert(nodes, 1, ui.rule("Meetings today"))
 	return ui.node("col", { key = "ready", gap = "sm" }, nodes)
 end
 
 local function find(vs, key: string)
-	for _, list in { vs.data.items, vs.data.less } do
+	for _, list in { vs.data.items, vs.data.less, vs.data.day } do
 		for _, item in list do
 			if item.key == key then
 				return item
@@ -222,13 +193,11 @@ function ready.act(vs, h, verb: string, arg: string)
 	if not item then
 		return
 	end
-	if vs.open ~= arg then
+	if vs.open ~= arg and item.kind then
 		h.as_owner("/ready/opened", { key = arg }, function() end)
 	end
 	if verb == "join" then
 		h.open(item.join)
-	elseif verb == "answer" then
-		h.go("needs", item.need)
 	elseif verb == "open" then
 		vs.open = if vs.open == arg then nil else arg
 		vs.private = {}

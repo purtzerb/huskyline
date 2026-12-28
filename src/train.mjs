@@ -73,6 +73,31 @@ export const joined = ended => ended.toSorted((a, b) => a.since - b.since).reduc
   return all;
 }, []);
 
+const PHONE = {ios: ['iPhone', 'the App Store', 'ios'], android: ['Android phone', 'Google Play', 'android']};
+/**
+ * Whether what went out is on the owner's own phone, or what they do to have it. `mine` is the version their phone last reported, which names no
+ * update that came over the air: so of such a one it is never said that it is there, only that the phone takes it.
+ */
+export const yoursOf = (events, area, mine) => {
+  const app = area?.stores ? area.branches?.[0] : null;
+  const phone = PHONE[mine?.platform];
+  const version = phone && mine.version;
+  const air = events.findLast(e => app && e.part === app && e.state === 'live');
+  if (air) {
+    const needs = runtimeIn(air.body);
+    if (version && needs && newer(needs, version)) return `Your ${phone[0]} still has version ${version}. Update ${area.name} in ${phone[1]} first.`;
+    return `${version ? `Your ${phone[0]} has version ${version}, so it loads this by itself.` : `It loads by itself${needs ? ` on version ${needs}` : ''}.`} To see it now, close ${area.name} fully and open it again, once more if you do not see it yet.`;
+  }
+  const shops = events.filter(e => e.part.store);
+  if (shops.length) {
+    const its = shops.find(e => e.part.store === phone?.[2]);
+    if (!its) return shops.some(e => e.state === 'live') ? 'Update it in the App Store or in Google Play.' : 'It is not in the stores yet.';
+    if (version && !newer(its.version, version)) return `It is on your ${phone[0]} already.`;
+    return its.state === 'live' ? `Your ${phone[0]} ${version ? `has version ${version}` : 'may not have it yet'}: update it in ${phone[1]}.` : `Not in ${phone[1]} yet, so not on your ${phone[0]}.`;
+  }
+  return events.every(e => e.state === 'live') ? 'It is there already. Nothing to do.' : null;
+};
+
 const middle = values => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
 
 /**
@@ -80,6 +105,7 @@ const middle = values => values.toSorted((a, b) => a - b)[Math.floor(values.leng
  */
 export const createTrain = ({
   folder = DATA_DIR, areas = loadConfig, tasks = async () => [], ended = async () => [], queue = async () => [], postHogWatch, asks = async () => false, needs = async () => [], approvals = async () => [], requested = async () => [], naming = async () => [], sentences = createSentences({folder}), kamal = async () => [], deployments = listDeploys, ownRepo = ROOT, runningCommit = async () => null,
+  phoneOf = () => null,
   processes = () => run('ps', ['-Aww', '-o', 'pid=,ppid=,etime=,command=']), releases = runningReleases, stores = {apple: appStore, play: playStore}, ways, sentry = sentryVerdict, postHog = postHogVerdict, now = Date.now,
 } = {}) => {
   const file = join(folder, FILE);
@@ -173,7 +199,7 @@ export const createTrain = ({
     const [newest] = tags;
     // Google says on its page only what is live, so what was sent there and is not live yet comes from our own tag.
     const next = found.next ?? (kind === 'android' && newest && newer(versionOf(newest), found.live) ? {version: versionOf(newest), says: 'was sent to Google and is not live yet'} : null);
-    return {name, kind, version: found.live, live: found.live && (await brings(found.live)), ...(next && {next: {...next, ...(await brings(next.version))}}), back: 'A version in a store cannot be taken back. A fix goes out as an app update within hours, or as a new version.'};
+    return {name, kind, version: found.live, ...(found.since && {since: found.since}), live: found.live && (await brings(found.live)), ...(next && {next: {...next, ...(await brings(next.version))}}), back: 'A version in a store cannot be taken back. A fix goes out as an app update within hours, or as a new version.'};
   };
 
   /** A part that cannot be read is named, and hides none of the others. */
@@ -208,13 +234,16 @@ export const createTrain = ({
     const word = JSON.stringify(data.deploys);
     const told = new Map([...(data.deploys ?? []), ...(await kamal())].filter(d => now() - d.at < 36 * DAY).map(d => [d.id, {id: d.id, what: d.what, at: d.at, finished: Boolean(d.finished)}]));
     if (told.size) data.deploys = [...told.values()];
-    const all = joined(await ended()).filter(r => !data.runs.some(k => k.since === r.since && k.kind === r.kind));
+    // One release, one row; rows written twice before go with the next writing.
+    data.runs = [...new Map(data.runs.map(r => [`${r.kind}:${r.since}`, r])).values()];
+    const all = joined(await ended());
     const apart = areas().flatMap(a => [...(a.branches ?? []), ...(a.workers ?? [])]);
     data.failed = (data.failed ?? []).filter(f => now() - f.at < 8 * DAY);
     const kept = JSON.stringify(data.failed);
     for (const r of all) {
       const env = releaseTarget(r)?.env ?? (r.kind === 'android' ? 'testers' : null);
-      if (!env) continue;
+      // A production deploy is kept as the promotion it is part of, so it is looked for by that name.
+      if (!env || data.runs.some(k => k.since === r.since && k.kind === sameKind(r.kind, env))) continue;
       const found = (await Promise.all(apart.map(b => tagsOf(b.repo, tagPrefix(r.kind, env)).then(tags => ({repo: b.repo, tags}), () => ({tags: []})))))
         .find(b => b.tags.some(t => t.at >= r.since && t.at <= r.at + 5 * MINUTE));
       if (found) data.runs.push({kind: sameKind(r.kind, env), env, since: r.since, minutes: Math.round((r.at - r.since) / MINUTE), repo: found.repo});
@@ -344,11 +373,11 @@ export const createTrain = ({
   let known = null;
   let reading = null;
   const read = async () => {
-    const [list, book, {plans, titles, minimums}, open] = await Promise.all([projects(), keep(), planned.read(), needs()]);
+    const [list, book, {plans, titles, minimums, notes}, open] = await Promise.all([projects(), keep(), planned.read(), needs()]);
     const areaOf = name => areas().find(a => a.name === name);
-    const found = await Promise.all(list.map(p => timeline.ofArea(areaOf(p.name), {runs: book.runs, failed: book.failed ?? [], stores: p.stores, titles})));
+    const found = await Promise.all(list.map(p => timeline.ofArea(areaOf(p.name), {runs: book.runs, failed: book.failed ?? [], stores: p.stores, titles, notes})));
     const lost = [];
-    const mine = await timeline.ofOwn({...own, running: await starting}, titles).catch(error => (lost.push({name: own.name, why: flat(clean(error.message), 160)}), []));
+    const mine = await timeline.ofOwn({...own, running: await starting}, titles, notes).catch(error => (lost.push({name: own.name, why: flat(clean(error.message), 160)}), []));
     const entries = [...found.flatMap(f => f.entries), ...mine].sort((a, b) => b.at - a.at);
     // How the newest of each part did stands with the release it went out in.
     for (const p of list) {
@@ -357,6 +386,15 @@ export const createTrain = ({
         const worse = ['bad', 'unknown', 'watching', 'unseen', 'fine'];
         if (entry && (!entry.watch || worse.indexOf(part.watch.state) < worse.indexOf(entry.watch.state))) entry.watch = {...part.watch, part: part.name};
       }
+    }
+    // Of what a newer one has replaced on the phone nothing is left to do.
+    const told = new Set();
+    for (const e of entries.filter(e => e.events && e.project !== own.name)) {
+      const parts = e.events.map(v => v.part.store ?? v.part.name);
+      if (parts.every(p => told.has(`${e.project} ${p}`))) continue;
+      parts.forEach(p => told.add(`${e.project} ${p}`));
+      const yours = yoursOf(e.events, areaOf(e.project), phoneOf(areaOf(e.project)));
+      if (yours) e.yours = yours;
     }
     // What went wrong, or could not be looked at, is not among what nobody notices.
     for (const e of entries) if (['bad', 'unknown'].includes(e.watch?.state)) delete e.quiet;
@@ -381,12 +419,27 @@ export const createTrain = ({
       if (written) await refresh();
       return written;
     },
-    plan: planned.set,
+    plan: async (request, lead) => {
+      const done = await planned.set(request, lead);
+      // The words stand in what was read, so it is read anew for whoever looks next, also after a reading under way.
+      await reading;
+      if (known) known.at = 0;
+      return done;
+    },
+    looked: ({at}) => planned.looked(at),
+    /** How many went out since the owner last looked, of what was read last. Nothing is read for it. */
+    news: async () => {
+      if (!known) return 0;
+      const {seenAt} = await planned.read();
+      return seenAt ? known.entries.filter(e => !e.test && !e.quiet && e.at > seenAt).length : 0;
+    },
     /** What is running is asked each time; the rest is given as last read, and read again behind that. */
     view: async ({fresh = false} = {}) => {
       const all = await ready(fresh);
-      const {running, waiting} = await going();
+      const [{running, waiting}, {notes, seenAt}] = await Promise.all([going(), planned.read()]);
+      const days = Object.fromEntries(Object.entries(notes).flatMap(([id, {at, ...note}]) => (id.startsWith(`${own.name}:`) ? [[id.slice(own.name.length + 1), note]] : [])));
       return {
+        days, seenAt,
         running, projects: all.projects, readAt: all.at, names: [...all.projects.map(p => p.name), own.name], own: own.name,
         coming: [...waiting.map(w => ({id: `queue:${w.at}`, project: w.project, title: w.title, waits: `${/app update/i.test(w.what) ? 'app update, ' : ''}waits for its turn`, inside: [], holds: running.length ? [`One release at a time: ${running[0].what} goes first.`] : []})), ...all.coming].map(({inside, holds, tested, refs, ...c}) => c),
         entries: all.entries.map(({events, ...e}) => e),

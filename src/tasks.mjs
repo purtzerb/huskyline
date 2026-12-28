@@ -61,7 +61,7 @@ also not in the address bar, a notification or another app. Open only what the d
 
 Save it as \`${demos}/$(date +%F)_${name}_<a-few-words>.mp4\`, keeping the date and \`${name}\` exactly so it can be found.
 Videos go only there: never into the code copies, and never into git.
-Then show it: \`huskyline show '{"file":"<the file>","title":"<what it shows, in plain words>"}'\`. It stands in the pane with a still picture and plays on the phone too.
+Then show it: \`huskyline show '{"file":"<the file>","title":"<what it shows, in plain words>","ask":"Is it right like this?","go":"It goes on as it is; nothing goes live by that"}'\`. It stands in the pane with a still picture and plays on the phone too.
 
 - Web: in \`eval\`, \`tab = await browser.open({name: "demo", app: "own", url, viewport: {width: 1280, height: 720}})\`, then
   \`await tab.recordStart("<the file>")\`, do the steps with a second between them, wait two more seconds, \`await tab.recordStop()\`.

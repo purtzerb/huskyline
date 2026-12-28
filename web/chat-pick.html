@@ -14,12 +14,15 @@
   /* As the + beside the field. Once it has the keyboard it is as large as its three ways, and each of them needs one tap. */
   .plus { font-size: 16px; }
   .plus body { background: light-dark(#ebebeb, #2c2c2e); overflow: hidden; }
-  .plus #all, #ways, #sign, html:not(.plus) #ways { display: none; }
+  .plus #all, #ways, #sign, #why, html:not(.plus) #ways { display: none; }
   .plus #sign { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
   .plus.open #sign { display: none; }
   .plus.open #ways { position: fixed; inset: 0; display: flex; flex-direction: column; }
   #ways label { position: relative; inset: auto; flex: 1; flex-direction: row; justify-content: flex-start; padding: 0 16px; overflow: hidden; }
   #ways label:active { background: rgb(128 128 128 / .2); }
+  /* Why something did not go in, in the room of the three ways. */
+  .plus.told :is(#ways, #sign) { display: none; }
+  .plus.told #why { position: fixed; inset: 0; display: flex; align-items: center; margin: 0; padding: 12px 16px; overflow: auto; }
   svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; fill: none; }
   .busy #sign svg { animation: turn 1s linear infinite; }
   .wrong #sign { color: #d33; }
@@ -30,13 +33,17 @@
 <div id="ways">
   <label><svg viewBox="0 0 22 22"><rect x="3" y="4" width="16" height="14" rx="3"/><path d="m4 15 4-4 4 4 2-2 4 3"/><circle cx="14" cy="8" r="1"/></svg>Photo Library<input type="file" accept="image/*,video/*" multiple></label>
   <label><svg viewBox="0 0 22 22"><path d="M3 7h4l1.5-2h5L15 7h4v11H3z"/><circle cx="11" cy="12" r="3"/></svg>Take Photo<input type="file" accept="image/*" capture="environment"></label>
-  <label><svg viewBox="0 0 22 22"><path d="M3 5h6l2 2h8v11H3z"/></svg>Choose Files<input type="file" accept="application/*,text/*,audio/*,.zip,.csv,.md,.json" multiple></label>
+  <label><svg viewBox="0 0 22 22"><path d="M3 5h6l2 2h8v11H3z"/></svg>Choose Files<input type="file" id="any" accept="application/octet-stream" multiple></label>
 </div>
+<p id="why"></p>
 <script type="module">
   const [all, what, more, files] = ['all', 'what', 'more', 'files'].map(id => document.getElementById(id));
   const root = document.documentElement;
   const small = location.pathname.endsWith('/plus');
   root.classList.toggle('plus', small);
+  // An iPhone lets one take only what this names: of kinds such as text/* it knows none, and .txt, PDFs and recordings were gray. This one is
+  // any file, and leads straight to them. Other browsers let one take anything only when nothing is named.
+  if (!/iPhone|iPad/.test(navigator.userAgent) && navigator.maxTouchPoints < 2) document.getElementById('any').removeAttribute('accept');
   const LONGEST = 2200;
   /** Made smaller here already, so that little goes over the phone's network. What the browser cannot read goes as it is. */
   const smaller = async file => {
@@ -53,6 +60,22 @@
     }
   };
   let busy = false;
+  const MOST = 12;
+  const why = document.getElementById('why');
+  /** In the small + there is no room for it, so it opens for the reason, until a tap or a while later. */
+  const tell = text => {
+    why.textContent = text;
+    root.classList.add('told');
+    open(true);
+    clearTimeout(tell.over);
+    tell.over = setTimeout(hush, 15_000);
+  };
+  const hush = () => {
+    if (!root.classList.contains('told')) return;
+    root.classList.remove('told');
+    open(false);
+  };
+  why.addEventListener('click', hush);
   const say = (title, text = '') => {
     what.textContent = title;
     more.textContent = text;
@@ -62,12 +85,15 @@
   const open = (is, anyway = false) => {
     if (!small || (root.classList.contains('open') === is && !anyway)) return;
     root.classList.toggle('open', is);
-// One after the other, or an older word could arrive last.
-    told = told.then(() => fetch(location.pathname + location.search, {method: 'PUT', body: root.classList.contains('open') ? 'open' : ''})).catch(() => {});
+    stand();
   };
+  let turn = Number(location.hash.slice(1)) || 0;
+  // One after the other, or an older word could arrive last.
+  const stand = () => (told = told.then(() => fetch(location.pathname + location.search, {method: 'PUT', body: `${root.classList.contains('open') ? 'open' : ''}#${turn}`})).catch(() => {}));
   const send = async list => {
     if (busy || !list.length) return;
-    const chosen = [...list].slice(0, 12);
+    const chosen = [...list].slice(0, MOST);
+    const left = list.length - chosen.length;
     busy = files.disabled = true;
     root.classList.remove('wrong');
     root.classList.add('busy');
@@ -75,8 +101,10 @@
     try {
       for (const [i, file] of chosen.entries()) {
         say(chosen.length > 1 ? `Adding ${i + 1} of ${chosen.length}…` : 'Adding…');
+        if (file.size > 500 * 1024 * 1024) throw new Error(`${file.name} is over 500 MB`);
         const res = await fetch(location.pathname, {method: 'POST', headers: {'x-name': encodeURIComponent(file.name)}, body: await smaller(file)}).catch(() => null);
-        if (!res) throw new Error('No connection to the Mac.');
+        // A file that lies only in iCloud and cannot be loaded looks the same.
+        if (!res) throw new Error(`${file.name} did not get to the Mac. Is the phone online, and is the file loaded in Files?`);
         if (!res.ok) throw new Error(/json/.test(res.headers.get('content-type')) ? (await res.json()).error : await res.text());
       }
       if (!small) {
@@ -84,8 +112,10 @@
         fetch(location.pathname, {method: 'DELETE'}).catch(() => {});
         return;
       }
+      if (left) tell(`Only ${MOST} go in at a time, so ${left} ${left === 1 ? 'is' : 'are'} left out.`);
     } catch (error) {
       say('Try again', error.message);
+      if (small) tell(error.message);
       root.classList.add('wrong');
     }
     root.classList.remove('busy');
@@ -99,9 +129,20 @@
     if (type === 'drop') send(event.dataTransfer.files);
   });
   let picking = false;
+  // Tern puts a page to sleep that was not touched for 30 seconds, and the phone's own window with the files went with it while they still
+  // looked for one, as would a long recording on its way. A page whose address changes stays awake. A step loads nothing, and the pane follows to where the page is already.
+  let steps;
   if (small) {
     for (const input of document.querySelectorAll('#ways input')) {
-      input.addEventListener('click', () => (picking = true));
+      input.addEventListener('click', () => {
+        picking = true;
+        clearInterval(steps);
+        steps = setInterval(() => {
+          if (!picking && !busy) return clearInterval(steps);
+          history.replaceState(null, '', `#${++turn}`);
+          stand();
+        }, 10_000);
+      });
       input.addEventListener('change', () => {
         picking = false;
         send(input.files);
@@ -114,7 +155,7 @@
     // The first tap gives the page the keyboard. From then on it stays for as long as they need.
     addEventListener('focus', () => open(true));
     // The phone's own menu takes the keyboard as well. The field it belongs to has to stay as it is until they chose.
-    addEventListener('blur', () => setTimeout(() => document.hasFocus() || picking || open(false), 300));
+    addEventListener('blur', () => setTimeout(() => document.hasFocus() || picking || root.classList.contains('told') || open(false), 300));
     // Also when it was open as it went away: this is a new one.
     open(document.hasFocus(), true);
   }

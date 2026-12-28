@@ -184,6 +184,31 @@ test('a fix made inside a merge commit is not mistaken for merged work', async (
   assert.equal((await listCopies(r.repos, [])).find(c => c.name === 'feature').verdict, 'unfinished');
 });
 
+test('a copy with a finished app or a result goes only when somebody names it, and an ignored file named like a build folder is somebody\'s own', async () => {
+  const r = repoWith();
+  const data = join(r.dir, 'data');
+  mkdirSync(join(r.main, 'android/app'), {recursive: true});
+  r.commit(r.main, 'android/app/build.gradle');
+  r.publish();
+  writeFileSync(join(r.main, '.git/info/exclude'), 'build\ncoverage\n.next\n');
+  const results = {apk: 'android/app/build/outputs/app-release.apk', report: 'android/app/build/reports/tests.html', device: 'android/app/build/outputs/androidTest-results/x', numbers: 'build/results.sqlite', lines: 'coverage/lcov.info'};
+  const put = (path, file) => {
+    mkdirSync(join(path, file, '..'), {recursive: true});
+    writeFileSync(join(path, file), 'x');
+  };
+  const paths = Object.fromEntries([...Object.keys(results), 'plain', 'file'].map(name => [name, r.copy(name)]));
+  for (const [name, file] of Object.entries(results)) put(paths[name], file);
+  for (const file of ['.next/server/app/reports/page.js', 'android/app/build/intermediates/x']) put(paths.plain, file);
+  put(paths.file, 'coverage');
+  Object.values(paths).forEach(path => r.age(path));
+  const found = Object.fromEntries((await listCopies(r.repos, [])).map(c => [c.name, c]));
+  assert.match(found.file.reasons.join(), /only here: coverage/);
+  assert.deepEqual(Object.fromEntries(Object.entries(found).map(([name, c]) => [name, c.result])), {apk: results.apk, report: 'android/app/build/reports', device: 'android/app/build/outputs/androidTest-results', numbers: 'build/', lines: 'coverage/', plain: '', file: undefined});
+  for (const name of Object.keys(results)) await assert.rejects(removeCopy(paths[name], r.repos, [], {data, byItself: true}), /a finished app or a result/, name);
+  await removeCopy(paths.apk, r.repos, [], {data});
+  assert.ok(!existsSync(paths.apk));
+});
+
 test('removing checks again, deletes only the folder and keeps the branch', async () => {
   const r = repoWith();
   const path = r.copy('old');

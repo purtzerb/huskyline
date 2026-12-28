@@ -1,16 +1,12 @@
-import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {join} from 'node:path';
-import {DATA_DIR, HOME, ROOT} from './util.mjs';
+import {askConnector} from './connector.mjs';
 import {clean} from './watch.mjs';
 
 /**
  * Errors of a site in PostHog that are new, back after a quiet week, or far more than usual. PostHog is asked through the
- * connector omp is signed in to, which can only read: a short omp of its own is started for each look, so it does not matter
- * whether the lead chat is open. No model is asked.
+ * connector omp is signed in to, which can only read (connector.mjs). No model is asked.
  */
 
-const OMP = join(HOME, '.local/bin/omp');
 const POSTHOG = 'https://us.posthog.com';
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -30,24 +26,7 @@ const RISE = {times: 20, usual: 5};
 const count = (n, word, more = `${word}s`) => `${n} ${n === 1 ? word : more}`;
 
 /** One question to omp's connector; gives its answer as text. `server` is its name there, for a project with a sign-in of its own. */
-export const askPostHog = ({server = 'posthog', project, query}) => new Promise((done, fail) => {
-  const child = spawn(OMP, ['--mode', 'rpc', '--no-ui', '--no-session', '--no-extensions', '--no-skills', '--no-rules', '--no-context-files', '--no-lsp', '--no-title', '--only-mcp', server, '-e', join(ROOT, 'omp/posthog.ts')], {
-    cwd: DATA_DIR, env: {...process.env, HUSKYLINE_POSTHOG: JSON.stringify({server, project, query})}, stdio: ['ignore', 'ignore', 'ignore', 'pipe'], timeout: 90_000,
-  });
-  const parts = [];
-  child.stdio[3].on('data', part => parts.push(part));
-  child.on('error', error => fail(new Error(error.code === 'ENOENT' ? 'omp is not installed' : `omp did not start: ${error.code}`)));
-  child.on('close', () => {
-    let answer;
-    try {
-      answer = JSON.parse(Buffer.concat(parts));
-    } catch {
-      return fail(new Error('omp gave no answer from PostHog'));
-    }
-    if (answer.error) fail(new Error(answer.error));
-    else done(answer.text);
-  });
-});
+export const askPostHog = ({server = 'posthog', project, query}) => askConnector({server, called: 'PostHog', project, query});
 
 const refusal = message => {
   if (/\b40[13]\b|unauthori[sz]ed|authenticat|reauth|invalid_(?:grant|token)/i.test(message)) {
@@ -57,7 +36,7 @@ const refusal = message => {
   return new Error(clean(message.match(/^message: (.+)$/m)?.[1] ?? message.split('\n')[0]));
 };
 
-/** The rows of an answer: a head and a line for each, with | between the cells. */
+/** The rows of an answer: a head and a line for each, with | between the cells. PostHog may write a note around them, in tags. */
 export const rowsIn = text => {
   const unreadable = () => new Error('PostHog gave an answer that cannot be read');
   let results;
@@ -67,7 +46,7 @@ export const rowsIn = text => {
     throw unreadable();
   }
   if (typeof results !== 'string') throw unreadable();
-  const [head, ...lines] = results.split('\n').filter(Boolean).map(l => l.split('|'));
+  const [head, ...lines] = results.replace(/<(\w+)>[\s\S]*?<\/\1>/g, '').split('\n').filter(Boolean).map(l => l.split('|'));
   if (!head || lines.some(l => l.length !== head.length)) throw unreadable();
   return lines.map(l => Object.fromEntries(head.map((name, i) => [name, l[i] === '(null)' ? null : /^\d+$/.test(l[i]) ? Number(l[i]) : l[i]])));
 };

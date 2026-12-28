@@ -17,7 +17,7 @@ const HOLDS = /^(?:\.env(?:rc|\.[^/]*)?|[^/]+\.env|creds(?:\.[^/]*)?|credentials
 const ONLY_NAMES = /\.(?:example|sample|template|dist|test)$|^\.env\.d\.ts$|(?:pub|public|cert|chain|ca)\.pem$/i;
 /** Files that hold a secret now and then. Whether they do is looked up, without showing it. */
 const MAY_HOLD = /^(?:deploy[^/]*\.ya?ml|docker-compose[^/]*\.ya?ml|database\.ya?ml|\.claude\.json|mcp\.json|\.npmrc)$/;
-const holds = path => HOLDS.test(basename(path)) && !ONLY_NAMES.test(basename(path));
+export const holds = path => HOLDS.test(basename(path)) && !ONLY_NAMES.test(basename(path));
 /** In a list of names and values the values can be cut off; anywhere else nobody knows where the secret stands. */
 const kindOf = path => ({what: /env/i.test(basename(path)) ? 'env' : 'text'});
 const mayHold = path => MAY_HOLD.test(basename(path));

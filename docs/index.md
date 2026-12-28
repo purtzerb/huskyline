@@ -12,7 +12,7 @@ Find your question, then open the one page you need.
 | [install.md](install.md) | What do I need? What does the setup change on my Mac? How do I update or remove it? |
 | [setup](../setup/README.md) | How do I set up everything with my agent, what does it cost, how do I remove it? |
 | [first-hour.md](first-hour.md) | A colleague already uses it. How do I set up my own, and what do we share? |
-| [how-it-works.md](how-it-works.md) | What are the lead, task chats, copies, Needs, routines and start page, and how do they work together? |
+| [how-it-works.md](how-it-works.md) | What are the lead, task chats, copies, Decide, routines and start page, and how do they work together? |
 | [settings.md](settings.md) | What can go in `config.json`? Which parts are off, and how do I turn one on? |
 | [safety.md](safety.md) | Who can reach the server? What may agents do? What is sent where? Where are the keys? |
 | [heavy-work.md](heavy-work.md) | How do builds and test suites take turns? What does the Machine page measure? |

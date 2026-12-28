@@ -1,3 +1,4 @@
+import {PHONE as THEIR_PHONE, withPhone} from './phone.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
@@ -24,14 +25,16 @@ const freePort = () => new Promise(done => {
  * Huskyline's plugin in a Tern that draws to no screen, with a server, data and settings of its own. Nothing of it
  * reaches the owner's Tern, chats or list. `config` is what `config.json` holds; `prepare(dir)` runs before the server.
  * `more(dir)` is further environment of the server, and `load` are modules it starts with, to put something made up in place of a program.
+ * With `theirs` every tap comes from Kim's own phone, as Tern would say: this Tern has no daemon and names nobody.
  * `real` is only for pictures: a copy of Kim's own data, read by a server that can change nothing outside of it.
  */
-export const openTern = async (t, {phone = false, width = 390, text, size = [1280, 860], config = {me: {name: 'Kim'}, areas: []}, prepare, plugin = join(ROOT, 'tern'), real, more = {}, load = [], faults = false} = {}) => {
+export const openTern = async (t, {phone = false, width = 390, text, size = [1280, 860], config = {me: {name: 'Kim'}, areas: []}, prepare, plugin = join(ROOT, 'tern'), real, more = {}, load = [], faults = false, theirs = false} = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'wbp-'));
   for (const folder of ['home', 'config', 'fix/tern', 'fix/tern-plugins/fixtures', 'shots']) mkdirSync(join(dir, folder), {recursive: true});
   // Tern 1.0.1 loads no plugin of ours without a window, except from where its own test plugins would be.
   for (const [name, folder] of [['huskyline', plugin], ['faker', join(ROOT, 'test/fixtures/faker')]]) writeFileSync(join(dir, `fix/tern-plugins/fixtures/${name}.path`), `${folder}\n`);
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, yesOnPage: 'counts', ...(typeof config === 'function' ? config(dir) : config)}));
+  const known = theirs ? await withPhone(t) : null;
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, yesOnPage: 'counts', ...(known && {phones: known.phones}), ...(typeof config === 'function' ? config(dir) : config)}));
   writeFileSync(join(dir, 'last-tidy.json'), JSON.stringify({at: Date.now()}));
   await prepare?.(dir);
   const port = await freePort();
@@ -47,7 +50,7 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
     child.once('exit', done).once('error', done);
     child.kill('SIGKILL');
   })));
-  const own = {...env, ...(typeof more === 'function' ? more(dir) : more)};
+  const own = {...env, ...known?.env, ...(typeof more === 'function' ? more(dir) : more)};
   const guard = load.flatMap(file => ['--import', file]);
   if (real) {
     env.HUSKYLINE_DATA = join(dir, 'data');
@@ -102,6 +105,7 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
       req.on('data', chunk => (body += chunk)).on('end', async () => {
         asked.push([req.url.replace('/api/', ''), JSON.parse(body)]);
         const text = typeof other === 'function' ? await other() : other;
+        if (text === null) return res.destroy();
         res.writeHead(200, {'content-type': 'application/json'}).end(text);
       });
       return;
@@ -112,7 +116,13 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
       res.writeHead(reply.statusCode, reply.headers);
       reply.pipe(res);
     }).on('error', () => res.destroy());
-    req.pipe(on);
+    if (!known || !req.headers['x-needs-key']) return void req.pipe(on);
+    let body = '';
+    req.on('data', chunk => (body += chunk)).on('end', () => {
+      const with_ = Buffer.from(JSON.stringify({...JSON.parse(body), client: THEIR_PHONE}));
+      on.setHeader('content-length', with_.length);
+      on.end(with_);
+    });
   });
   await new Promise(done => between.listen(0, '127.0.0.1', done));
   t.after(() => between.close());
@@ -205,7 +215,7 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
     reach,
     /** Goes to a tab, or to what stands below it: `jobs/done`, `machine`. */
     tab: async id => {
-      const below = {requests: 'Requests', todos: 'Todos', agents: 'Agents', releases: 'Releases'}[id];
+      const below = {requests: 'Now', todos: 'Todos', done: 'Done', agents: 'Agents', releases: 'Out'}[id];
       if (below) {
         await pane.tab('work');
         return pane.sub(below);
@@ -233,7 +243,7 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
         return tell('wait 100');
       }
       // What lies behind another page has a command of its own.
-      const command = {Running: 'jobs', 'Done today': 'jobs', Chats: 'chats', 'New project': 'new-project'}[label];
+      const command = {Running: 'jobs', 'Done today': 'jobs', Agents: 'agents', Chats: 'chats', 'New project': 'new-project'}[label];
       if (command) {
         await tell(`plugins run plugin.huskyline.${command}`);
         await new Promise(done => setTimeout(done, 300));
@@ -248,7 +258,7 @@ export const openTern = async (t, {phone = false, width = 390, text, size = [128
     asked: method => asked.filter(([name]) => name === method).map(([, body]) => body),
     /** How the real server answered a method so far, by status. */
     replies: method => replies.filter(([name]) => name === method).map(([, status]) => status),
-    /** What a method is answered with, until null: a text, or a function that gives one when it likes. The server does not hear of it. */
+    /** What a method is answered with, until null: a text, or a function that gives one when it likes, or null as if nobody were there. The server does not hear of it. */
     answerWith: (text, method = 'needs') => {
       const url = method.startsWith('/') ? method : `/api/${method}`;
       return text === null ? instead.delete(url) : instead.set(url, text);
@@ -277,4 +287,14 @@ export const openPane = async (t, command, options) => {
   await options?.seed?.(pane);
   await pane.tell(`plugins run plugin.huskyline.${command}`);
   return pane;
+};
+
+/** Decide, with what asks nothing unfolded. */
+export const onlyToLookAt = async pane => {
+  await pane.until(async () => (await pane.tell("tree [data-id$='tabs.needs'], [data-id$='bar.needs']")).nodes.length, 'the tabs are there');
+  // What has just moved takes no tap.
+  await pane.tell('wait 900');
+  await pane.tab('needs');
+  await pane.shows('Earlier');
+  await pane.reach(async () => (await pane.tell("tree [data-id$='fold-earlier'] > .sf-section-head")).nodes[0]);
 };

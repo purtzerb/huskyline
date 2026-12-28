@@ -1,7 +1,7 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -114,6 +114,30 @@ test('a real job is measured, and what it leaves running ends with it while othe
   assert.equal(isUp(Number(readFileSync(started, 'utf8'))), false);
   assert.equal(isUp(other.pid), true);
   assert.deepEqual(await listQueue(folder), []);
+});
+
+test('a release leaves what it was and on which commit, the same for another message or commit, another for another place', async t => {
+  const folder = temp(t);
+  const git = (...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {encoding: 'utf8'}).trim();
+  git('init', '-qb', 'main');
+  git('commit', '-qm', 'one', '--allow-empty');
+  mkdirSync(join(folder, 'scripts/release'), {recursive: true});
+  writeFileSync(join(folder, 'scripts/release/deploy.sh'), 'exit 0\n');
+  const runOf = async (...args) => {
+    await runHeavy({
+      kind: 'release', what: 'ship', command: ['/bin/sh', 'scripts/release/deploy.sh', ...args], folder: join(folder, 'data'), cwd: folder, env: {PATH: '/usr/bin:/bin'},
+      releases: async () => [], say: () => {}, every: 5, room: async () => ({free: 60, ncpu: 18, busy: 0, critical: false, outside: [], biggest: ''}), leftovers: async () => ({ended: [], kept: []}),
+    });
+    const ends = join(folder, 'data/heavy-ended');
+    const [last] = readdirSync(ends).sort().reverse();
+    return JSON.parse(readFileSync(join(ends, last), 'utf8')).run;
+  };
+  const first = await runOf('staging', '--message', 'one thing');
+  assert.equal(first.commit, git('rev-parse', 'HEAD'));
+  git('commit', '-qm', 'two', '--allow-empty');
+  const second = await runOf('staging', '--message', 'another thing');
+  assert.deepEqual([second.same, second.commit], [first.same, git('rev-parse', 'HEAD')]);
+  assert.notEqual((await runOf('prod')).same, first.same);
 });
 
 test('tests and builds put their temporary files on the volume for work, a release does not, and a setting of their own wins', async () => {

@@ -6,9 +6,9 @@
 - It refuses requests whose `Host` is not this computer or whose `Origin` is another page, so a web page you visit cannot use it.
 - **It has no password.** Any program on this Mac can call it, **even one from another user account**: it can read your chats and lists, and start agents.
   Do not use it on a Mac you share with people you do not trust.
-- Answers on the Needs page and changes to routines also need a key that is in the page. That stops mistakes, not a program that reads the page first.
+- Answers on the Decide page and changes to routines also need a key that is in the page. That stops mistakes, not a program that reads the page first.
 
-- The Chat page speaks for you, so what is written there is taken only from Tern itself. A yes to a release is still typed in omp.
+- The Chat page speaks for you, so what is written there is taken only from Tern itself. Words there are never a yes to a release; "stop" takes back every yes. A yes is typed in omp, or tapped on its card if you [allowed that](settings.md#a-yes-on-the-page).
 
 ## What agents may do
 

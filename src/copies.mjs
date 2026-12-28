@@ -3,6 +3,7 @@ import {appendFile, chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, 
 import {basename, dirname, join, relative, resolve} from 'node:path';
 import {basesOf, batchItems, clearTaskFolder, hasOrigin, pendingBatch} from './tasks.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
+import {resultIn} from './tidy-builds.mjs';
 import {DATA_DIR, git, inBatches, namesOf, run, usualName} from './util.mjs';
 import {foldersAway, pruneLinks} from './work-disk.mjs';
 
@@ -93,6 +94,8 @@ const ownSettings = async (path, main) => {
 
 /** Ignored things that installing or building makes again. */
 const REBUILDABLE = new Set(['node_modules', '.next', '.expo', '.turbo', 'dist', 'build', 'coverage', 'Pods', '.gradle', '__pycache__', '.DS_Store', 'next-env.d.ts']);
+/** As a file, one of these is somebody's own. */
+const ONLY_FOLDERS = new Set(['dist', 'build', 'coverage']);
 
 /**
  * The ignored files and folders that removing the copy would destroy for good (`lost`), and the folders that would be
@@ -100,7 +103,7 @@ const REBUILDABLE = new Set(['node_modules', '.next', '.expo', '.turbo', 'dist',
  */
 const ignoredIn = async path => {
   const entries = (await git(path, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '--no-empty-directory', '-z'])).split('\0').filter(Boolean);
-  const remakeable = entry => REBUILDABLE.has(basename(entry)) || /\.(tsbuildinfo|pyc)$/.test(entry);
+  const remakeable = entry => (REBUILDABLE.has(basename(entry)) && (entry.endsWith('/') || !ONLY_FOLDERS.has(basename(entry)))) || /\.(tsbuildinfo|pyc)$/.test(entry);
   return {
     // artifacts/ has a reason of its own.
     lost: entries.filter(e => !remakeable(e) && e !== 'artifacts/' && !(e === basename(e) && isSettings(e))),
@@ -194,7 +197,7 @@ const inspect = async (tree, {liveLines, others, busy, borrowed, chats, facts}) 
 
   const briefFile = join(dirname(path), 'TASK.md');
   const [found, brief, briefAt] = await Promise.all([facts(tree), readFile(briefFile, 'utf8').catch(() => null), changedAt(briefFile)]);
-  const {loose, lost, remade, artifacts, at, nested: _, ...known} = found;
+  const {loose, lost, remade, artifacts, at, nested: _, result: __, ...known} = found;
   const chatTimes = chats.filter(c => copy.chats.includes(c.id)).map(c => c.at);
   Object.assign(copy, known, {at: Math.max(at, briefAt, ...chatTimes), live: liveLines.join(' and ') || null, tasks: brief === null ? [] : batchItems(brief)});
 
@@ -218,6 +221,11 @@ const inspect = async (tree, {liveLines, others, busy, borrowed, chats, facts}) 
   if (!using.length && !unsaved.length && found.nested === undefined) found.nested = await repoInside(path, remade);
   const nested = using.length || unsaved.length ? null : found.nested;
   if (nested) unsaved.push(`Holds a git repo of its own in ${nested}`);
+  // Whoever names a copy may let its app go; by itself it stays. So does what somebody may have written into a folder with the name of a build.
+  if (!using.length && !unsaved.length) {
+    found.result ??= remade.find(f => ONLY_FOLDERS.has(basename(f)) && !/(?:^|\/)(?:ios|android)\//.test(f)) ?? relative(path, await resultIn(remade.map(f => join(path, f))) || path);
+    copy.result = found.result;
+  }
   const inner = others.filter(other => other !== folder && inside(other, folder) && existsSync(other));
   if (inner.length) unsaved.push(`Holds another code copy: ${inner.map(p => basename(p)).join(', ')}`);
 
@@ -308,7 +316,7 @@ export const createSeen = (folder = DATA_DIR) => {
 /**
  * Removes one copy, checking everything again first: it may have gained work since the page was drawn. Its branch always
  * stays. `byItself`, for the daily run, takes only work that is live; a copy somebody named may also hold commits that are
- * not merged, since the branch keeps them. Nothing uncommitted, ignored or in use ever goes either way.
+ * not merged, since the branch keeps them, and what is or may hold a finished app or a result. Nothing uncommitted, ignored or in use ever goes either way.
  */
 export const removeCopy = async (given, repos, chats, {byItself = false, data = DATA_DIR} = {}) => {
   // One that borrows its packages may lie on the volume.
@@ -317,6 +325,7 @@ export const removeCopy = async (given, repos, chats, {byItself = false, data = 
   if (!copy) throw new Error('That copy is no longer there');
   const {path} = copy;
   const allowed = byItself ? copy.verdict === 'done' && copy.onLive === true : copy.verdict === 'done' || copy.verdict === 'unfinished';
+  if (byItself && copy.result) throw new Error(`Not removed: ${copy.result} is or may hold a finished app or a result`);
   if (!allowed) throw new Error(`Not removed: ${copy.reasons.join('. ') || `not all of it is on ${copy.live ?? 'a live branch'}`}`);
   if (copy.settings.length) {
     const backup = join(data, 'settings-backups', `${copy.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);

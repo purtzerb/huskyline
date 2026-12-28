@@ -16,7 +16,7 @@ const open = async (t, items, options = {}) => {
   const pane = await openPane(t, 'needs', {...options, seed: async ({api}) => {
     for (const item of items) ids.push((await api('need', item)).id);
   }});
-  await pane.shows(items.length === 1 ? '1 thing needs you' : `${items.length} things need you`);
+  await pane.shows(items.length === 1 ? '1 waits for your word' : `${items.length} wait for your word`);
   // A new pane glides into place; a tap before that hits what is gone.
   await pane.tell('wait 500');
   return {...pane, ids, list: () => pane.api('needs')};
@@ -24,7 +24,7 @@ const open = async (t, items, options = {}) => {
 const event = body => `\x1b_tsp;e;${JSON.stringify(body)}\x1b\\`;
 
 test('one tap is his yes, with what he typed; the minute runs under Being done on every page, and Undo there takes it back', {skip: noTern}, async t => {
-  const {ids: [id], press, tell, tab, list, shows, until, drawn, replies} = await open(t, [APPROVAL], {phone: true});
+  const {ids: [id], press, tell, tab, list, shows, until, drawn, replies} = await open(t, [APPROVAL], {phone: true, theirs: true});
   await shows('Your yes counts. You can undo it for a minute');
   await press(`field-${id}`);
   await tell('type "Only after 5 pm 👍🏽"');
@@ -39,16 +39,16 @@ test('one tap is his yes, with what he typed; the minute runs under Being done o
   assert.deepEqual([answer.choice, answer.words, answer.by, answer.via, answer.counts, answer.from], ['Yes', 'Only after 5 pm é', 'Kim', 'page', true, 'phone']);
   assert.deepEqual(replies('/needs/once'), [200]);
   await shows('Being done · 1');
-  await tab('today');
-  const seconds = async () => Number((await drawn()).match(/Starts in 0:(\d\d)/)?.[1]);
-  const first = await until(seconds, 'the time runs on Today');
-  assert.ok(!(await drawn()).includes('Your yes counts'), 'it is no question any more');
-  await until(async () => {
-    await tell('wait 300');
-    return (await seconds()) < first - 1;
-  }, 'and goes on by itself');
   await tab('requests');
-  await shows('Starts in 0:');
+  // It begins at 1:00, and Tern's clock only goes on when it is told to.
+  const seconds = async () => {
+    await tell('wait 300');
+    const [, m, s] = (await drawn()).match(/Starts in (\d):(\d\d)/) ?? [];
+    return Number(m) * 60 + Number(s);
+  };
+  const first = await until(seconds, 'the time runs on Work');
+  assert.ok(!(await drawn()).includes('Your yes counts'), 'it is no question any more');
+  await until(async () => (await seconds()) < first - 1, 'and goes on by itself');
   // Undo brings the item and his words back.
   await press('unsay');
   await until(async () => (await list()).count === 1, 'it is open again');
@@ -67,7 +67,7 @@ test('without a net the card goes with the tap, and comes back with a sentence',
   await tell('wait 10500');
   assert.ok((await drawn()).includes('Nothing needs you'));
   answer('no answer');
-  await shows('1 thing needs you');
+  await shows('1 waits for your word');
   await shows('Release the booking fix?');
   assert.ok(!(await drawn()).includes('It starts in a minute'));
 });
@@ -107,7 +107,7 @@ test('what changed after it was seen is refused, and the words stay', {skip: noT
 test('a double tap answers one item, not the next one that takes its place', {skip: noTern}, async t => {
   const {press, tell, tab, list, shows, until} = await open(t, [TODO, {...TODO, question: 'Close the old forum'}]);
   await press('choices.choice1');
-  await shows('1 thing needs you');
+  await shows('1 waits for your word');
   await press('choices.choice1');
   await until(async () => (await list()).count === 1, 'the first is answered');
   await new Promise(done => setTimeout(done, 500));
@@ -117,7 +117,7 @@ test('a double tap answers one item, not the next one that takes its place', {sk
   await shows('Nothing needs you');
   await shows('Being done · 2');
   assert.equal((await list()).doing.length, 2);
-  await tab('today');
+  await tab('requests');
   await shows('Remove the old accounts');
 });
 
@@ -125,16 +125,15 @@ test('several at once with one comment; what needs its own answer stays', {skip:
   const {ids, press, tell, list, shows, until} = await open(t, [TODO, {...QUESTION, recommended: undefined}, APPROVAL], {phone: true});
   await press('end.select');
   await press('groups.all');
-  await shows('1 needs its own answer');
+  await shows('2 need their own answer');
   await press('field-batch');
   await tell('type "go"');
   await press('batch.0');
   const done = await until(async () => {
     const found = await list();
-    return found.count === 1 && found;
-  }, 'two are accepted');
-  assert.deepEqual([done.open[0].id, done.doing.map(i => [i.answer.words, i.answer.choice, Boolean(i.answer.counts)]).sort()], [ids[1], [['go', 'Accept', false], ['go', 'Yes', true]]]);
-  assert.equal(done.doing[0].answer.submission, done.doing[1].answer.submission);
+    return found.count === 2 && found;
+  }, 'one is accepted');
+  assert.deepEqual(done.doing.map(i => [i.id, i.answer.words, i.answer.choice]), [[ids[0], 'go', 'Accept']], 'what an approval covers stands on its own page');
 });
 
 test('what arrives above does not swap the item being read, nor take a tap already on its way', {skip: noTern}, async t => {
@@ -148,7 +147,7 @@ test('what arrives above does not swap the item being read, nor take a tap alrea
   await until(async () => {
     came = Date.now();
     await tell('wait 20');
-    return (await drawn()).includes('2 things need you');
+    return (await drawn()).includes('2 wait for your word');
   }, 'the new one is there');
   // 0.7 seconds later the tap would count, and on a busy Mac so much may have gone by here.
   if (Date.now() - came < 400) {
@@ -161,7 +160,7 @@ test('what arrives above does not swap the item being read, nor take a tap alrea
   await shows('half a sentence');
   await tell('wait 800');
   await press('choices.choice1');
-  await shows('1 thing needs you');
+  await shows('1 waits for your word');
   const {open: [left], doing} = await until(async () => {
     const found = await list();
     return found.doing.length && found;
@@ -240,19 +239,14 @@ test('a yes that waits for his word in the chat says so before and after, and ca
   await tell('wait 800');
   await press(`being-${id}.top.text`);
   await shows('You said yes on the Mac today');
-  await shows(`Yes: ${APPROVAL.question}`);
+  await shows(`Yes: May Walnut ${APPROVAL.covers.commit} go to production?`);
   assert.ok(!(await drawn()).includes(id), 'its number is behind a tap');
   answerWith(null);
   await press('do.reject');
   await until(async () => (await list()).rejected.length === 1, 'it is rejected');
   await press('undo.1');
-  await until(async () => (await list()).doing.length === 1, 'and back where it was');
+  await until(async () => (await list()).count === 1, 'it is open again, and his yes is not back');
   await tell('wait 800');
-  await aMinuteOn(pane);
-  await shows('Waits for your word in the chat');
-  answerWith(null);
-  await press('do.change');
-  await until(async () => (await list()).count === 1, 'it is a question again');
   await tab('needs');
   // All of it is there again, and what he had said is one line.
   await shows('That no longer counts.');
@@ -263,7 +257,7 @@ test('a yes that waits for his word in the chat says so before and after, and ca
   assert.deepEqual([item.id, item.answer, ready.length], [id, undefined, 0]);
 });
 
-test('on Today: the button of the last step copies and opens the chat; what takes the place of a question takes no tap already on its way', {skip: noTern}, async t => {
+test('the last step stands on Today, and its button copies and opens the chat; what takes the place of a question takes no tap already on its way', {skip: noTern}, async t => {
   const pane = await open(t, [{...APPROVAL, confirm: 'chat'}]);
   const {ids: [id], press, tell, tab, api, answerWith, asked, until, shows, drawn, list} = pane;
   await press('choices.choice1');
@@ -271,17 +265,20 @@ test('on Today: the button of the last step copies and opens the chat; what take
   answerWith('{"opened": "Opened the lead chat"}', 'leadOpen');
   await tab('today');
   await aMinuteOn(pane);
+  await shows('waits for your word in the chat');
+  await tell('wait 900');
+  await press('yours.all.list.f1');
   await shows('Waits for your word in the chat');
-  assert.ok(!/\d\nNeeds/.test(await drawn()), 'it is not counted among what needs him');
   await tell('wait 800');
   await press(`being-${id}.top.text`);
   await press('do.lead');
   await until(() => asked('leadOpen').length === 1, 'the lead chat opens');
   answerWith(null, 'needs');
+  await tab('needs');
   await api('need', {...QUESTION, question: 'The first one?', urgency: 'normal'});
   await api('need', {...QUESTION, question: 'And this one?'});
   await tell('key r');
-  await shows('2\nNeeds');
+  await shows('2\nDecide');
   await tell('wait 800');
   // The lead settles the first, and the one behind it comes in its place.
   const both = await list();
@@ -300,7 +297,7 @@ test('on Today: the button of the last step copies and opens the chat; what take
   }
   answerWith(null, 'needs');
   // What he writes to it stays in sight when something more urgent arrives.
-  const other = (await list()).open[0].id;
+  const other = (await list()).open.find(q => q.question === 'And this one?').id;
   await tell('key r');
   await shows('The first one?');
   await tell('wait 800');
@@ -308,47 +305,49 @@ test('on Today: the button of the last step copies and opens the chat; what take
   await tell('type "half a"');
   await api('need', {...APPROVAL, question: 'Something urgent?'});
   await tell('wait 10500');
-  await shows('3\nNeeds');
+  await shows('3\nDecide');
   assert.ok((await drawn()).includes('half a'));
 });
 
 test('snooze, reject and bring back', {skip: noTern}, async t => {
-  const {press, tell, list, shows} = await open(t, [TODO, QUESTION]);
+  const {press, tell, list, shows, tab} = await open(t, [TODO, QUESTION]);
   await press('more.snooze');
   await press('times.time1');
-  await shows('Snoozed · 1');
+  await shows('On hold · 1');
   assert.ok((await list()).snoozed[0].snoozedUntil > Date.now() + 3_000_000);
   await tell('wait 800');
   await press('choices.reject');
-  await shows('Rejected · 1');
-  await tell('click "[data-id$=\'fold-rejected\'] > .sf-section-head"');
+  await shows('Earlier');
+  await tell('click "[data-id$=\'fold-earlier\'] > .sf-section-head"');
+  await shows('Rejected');
   await shows('Bring back');
 });
 
-test('all of a project waits until its working week begins: the quiet line opens it, Undo and the button bring it back', {skip: noTern}, async t => {
+test('all of a project waits until its working week begins: the shelf opens it, Undo and the button bring it back', {skip: noTern}, async t => {
   // Every day but tomorrow and the day after is free, so that work begins again tomorrow whatever day this runs.
-  const tomorrow = new Date(Date.now() + 19 * 3_600_000);
+  const tomorrow = new Date(Date.now() + 24 * 3_600_000);
   const day = tomorrow.toLocaleDateString('en-US', {weekday: 'long'});
   const {press, tell, list, shows, until, api} = await open(t, [TODO, QUESTION], {phone: true, config: {areas: [{name: 'ORB', folders: [], repos: [], workDays: [day]}]}});
   await press('days-off.all-ORB');
-  await shows(`1 ORB thing waits until ${day}`);
+  await shows(`On hold · 1 · ORB until ${day}`);
   await shows(`All ORB until ${day}`);
   await press('undo.1');
   await until(async () => (await list()).count === 2, 'Undo');
   await tell('wait 800');
   await press('days-off.all-ORB');
+  await shows(`On hold · 1 · ORB until ${day}`);
+  await tell('click "[data-id$=\'fold-held\'] > .sf-section-head"');
   await shows(`1 ORB thing waits until ${day}`);
   await api('need', {...TODO, question: 'Count the chairs'});
   await tell('wait 10500');
   await shows(`2 ORB things wait until ${day}`);
-  await tell('click "[data-id$=\'fold-off1\'] > .sf-section-head"');
   await shows('Count the chairs');
   await press('all.back1');
   await until(async () => (await list()).count === 3, 'all is back');
 });
 
 test('the day work begins again stands on the card itself on a day off, else first among the times', {skip: noTern}, async t => {
-  const day = new Date(Date.now() + 19 * 3_600_000).toLocaleDateString('en-US', {weekday: 'long'});
+  const day = new Date(Date.now() + 24 * 3_600_000).toLocaleDateString('en-US', {weekday: 'long'});
   const {press, tell, list, shows, until, answerWith} = await open(t, [TODO], {config: {areas: [{name: 'ORB', folders: [], repos: [], workDays: [day]}]}});
   await press('more.until');
   await shows(`Until ${day}`);
@@ -366,12 +365,12 @@ test('the day work begins again stands on the card itself on a day off, else fir
   await until(async () => (await list()).snoozed.length === 1, 'the first of the times');
 });
 
-test('a yes that waits for his word in the chat can be put off too, and stands on Today no more', {skip: noTern}, async t => {
+test('a yes that waits for his word in the chat can be put off too, and stands among what is being done no more', {skip: noTern}, async t => {
   const pane = await open(t, [{...APPROVAL, confirm: 'chat'}]);
   const {ids: [id], press, tell, tab, list, drawn, until, answerWith} = pane;
   await press('choices.choice1');
   await until(async () => (await list()).ready.length === 1, 'the answer arrives');
-  await tab('today');
+  await tab('requests');
   await aMinuteOn(pane);
   await tell('wait 800');
   await press(`being-${id}.top.text`);
@@ -380,7 +379,7 @@ test('a yes that waits for his word in the chat can be put off too, and stands o
   await press('times.time1');
   await until(async () => (await list()).snoozed.length === 1, 'it is put off');
   assert.equal((await list()).doing.length, 0);
-  await until(async () => !(await drawn()).includes('Release the booking fix?'), 'Today no longer shows it');
+  await until(async () => !(await drawn()).includes('Release the booking fix?'), 'Work no longer shows it');
 });
 
 test('on a phone attached to this Mac the keyboard comes up and the field stays above it', {skip: noTern}, async t => {
@@ -414,7 +413,7 @@ test('the command opens the pane, and once more goes back to that pane instead o
   const {api, tell, shows, until} = await openTern(t);
   await api('need', TODO);
   await tell('plugins run plugin.huskyline.needs');
-  await shows('1 thing needs you');
+  await shows('1 waits for your word');
   await tell('wait 500');
   await tell('focus left');
   const {focused} = await tell('state');
@@ -438,11 +437,11 @@ test('an answer it cannot read, or a very long list, leaves the pane working', {
   const many = Array.from({length: 400}, (_, i) => ({...item, id: `need-${String(i).padStart(8, '0')}`, question: `Question ${i} ${'words '.repeat(30)}`, background: 'long '.repeat(140)}));
   answerWith(JSON.stringify({...rest, count: 400, open: many}));
   await tell('key r');
-  await shows('400 things need you');
+  await shows('400 wait for your word');
   await tell('key Down');
   answerWith(null);
   await tell('key r');
-  await shows('1 thing needs you');
+  await shows('1 waits for your word');
 });
 
 test('he goes through them: a card thrown right is accepted, left rejected, half way nothing, and Undo brings it back', {skip: noTern}, async t => {

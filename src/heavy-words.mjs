@@ -77,9 +77,11 @@ const sizeOf = words => {
   return script && HEAVY_SCRIPTS.some(s => script === s || script.endsWith(`/${s}`)) && !args.includes('--stop') ? 'whole' : null;
 };
 
+/** `far` runs on another machine, and through the queue when it has to run here. */
+const QUEUES = new Set(['heavy', 'far']);
 const isQueued = words => {
   const [program = '', ...args] = unwrap(words);
-  return (['huskyline', 'hl'].includes(basename(program)) && args[0] === 'heavy') || (basename(program) === 'node' && /cli\.mjs$/.test(args[0] ?? '') && args[1] === 'heavy');
+  return (['huskyline', 'hl'].includes(basename(program)) && QUEUES.has(args[0])) || (basename(program) === 'node' && /cli\.mjs$/.test(args[0] ?? '') && QUEUES.has(args[1]));
 };
 
 const text = word => word.map(p => p.text ?? '\0').join('');

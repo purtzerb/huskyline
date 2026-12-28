@@ -6,7 +6,8 @@ import {run, SETTINGS} from './util.mjs';
 /**
  * Work that agents left running is ended once it has done nothing for a while: Gradle's and Kotlin's daemons, which keep
  * several GB after a build, and what a job of the heavy queue left behind because something still used it then. Test
- * workers and test databases whose own test run is gone have nobody to work for and go sooner. Android Studio's daemons,
+ * workers and test databases whose own test run is gone have nobody to work for and go sooner; so does, after the same
+ * while, a windowless browser whose driver is gone. Android Studio's daemons,
  * and the owner's own, are left alone: only one that carries an agent's chat or a slot in its environment counts.
  */
 
@@ -17,6 +18,7 @@ const WORKING = 0.01;
 /** After a longer gap, as when the Mac slept, work done cannot be told from the time that passed. */
 const UNSEEN = 10 * MINUTE;
 const DAEMON = /^(?:Gradle|Kotlin)$/;
+const BROWSER = 'a windowless browser';
 /** A test run starts these itself and waits for them, so one that belongs to nobody has lost its run. */
 const ORPHAN = new RegExp(String.raw`jest-worker/build/workers/|mongod\S*\s.*(?:${['mongo-mem-', ...(SETTINGS.testDatabases ?? [])].join('|')})`);
 
@@ -46,7 +48,9 @@ export const createDaemonSweep = ({list = listProcesses, sessions = sessionsOf, 
       const running = new Set(tickets.map(t => t.name.replace(/\.json$/, '')));
       for (const p of idle) {
         const left = carried[p.pid] && !running.has(carried[p.pid]);
-        if (DAEMON.test(p.name) ? started[p.pid]?.chat || left : left && !(await connected(p.pid))) over.push(p);
+        // Whoever drives a browser is its parent, or connected to it.
+        const ours = p.name === BROWSER ? p.ppid === 1 && (started[p.pid]?.chat || left) : left;
+        if (DAEMON.test(p.name) ? started[p.pid]?.chat || left : ours && !(await connected(p.pid))) over.push(p);
       }
     }
     return [...lost, ...over].flatMap(p => {

@@ -10,7 +10,7 @@ import {noTern, openPane} from './helpers/pane.mjs';
 const SAID = 'This page has a fault';
 /** Each page with the answers it is made of. */
 const PAGES = [
-  ['today', null, ['brief', '/ready/list', 'nightView', 'leads', '/owner/shows']], ['needs', null, ['needs']], ['ideas', null, ['ideas']], ['requests', null, ['requests']], ['todos', null, ['todos']],
+  ['today', null, ['requests', 'needs', '/ready/list', 'leads', '/owner/shows', '/owner/talk-list']], ['needs', null, ['needs', 'nightView', '/owner/shows']], ['ideas', null, ['ideas']], ['requests', null, ['requests', '/owner/shows']], ['done', null, ['requests', '/owner/shows']], ['todos', null, ['todos']],
   ['agents', null, ['agents']], ['releases', null, ['train']], ['work', 'Running', ['workView']], ['system', 'Mac', ['machine', 'room']], ['system', 'Routines', ['routines', 'mapStatus']],
   ['system', 'AI plans', ['plansView']], ['system', 'Permissions', ['trustView']], ['system', 'Connections', ['/first/view', '/owner/sources']], ['system', 'Memory', ['/owner/memory-list']],
 ];
@@ -21,7 +21,7 @@ const empty = value => (Array.isArray(value) ? [] : value && typeof value === 'o
 
 test('no page breaks on an answer of the version before, or on an empty one', {skip: noTern}, async t => {
   const shown = {title: 'A list', at: Date.now(), files: [{kind: 'text', file: '/nowhere/1.md'}]};
-  const all = {...FAKE, ...FAKE_OWNER, '/owner/shows': {shows: [{...shown, id: 'show-00000001'}, {...shown, id: 'show-00000002', seenAt: 1, gone: 'something new'}]}};
+  const all = {...FAKE, ...FAKE_OWNER, '/owner/shows': {shows: [{...shown, id: 'show-00000001'}, {...shown, id: 'show-00000002', seenAt: 1, gone: 'something new'}, {...shown, id: 'show-00000003', ask: 'Use it?', go: 'It is used.', stand: {state: 'asks', open: ['0']}}, {...shown, id: 'show-00000004', ask: 'Mend two?', go: 'They are mended.', parts: [{id: '1', title: 'A', line: 'a'}, {id: '2', title: 'B', line: 'b', how: 'go'}], stand: {state: 'asks', open: ['1']}}]}};
   const pane = await openPane(t, 'today', {seed: ({answerWith}) => Object.entries(all).forEach(([method, value]) => answerWith(JSON.stringify(value), method)), faults: true});
   await pane.shows('Weekly call with the shop');
   await pane.tell('wait 500');
@@ -88,6 +88,6 @@ test('a page that cannot be drawn says so, the others go on, and the lead is tol
   pane.answerWith(JSON.stringify(FAKE.requests), 'requests');
   const again = (await pane.tell('tree .sf-button')).nodes.find(n => n.text === 'Try again');
   await pane.hit(again.rect);
-  await pane.shows('Larger pictures on the visit page');
+  await pane.shows('Reminders on weekends');
   assert.equal(pane.replies('/owner/page-fault').length, 1);
 });

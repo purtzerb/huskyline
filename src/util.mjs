@@ -142,15 +142,37 @@ export const listNamed = (name, lists) => {
   return found;
 };
 
-export const run = (command, args, {allowFailure = false, timeout = 60_000, cwd, env} = {}) =>
+let beside = null;
+/** From here on programs are started by the one beside this (see starter.mjs). */
+export const startBeside = ask => (beside = ask);
+const start = (command, args, {env, first, ...options}, ended) => {
+  const here = () => execFile(command, args, {...options, env: {...process.env, ...env}}, ended);
+  // The one beside this starts one after another, and dozens of git at a time: whoever a person waits for does not stand behind those.
+  if (!beside || first) return here();
+  // Never done twice: only what did not get there is started here.
+  beside({command, args, options: {env, ...options}}).then(({error, out, err}) => ended(error, out, err), error => (error.started === false ? here() : ended(error, '', ''))).catch(error => ended(error, '', ''));
+};
+
+/** `first`: a person has just tapped and waits for it. */
+export const run = (command, args, {allowFailure = false, timeout = 60_000, cwd, env, first} = {}) =>
   new Promise((done, fail) => {
-    execFile(command, args, {cwd, env: {...process.env, ...env}, timeout, maxBuffer: 64 * 1024 * 1024}, (error, stdout, stderr) => {
+    start(command, args, {cwd, env, first, timeout, maxBuffer: 64 * 1024 * 1024}, (error, stdout, stderr) => {
       // Ended by the limit above, which says nothing of itself.
       if (error?.killed && error.code === null && !allowFailure) return fail(new Error(`${basename(command)} took longer than ${timeout / 1000} seconds`));
       if (error?.code === 'ENOENT' && !allowFailure) return fail(new Error(`${command.split('/').at(-1)} is not installed, or its folder is gone`));
       if (error && !allowFailure) return fail(new Error(stderr.trim() || error.message));
       done(stdout);
     });
+  });
+
+/**
+ * For a listing that is only good when whole: some tools answer 1 over a single thing they may not see, or find nothing. Gives `code`, `out`
+ * and `err`, and throws when the program was ended, took too long or could not start.
+ */
+export const runWhole = (command, args, {timeout = 60_000} = {}) =>
+  new Promise((done, fail) => {
+    start(command, args, {timeout, maxBuffer: 512 * 1024 * 1024}, (error, out, err) =>
+      (error && typeof error.code !== 'number') || error?.code > 128 ? fail(new Error(`${basename(command)} was cut short`)) : done({code: error?.code ?? 0, out, err}));
   });
 
 /**

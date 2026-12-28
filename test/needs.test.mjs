@@ -1,5 +1,6 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
+import {PHONE, withPhone} from './helpers/phone.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
@@ -320,16 +321,16 @@ const freePort = () => new Promise(done => {
 });
 
 /** A real server on its own port and data, with one lead chat in its own home folder. */
-const serve = async (t, prepare, tapper = process.execPath) => {
+const serve = async (t, prepare, tapper = process.execPath, phone) => {
   const dir = temp();
   const port = await freePort();
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, yesOnPage: 'counts', areas: []}));
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({me: {name: 'Kim'}, yesOnPage: 'counts', ...(phone && {phones: phone.phones}), areas: []}));
   // A cleanup that just ran keeps the server from starting one.
   writeFileSync(join(dir, 'last-tidy.json'), JSON.stringify({at: Date.now()}));
   mkdirSync(join(dir, 'home/.omp/agent/sessions/lead'), {recursive: true});
   writeFileSync(join(dir, 'home/.omp/agent/sessions/lead/1_lead-1.jsonl'), `${JSON.stringify({type: 'session', id: 'lead-1', cwd: LEAD_FOLDER, title: 'Lead'})}\n`);
   prepare?.(dir);
-  const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: {...process.env, HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TAPPER: tapper}});
+  const server = spawn(process.execPath, [join(ROOT, 'src/server.mjs')], {stdio: 'ignore', env: {...process.env, HOME: join(dir, 'home'), HUSKYLINE_PORT: String(port), HUSKYLINE_DATA: dir, HUSKYLINE_CONFIG: join(dir, 'config.json'), HUSKYLINE_TASKS: join(dir, 'tasks'), HUSKYLINE_TAPPER: tapper, ...phone?.env}});
   t.after(() => {
     server.kill('SIGKILL');
     rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 50});
@@ -405,12 +406,15 @@ test('only the page itself can answer: other origins, other hosts and keyless pr
   assert.equal(JSON.parse(readFileSync(join(dir, 'needs.json'), 'utf8')).items[0].answer.by, 'Kim');
 });
 
-test('a yes on the page counts only with a tap out of Tern: every other way is refused, or stays without weight', async t => {
+test('a yes on the page counts only with a tap on their own phone: every other way is refused, or stays without weight', async t => {
   const approval = {...APPROVAL, question: 'May the map open faster?', covers: {...APPROVAL.covers, changes: 'The map'}};
   // Here Tern is the program that runs this test.
-  const {dir, origin, call, api, keyOfPage} = await serve(t);
-  const headers = {origin, 'x-needs-key': await keyOfPage()};
-  const post = async (path, body) => (({status, text}) => ({status, ...JSON.parse(text)}))(await call(`/needs/${path}`, {headers, body}));
+  const {dir, origin, call, api, keyOfPage} = await serve(t, undefined, undefined, await withPhone(t));
+  const headers = {origin, 'x-needs-key': await keyOfPage(), 'user-agent': 'Tern'};
+  const post = async (path, given, client = PHONE) => {
+    const body = {client, ...given};
+    return (({status, text}) => ({status, ...JSON.parse(text)}))(await call(`/needs/${path}`, {headers, body}));
+  };
   const made = async key => (await api('need', {...approval, key})).value;
   const stored = id => JSON.parse(readFileSync(join(dir, 'needs.json'), 'utf8')).items.find(i => i.id === id);
 
@@ -423,6 +427,19 @@ test('a yes on the page counts only with a tap out of Tern: every other way is r
   const other = await post('once', four);
   assert.equal((await post('answer', {...three, choice: 'Yes', submission: 'a3', once: other.once})).counts, undefined, 'given for another card');
   assert.equal((await post('answer', {...four, choice: 'Yes', submission: 'a4', once: 'f'.repeat(48), counts: true, sure: true, from: 'phone'})).counts, undefined, 'made up');
+  // The same tap in the window of this Mac, by nobody, from a browser, and several at once.
+  for (const [n, client, more] of [[6, 1, {}], [7, null, {}], [8, PHONE, {'accept-encoding': 'gzip'}]]) {
+    const card = await made(`${n}`);
+    const {once: value} = await post('once', card);
+    const {text} = await call('/needs/answer', {headers: {...headers, ...more}, body: {...card, client, once: value, choice: 'Yes', submission: `a${n}`}});
+    assert.equal(JSON.parse(text).counts, undefined, `${client} ${JSON.stringify(more)}`);
+  }
+  const nine = await made('nine');
+  await post('batch', {items: [nine], action: 'accept', submission: 'a9', once: (await post('once', {id: 'batch', version: 'a9'})).once});
+  assert.equal(stored(nine.id).status, 'open');
+  // More freedom for a project takes the same: their phone, not the window here, and no script that has the key.
+  const set = async (client, more = {}) => (await call('/trust/set', {headers: {...headers, ...more}, body: {project: 'Huskyline', level: 'trust', client}})).status;
+  assert.deepEqual([await set(1), await set(undefined), await set(PHONE, {'user-agent': 'node'}), await set(PHONE)], [400, 400, 400, 200]);
   // What the command line and agents can call.
   const five = await made('five');
   for (const method of ['answer', 'needsAnswer', 'needs/answer']) assert.equal((await api(method, {...five, choice: 'Yes', submission: 'a5'})).status, 404, method);
@@ -437,7 +454,7 @@ test('a yes on the page counts only with a tap out of Tern: every other way is r
   await new Promise(done => setTimeout(done, 300));
   const key = readFileSync(join(real.dir, 'needs-page-key'), 'utf8').trim();
   const {id, version} = (await real.api('need', approval)).value;
-  for (const [path, body] of [['once', {id, version}], ['answer', {id, version, choice: 'Yes', submission: 'b1'}], ['batch', {items: [{id, version}], action: 'accept', submission: 'b2'}]]) {
+  for (const [path, body] of [['once', {id, version}], ['answer', {id, version, choice: 'Yes', submission: 'b1'}], ['batch', {items: [{id, version}], action: 'accept', submission: 'b2'}], ['undo', {id}], ['snooze', {id, version, until: '2099-01-01'}], ['put-off', {project: 'Walnut', until: '2099-01-01', submission: 'b3'}]]) {
     const {status, text} = await real.call(`/needs/${path}`, {headers: {origin: real.origin, 'x-needs-key': key}, body});
     assert.deepEqual([status, /with a tap in Tern/.test(text)], [403, true], path);
   }

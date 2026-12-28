@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {covers, isMain, leadOf, outside} from './lead.mjs';
 import {ownerOf} from './leads.mjs';
 import {createNeeds, Stale, UNDO_HOLD} from './needs.mjs';
-import {createOnce, tapperOf} from './tap-check.mjs';
+import {createOnce, fromPhone, tapperOf} from './tap-check.mjs';
 import {weekdaysOf} from './put-off.mjs';
 import {handedOver, sendToLead} from './talk.mjs';
 import {askTern, DATA_DIR, dressed, HOME, loadConfig, OWNER, ROOT, SETTINGS, shown} from './util.mjs';
@@ -69,7 +69,7 @@ const workingProjects = areas => areas().map(({name, workDays, releases}) => {
   }
 });
 
-export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfig, confirm, workOf, sheet = 90_000}) => {
+export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfig, confirm, workOf, phone = fromPhone, sheet = 90_000}) => {
   // Off until the owner decides it: `"yesOnPage": "counts"` in the settings.
   const needs = createNeeds({folder, workOf, yesCounts: () => SETTINGS.yesOnPage === 'counts', lead: {send: sendToLead, check: handedOver}, ownerOf, projects: () => [...workingProjects(areas), {name: 'Huskyline'}], notify: item => askTern(noticeCommand(item))});
   let keyRead = null;
@@ -103,12 +103,15 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfi
   };
   const once = createOnce();
   /**
-   * What is known of a tap: `from`, what the page says it runs on, and `sure` when it came out of Tern with the value that was given
-   * for this very card. A browser's answer is taken as before, only never as a yes; any other program gets none in.
+   * What is known of a tap: `from`, what the page says it runs on, `phone` when Tern says that it was theirs, and `sure` when it came with
+   * the value that was given for this very card as well. Any other answer is taken as before, only never as a yes; any other program gets
+   * none in. On the Mac a script can press a button in Tern, so there a yes asks for their finger (touch.mjs).
    */
-  const tapOf = ({device, once: value}, program, card) => {
+  const tapOf = async ({device, once: value, client}, program, card, req, at = Date.now()) => {
     if (program === 'other') throw Object.assign(new Error(`Only ${OWNER} answers here, with a tap in Tern. A program cannot.`), {status: 403});
-    return {...(['phone', 'Mac'].includes(device) && {from: device}), sure: program === 'tern' && once.take(value, card, program)};
+    const fresh = once.take(value, card, program);
+    const theirs = program === 'tern' && client !== undefined && phone(req, client).catch(() => false);
+    return {at, ...(['phone', 'Mac'].includes(device) && {from: device}), ...((await theirs) && {phone: true}), sure: program === 'tern' && fresh && (await theirs)};
   };
   const confirmed = async ({id, submission}) => {
     const item = await needs.confirming({id, submission, most: sheet + 10_000});
@@ -120,20 +123,21 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfi
   const PAGE = {
     /** A value for one tap on one card, asked for at that tap. */
     once: async ({id, version}, program) => {
-      tapOf({}, program, {});
+      await tapOf({}, program, {});
       return {once: once.give({id, version}, program)};
     },
-    answer: async (body, program) => {
-      const result = await needs.answer(body, tapOf(body, program, body));
+    answer: async (body, program, req) => {
+      const result = await needs.answer(body, await tapOf(body, program, body, req));
       // The page has its answer at once; the sheet on the Mac can stand there for a while.
       if (confirm && body.choice === 'Yes' && !result.already && !result.counts) confirmed(body).catch(error => console.error(`Needs list: ${error.message}`)).finally(soon);
       return tapped(result);
     },
-    batch: async (body, program) => tapped(await needs.batch(body, tapOf(body, program, {id: 'batch', version: body.submission}))),
-    undo: body => needs.undo(body),
-    snooze: ({id, version, until, submission}) => needs.snooze({id, version, until, submission}),
+    batch: async (body, program) => tapped(await needs.batch(body, await tapOf(body, program, {}))),
+    /** These give no yes, and are still theirs alone: `tapOf` refuses every other program. */
+    undo: async (body, program) => (await tapOf({}, program, {}), needs.undo(body)),
+    snooze: async ({id, version, until, submission}, program) => (await tapOf({}, program, {}), needs.snooze({id, version, until, submission})),
     /** All of one project until its working days begin again, or back now. */
-    'put-off': ({project, until, submission}) => needs.putOff({project, until, submission}),
+    'put-off': async ({project, until, submission}, program) => (await tapOf({}, program, {}), needs.putOff({project, until, submission})),
   };
 
   offered('/needs/', PAGE);
@@ -158,6 +162,7 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfi
     awayFor: needs.awayFor,
     answeredFrom: needs.answeredFrom,
     ofType: needs.ofType,
+    stop: async at => tapped(await needs.stop(at) ?? {}),
     /** Huskyline saw that it is over. */
     close: (id, reason) => needs.close({id, reason}, 'Huskyline'),
     list,
@@ -222,7 +227,7 @@ export const needsService = ({tasks, chats, folder = DATA_DIR, areas = loadConfi
           res.end(html);
         } else if (!req.headers.origin || !sameKey(req.headers['x-needs-key'], await key())) json(403, {error: 'Only the Needs page can do this'});
         else if (req.headers['content-type'] !== 'application/json') json(415, {error: 'Send JSON'});
-        else json(200, await PAGE[action](await readBody(req), program));
+        else json(200, await PAGE[action](await readBody(req), program, req));
       } catch (error) {
         json(error.status ?? (error instanceof Stale ? 409 : 400), {error: error.message});
       }

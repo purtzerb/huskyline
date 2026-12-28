@@ -57,10 +57,11 @@ export const agentsCheck = (agents, handled = async () => false) => async ({now}
     const name = `${a.kind === 'batch' ? 'Batch' : 'Agent'} ${quoted(a.name, 50)} (${a.project}: ${quoted(a.goal, 60)})`;
     // Only the chat an agent runs in can write to it; a batch has a chat of its own.
     const whose = {project: a.project, ...(a.kind === 'agent' && {lead: a.lead ?? MAIN.id})};
-    const event = (what, text) => events.push({key: `agent:${a.id}:${what}`, ...whose, text});
+    const event = (what, text, more) => events.push({key: `agent:${a.id}:${what}`, ...whose, ...more, text});
     if (a.stuck && (await handled(a))) working++;
     else if (a.stuck) {
-      // Nobody else will wake it, so this does not wait for the morning.
+      // Nobody else will wake it, so this does not wait for the morning: nights are when work moves on. In the quiet hours it waits for
+      // the hourly wake, so one agent is told of at most once an hour.
       events.push({key: stuckKey(a), night: true, ...whose, text: `${a.kind === 'batch' ? 'Batch' : 'Agent'} ${quoted(a.ref ?? a.name, 50)} is stuck: ${a.waitingSince ? `it has done nothing but wait for ${Math.round((now - a.waitingSince) / MINUTE)} min` : `nothing has happened for ${Math.round((now - a.lastAt) / MINUTE)} min and none of its commands is running`}. Tell it to check its work and go on${a.ref ? ` (write to agent://${a.ref})` : ''}. It was at: ${quoted(a.question ?? a.doing, 70)}`});
       stopped.push(`${name} is stuck`);
     } else if (a.state === 'failed') {
@@ -68,7 +69,8 @@ export const agentsCheck = (agents, handled = async () => false) => async ({now}
       if (!a.told) event('failed', `${name} failed: ${quoted(a.doing)}`);
       stopped.push({text: `${name} failed: ${quoted(a.doing)}`, once: `failed:${a.id}:${a.lastAt}`});
     } else if (a.state === 'waiting' || a.state === 'asked') {
-      event(`waits:${hash(a.question)}`, `${name} waits for an answer: ${quoted(a.question)}`);
+      // What waits for the owner can wait while they sleep.
+      event(`waits:${hash(a.question)}`, `${name} waits for an answer: ${quoted(a.question)}`, a.state === 'asked' && {night: true});
       stopped.push(`${name} waits: ${quoted(a.question)}`);
     } else if (a.state === 'finished') {
       finished.push(`${name}: ${quoted(a.doing)}`);
@@ -101,7 +103,7 @@ export const releasesCheck = running => async ({ended}) => {
   const text = e => `Release ended: ${NAMES[e.kind]} (${quoted(e.what, 80)}); ${outcome(e)}`;
   return {
     sections: [section('Releases', [...now.map(r => `Running for ${r.minutes} min: ${NAMES[r.kind]}`), ...ended.map(e => ({text: text(e), once: `release:${e.key}`}))])],
-    events: ended.map(e => ({key: `release:${e.key}`, urgent: e.shipped === false, text: text(e)})),
+    events: ended.map(e => ({key: `release:${e.key}`, urgent: e.shipped === false, night: true, text: text(e)})),
   };
 };
 
@@ -180,7 +182,7 @@ const goneUnopened = async (unopened, now) => {
   const before = new Date(nine);
   before.setDate(before.getDate() - 1);
   const list = await unopened(before.getTime(), nine.getTime());
-  return list.length ? [section('Went from Look after 7 days, never opened: name them in one line', [list.map(s => quoted(s.title, 90)).join(', ')])] : [];
+  return list.length ? [section('Went from “Only to look at” after 7 days, never opened: name them in one line', [list.map(s => quoted(s.title, 90)).join(', ')])] : [];
 };
 
 /** `unopened(since, until)` is what was shown and went away without being opened. */

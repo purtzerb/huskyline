@@ -1,28 +1,37 @@
--- "Requests": what the owner asked for, by project and in their order, and how far each is. A tap opens one in its place, with their
--- words, what was done, what came of it, and all they can do with it.
+-- "Now": what the owner asked for and what is under way, each matter once: how far it is, how many agents are on it, and what of it waits for
+-- them in Decide. What has not begun stands below, by project and in their order. A tap opens one in its place, with their words, what was
+-- done, what came of it, and all they can do with it. What is finished stands on "Done" (done.luau). Its id is "requests", as links lead there.
 
 local ui = tern.ui
 local look = require("./look")
 local needs = require("./needs")
 local pictures = require("./pictures")
 local rows = require("./rows")
+local talk = require("./talk")
 local words = require("./words")
 
 local FIRST = 8
---- What needs them stands first, then what they can look at, what is under way, and what waits.
-local GROUPS = { needs = 1, look = 2, done = 2, ["not"] = 2, built = 3, checked = 3, waiting = 4 }
-local TITLES = { "Needs you", "Ready to look at", "Being worked on", "Waiting" }
+--- Out, whether or not anybody has it yet.
+local OUT = { off = true, out = true, some = true }
 local TONES = { needs = "warning", look = "success", done = "success" }
+--- How far one is, in four: somebody works on it, it is built, it is out, everybody has it.
+local STAGES = 4
 
-local requests = { id = "requests", label = "Requests", title = "Requests", holds = "needs" }
+local requests = { id = "requests", label = "Now", title = "Now", holds = "needs" }
 
 function requests.new(saved)
 	saved = saved or {}
-	return { project = saved.project or "", open = saved.open, busy = {}, pictures = {} }
+	-- `kept` holds those they opened while new: they stay where they stand until they leave the page.
+	return { project = saved.project or "", open = saved.open, busy = {}, pictures = {}, kept = {} }
 end
 
 function requests.save(vs)
 	return { project = vs.project, open = vs.open }
+end
+
+--- They went to another tab.
+function requests.leave(vs)
+	vs.kept = {}
 end
 
 local function find(vs, id: string?): any?
@@ -82,7 +91,7 @@ end
 local function detail(vs, h, r): { any }
 	local said = {}
 	for i, w in r.words do
-		said[i] = ui.node("col", { key = `w{i}`, gap = "none" }, { words.plain(w.text), words.muted(words.when(w.at)) })
+		said[i] = ui.node("col", { key = `w{i}`, gap = "none" }, { h.mine(w.text), words.muted(words.when(w.at)) })
 	end
 	local nodes = words.nodes(
 		if r.way and #r.way.steps > 0 then ui.node("col", { key = "far", gap = "sm" }, { ui.text({ ui.span("How far it is", "muted strong") }), words.way(r.way.steps) }) else nil,
@@ -125,137 +134,180 @@ local function detail(vs, h, r): { any }
 	table.insert(nodes, h.fold(`project-{r.id}`, "Belongs to another project", { ui.node("row", { key = "projects", gap = "xs", wrap = true }, chips) }))
 	if r.over or r.state == "checked" then
 		local name = `back-{r.id}`
-		table.insert(nodes, h.write(name, { key = "back", verb = "back", arg = r.id, placeholder = "Not what you meant? Say what is missing", title = "Not what I meant", off = busy }))
+		table.insert(nodes, h.write(name, { key = "back", verb = "back", arg = r.id, along = true, placeholder = "Not what you meant? Say what is missing", title = "Not what I meant", off = busy }))
 	end
 	return nodes
 end
 
-local function card(vs, h, r): any
+local function stage(r): number
+	if r.way and r.way.key == "everyone" then
+		return 4
+	elseif r.live or (r.way and OUT[r.way.key]) then
+		return 3
+	elseif r.state == "checked" then
+		return 2
+	end
+	return if #r.steps > 0 then 1 else 0
+end
+
+--- One request, as it stands on Now and on Done.
+function requests.card(vs, h, r): any
 	local open = vs.open == r.id
 	-- Opening one that is new to them says that they have seen it, which only their own tap may.
 	local act = if r.unseen and not open then h.tap("look", r.id) else `open={r.id}`
 	local marks = words.nodes(
 		if r.urgent then ui.badge("Urgent", "error") else nil,
 		if r.later then ui.badge("Later", "muted") else nil,
-		if r.unseen then ui.badge("New", "success") else nil,
-		if r.need and not open then ui.button("Answer", { key = "answer", size = "sm", variant = "primary", actions = { click = `need={r.need}` } }) else nil
+		if r.unseen then ui.badge("New", "success") else nil
 	)
 	local about = if r.state == "waiting" and r.place then `Waiting, number {r.place}` else r.label
 	local far = r.way and r.way.line ~= "" and r.state ~= "waiting" and (r.live or r.state ~= "built") and r.state ~= "needs"
+	local under_way = not r.over and r.state ~= "waiting"
+	local bar = {}
+	for i = 1, if under_way then STAGES else 0 do
+		bar[i] = ui.el("i", { key = `s{i}`, role = if i <= stage(r) then "huskyline.far.on" else "huskyline.far.off" })
+	end
+	local agents = r.agents or 0
 	local text = ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0, actions = if open then { click = act } else nil }, words.nodes(
-		words.plain(r.title, if open then "strong" else nil),
+		words.plain(r.title, "strong"),
+		words.muted(words.dots({ r.project, if agents > 0 then `{words.count(agents, "agent")} on it` else nil, if open then `asked {words.when(r.at)}` else nil }, 3)),
+		if #bar > 0 then ui.node("row", { key = "far", role = "huskyline.far", gap = "xs", title = about }, bar) else nil,
 		ui.text({ ui.span(about, if r.way and r.label == r.way.label then words.way_tone(r.way) else TONES[r.state] or "muted"), ui.span(if far then ` · {r.way.line}` else "", "muted") }),
 		if far and r.label ~= r.way.label and r.state ~= "built" then words.muted(r.way.label) else nil,
-		if r.line ~= "" then words.muted(r.line) else nil,
-		if open then words.muted(`Asked {words.when(r.at)}`) else nil
+		if r.line ~= "" then words.muted(r.line) else nil
 	))
-	return ui.node("card", { key = r.id, selected = open, min = { w = 1 }, actions = if open then nil else { click = act } }, { ui.node("col", { key = "in", gap = "md" }, {
+	local waits = {}
+	if r.need then
+		waits[1] = ui.button("Waits for you in Decide", { key = "answer", size = "sm", icon = "help", actions = { click = `need={r.need}` } })
+	end
+	for _, one in if r.over then {} else look.waits(h.look(), r) do
+		table.insert(waits, ui.button(one.line, { key = `w-{one.id}`, size = "sm", icon = "help", actions = { click = `need={one.id}` } }))
+	end
+	return ui.node("card", { key = r.id, selected = open, min = { w = 1 }, actions = if open then nil else { click = act } }, { ui.node("col", { key = "in", gap = "md" }, words.nodes(
 		ui.node("row", { key = "top", gap = "sm", align = "start" }, { text, table.unpack(marks) }),
-		table.unpack(if open then detail(vs, h, r) else {}),
-	}) })
+		if #waits > 0 then ui.node("row", { key = "waits", gap = "xs", wrap = true }, waits) else nil,
+		table.unpack(if open then detail(vs, h, r) else {})
+	)) })
 end
 
---- Those of one project: what needs them first, then by how far they are, each part in their order.
-local function sorted(list): { any }
-	local out = {}
-	for group = 1, 4 do
-		for _, r in list do
-			if (GROUPS[r.state] or 3) == group then
-				table.insert(out, r)
+--- The first few in sight, the rest folded. The one they opened is always in sight.
+function requests.list(vs, h, key: string, list: { any }, first: number?): { any }
+	local nodes, more = {}, {}
+	for i, r in list do
+		table.insert(if i <= (first or FIRST) or r.id == vs.open then nodes else more, r)
+	end
+	for i, r in nodes do
+		nodes[i] = requests.card(vs, h, r)
+	end
+	if #more > 0 then
+		table.insert(nodes, h.fold(`requests-{key}`, `{#more} more`, function()
+			for i, r in more do
+				more[i] = requests.card(vs, h, r)
+			end
+			return { ui.node("col", { key = "list", gap = "sm" }, more) }
+		end))
+	end
+	return nodes
+end
+
+--- What is new to them of what is finished. What they opened stays among it, and at its place: nothing moves by being opened.
+function requests.fresh(vs): { any }
+	local list = {}
+	for _, from in { vs.data.open, vs.data.done } do
+		for _, r in from do
+			if r.over and (r.unseen or vs.kept[r.id]) then
+				table.insert(list, r)
 			end
 		end
 	end
-	return out
-end
-
-local function cards(vs, h, key: string, title: string, list: { any }, about: any?): any?
-	if #list == 0 then
-		return nil
-	end
-	local nodes, more = words.nodes(ui.rule(`{title} · {#list}`), about), {}
-	for i, r in list do
-		table.insert(if i <= FIRST or r.id == vs.open or r.state == "needs" then nodes else more, card(vs, h, r))
-	end
-	if #more > 0 then
-		table.insert(nodes, h.fold(`requests-{key}`, `{#more} more`, { ui.node("col", { key = "list", gap = "sm" }, more) }))
-	end
-	return ui.node("col", { key = key, gap = "sm" }, nodes)
+	table.sort(list, function(a, b)
+		if a.since ~= b.since then
+			return a.since > b.since
+		end
+		return a.id < b.id
+	end)
+	return list
 end
 
 function requests.view(vs, h): { any }
 	local data = vs.data
-	local by, total = {}, 0
+	-- What waits for them, then what somebody works on, then what is built and on its way out. Each in their order.
+	local parts, next_, open, yours, fresh = { {}, {}, {} }, {}, {}, 0, 0
 	for _, r in data.open do
-		by[r.project] = by[r.project] or {}
-		table.insert(by[r.project], r)
-		total += 1
-	end
-	local done = {}
-	for _, r in data.done do
-		if r.id == vs.open and vs.looking == r.id then
-			-- They are reading it right now, so it stays where they tapped it.
-			by[r.project] = by[r.project] or {}
-			table.insert(by[r.project], r)
-		elseif vs.project == "" or vs.project == r.project then
-			table.insert(done, r)
-		end
-	end
-	local chips = { ui.button(if total > 0 then `All {total}` else "All", { key = "all", size = "sm", on = vs.project == "", actions = { click = "project=" } }) }
-	for i, p in data.projects do
-		if p.open == 0 and vs.project ~= p.name then
+		if r.over then
+			fresh += if r.unseen then 1 else 0
 			continue
 		end
-		table.insert(chips, ui.button(if p.open > 0 then `{p.name} {p.open}` else p.name, { key = `p{i}`, size = "sm", on = vs.project == p.name, actions = { click = `project={p.name}` } }))
+		open[r.project] = (open[r.project] or 0) + 1
+		if vs.project ~= "" and vs.project ~= r.project then
+			continue
+		end
+		local waits = r.need ~= nil or r.state == "needs" or #look.waits(h.look(), r) > 0
+		yours += if waits then 1 else 0
+		if r.state == "waiting" and not waits and (r.agents or 0) == 0 then
+			next_[r.project] = next_[r.project] or {}
+			table.insert(next_[r.project], r)
+		else
+			table.insert(parts[if waits then 1 elseif (r.agents or 0) > 0 or r.state == "built" then 2 else 3], r)
+		end
 	end
-	local nodes = words.nodes(
-		h.head("Requests", if total > 0 then `{total} open` else nil),
+	local now = parts[1]
+	for i = 2, 3 do
+		table.move(parts[i], 1, #parts[i], #now + 1, now)
+	end
+	local total, chips = 0, {}
+	for i, p in data.projects do
+		local n = open[p.name] or 0
+		total += n
+		if n > 0 or vs.project == p.name then
+			table.insert(chips, ui.button(if n > 0 then `{p.name} {n}` else p.name, { key = `p{i}`, size = "sm", on = vs.project == p.name, actions = { click = `project={p.name}` } }))
+		end
+	end
+	table.insert(chips, 1, ui.button(if total > 0 then `All {total}` else "All", { key = "all", size = "sm", on = vs.project == "", actions = { click = "project=" } }))
+	local nodes = {
+		h.head(if #now == 0 then "Nothing is in work" else words.dots({ `{#now} in work` .. (if yours > 0 then `, {yours} {if yours == 1 then "waits" else "wait"} for you` else "") }, 1)),
 		ui.node("row", { key = "projects", gap = "xs", wrap = true }, chips),
-		h.write("request-new", { key = "new", verb = "add", placeholder = if vs.project == "" then "Ask for something" else `Ask for something in {vs.project}`, title = "Ask" })
-	)
+		h.write("request-new", { key = "new", verb = "add", along = true, placeholder = if vs.project == "" then "Ask for something" else `Ask for something in {vs.project}`, title = "Ask" }),
+	}
+	-- A link may lead to one that is finished.
+	local picked = vs.picked and vs.open == vs.picked and find(vs, vs.picked)
+	if picked and picked.over then
+		table.insert(nodes, requests.card(vs, h, picked))
+	end
+	if fresh > 0 then
+		table.insert(nodes, ui.node("row", { key = "fresh" }, { ui.button(`{fresh} finished and new to you`, { key = "see", size = "sm", icon = "check", actions = { click = "done=" } }) }))
+	end
 	-- What they answered, wherever it was asked: all of it stands here.
 	table.insert(nodes, needs.doing(h.state("needs"), h, nil, vs.project))
-	local fresh = {}
-	for _, r in data.open do
-		if r.unseen and (vs.project == "" or vs.project == r.project) then
-			table.insert(fresh, r.id)
+	if #now > 0 then
+		table.insert(nodes, ui.node("col", { key = "now", gap = "sm" }, requests.list(vs, h, "now", now)))
+	end
+	local waiting, holds = 0, false
+	for _, list in next_ do
+		waiting += #list
+		for _, r in list do
+			holds = holds or r.id == vs.open
 		end
 	end
-	if #fresh > 2 then
-		vs.fresh = fresh
-		table.insert(nodes, ui.node("row", { key = "fresh", gap = "sm", align = "center" }, {
-			ui.node("col", { key = "text", grow = 1, basis = 0 }, { words.muted(`{#fresh} are finished and new to you.`) }),
-			ui.button("Mark all seen", { key = "seen", size = "sm", icon = "check", actions = { click = h.tap("seen") } }),
-		}))
-	end
-	if vs.project == "" then
-		for i, p in data.projects do
-			table.insert(nodes, cards(vs, h, `g{i}`, p.name, sorted(by[p.name] or {})))
-		end
-	else
-		for group, title in TITLES do
+	if waiting > 0 then
+		local function groups(): { any }
 			local list = {}
-			for _, r in by[vs.project] or {} do
-				if (GROUPS[r.state] or 3) == group then
-					table.insert(list, r)
+			for i, p in data.projects do
+				if next_[p.name] then
+					table.insert(list, ui.node("col", { key = `g{i}`, gap = "sm" }, { ui.rule(`{p.name} · {#next_[p.name]}`), table.unpack(requests.list(vs, h, `g{i}`, next_[p.name])) }))
 				end
 			end
-			table.insert(nodes, cards(vs, h, `g{group}`, title, list))
+			return { ui.node("col", { key = "list", gap = "lg" }, list) }
 		end
+		-- With nothing in work, and around the one they opened, it is what they came for.
+		table.insert(nodes, if #now == 0 or holds or vs.project ~= "" then ui.node("col", { key = "next", gap = "sm" }, { ui.text({ ui.span(`Next · {waiting}`, "muted strong") }), table.unpack(groups()) }) else h.fold("requests-next", `Next · {waiting}`, groups))
 	end
 	if total == 0 then
 		table.insert(nodes, words.muted("Nothing is open. What you ask for in the lead chat shows up here by itself."))
 	end
-	if #done > 0 then
-		local list = {}
-		for i, r in done do
-			list[i] = card(vs, h, r)
-		end
-		if (data.more or 0) > 0 and vs.project == "" then
-			table.insert(list, words.muted(`and {data.more} older`))
-		end
-		table.insert(nodes, h.fold("requests-done", `Done · {#done}`, { ui.node("col", { key = "list", gap = "sm" }, list) }))
-	end
-	table.insert(nodes, h.links({ { "jobs", "All that is running, and done today" } }))
+	-- Where they talked with the lead in the last days: an answer they read is found again here.
+	table.insert(nodes, talk.lately(h.talks(), h))
+	table.insert(nodes, h.links({ { "jobs", "All that is running, and done today" }, { "agents", "Agents" }, { "chats", "Chats" } }))
 	return { ui.node("col", { key = "page", gap = "lg", max = { w = "110ch" } }, nodes) }
 end
 
@@ -269,14 +321,21 @@ function requests.tap(vs, h, verb: string, arg: string)
 			h.toast("success", if made.told then "The lead has it." else "Saved. The lead gets it as soon as its chat is open.")
 		end)
 	elseif verb == "look" then
-		vs.open, vs.looking = arg, arg
+		vs.open, vs.kept[arg] = arg, true
 		h.as_owner("/requests/seen", { id = arg }, function()
 			h.reload("requests", true)
 		end)
-	elseif verb == "seen" and vs.fresh then
-		local ids = vs.fresh
+	elseif verb == "seen" then
+		local ids = {}
+		for _, r in requests.fresh(vs) do
+			if r.unseen then
+				table.insert(ids, r.id)
+			end
+		end
 		send(vs, h, "seen", { id = ids }, function()
-			h.offer_undo("Moved to Done", function()
+			-- Their own button moves them at once.
+			vs.kept = {}
+			h.offer_undo("Marked as seen", function()
 				send(vs, h, "unseen", { id = ids })
 			end)
 		end)
@@ -321,13 +380,15 @@ end
 function requests.act(vs, h, act: string, value: string)
 	if act == "need" then
 		h.go("needs", value)
+	elseif act == "done" then
+		h.go("done")
 	elseif act == "idea" then
 		h.go("ideas", value)
 	elseif act == "project" then
 		vs.project = value
 	elseif act == "open" then
 		vs.open = if vs.open == value then nil else value
-		vs.looking = nil
+		vs.picked = nil
 	else
 		needs.act(h.state("needs"), h, act, value)
 	end
@@ -339,7 +400,7 @@ function requests.known(vs, id: string)
 end
 
 function requests.pick(vs, _h, id: string)
-	vs.project, vs.open, vs.looking = "", id, id
+	vs.project, vs.open, vs.picked = "", id, id
 end
 
 return requests

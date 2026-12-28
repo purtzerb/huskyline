@@ -5,6 +5,7 @@
   "features": {"map": true, "cleanup": true, "watchman": true, "daemons": true, "simulators": true, "gemini": true, "printer": true, "data": true, "memory": true, "queue": true},
   "notPasswords": ["Otter Pass"],
   "machines": ["hermes", "anvil"],
+  "farTests": {"host": "anvil", "cpus": "8-15"},
   "map": {"short": {"folders": {"W": "~/Documents/coding/walnut-v2", "O": "~/Documents/coding/orbitworks"}, "memory": {"wv2": "walnut-v2"}}},
   "data": {"name": "Walnut", "production": "walnut-api", "staging": "walnut-api-stg"},
   "sentry": {"watchdog": "anvil-health", "topics": {"anvil containers": "\\banvil\\b|anvil-health|\\bcontainer\\b", "medicine": "medicine|medication|\\bmeds?\\b"}},

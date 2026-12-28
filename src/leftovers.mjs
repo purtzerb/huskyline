@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import {run} from './util.mjs';
+import {run, runWhole} from './util.mjs';
 
 /**
  * What a heavy job started and left running when it ended: Gradle, a dev server, test workers, test databases. Everything
@@ -16,6 +16,8 @@ const SORTS = [
   ['next dev', /(^|[\s/])next dev(\s|$)|^next-server/],
   ['a test worker', /jest-worker\/build\/workers\/|[\s/](jest|vitest)(\.js|\.mjs)?(\s|$)/],
   ['a test database', /(^|\/)mongod\S*\s/],
+  // The browser itself; its helpers carry a type and end with it.
+  ['a windowless browser', /^(?!.*\s--type=)\S.*(?:chrome|chromium|msedge)\S*(?:\s.*)?\s--headless(?:[=\s]|$)/i],
 ];
 export const leftoverSort = command => SORTS.find(([, pattern]) => pattern.test(command))?.[0] ?? null;
 /** The program that asks a daemon for a build, and stays as long as the build does. */
@@ -40,7 +42,11 @@ const listProcesses = async () => (await run('/bin/ps', ['-Aww', '-o', 'pid=,ppi
   return pid ? [{pid: Number(pid), ppid: Number(ppid), command}] : [];
 });
 /** An app on a simulator or phone, or a browser, still uses it. */
-export const connectedTo = async pid => Boolean((await run('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED', '-t'], {allowFailure: true})).trim());
+export const connectedTo = async (pid, ask = runWhole) => {
+  const {code, out, err} = await ask('/usr/sbin/lsof', ['-nP', '-w', '-a', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED', '-t']).catch(() => ({}));
+  // It answers 1 without a word when there is none. Whatever else it says is no answer, and then it counts as used.
+  return !(code === 1 && !out.trim() && !err.trim());
+};
 /** Of a listing of some programs' connections, whether one leads to another program on this Mac. */
 export const leadsOut = listing => {
   const all = new Set([...listing.matchAll(/^n(\S+)->(\S+)$/gm)].map(([, from, to]) => `${from} ${to}`));
@@ -65,7 +71,7 @@ export const endLeftovers = async (slot, {list = listProcesses, slots = slotsOf,
   // Another build, or Android Studio, may be using the same daemon. Then it goes once it has long done nothing.
   const building = daemons.length > 0 && (processes.some(p => BUILDING.test(p.command)) || await used(daemons));
   for (const p of left) {
-    if (DAEMON.test(p.sort) ? building : /Metro|next dev/.test(p.sort) && await connected(p.pid)) {
+    if (DAEMON.test(p.sort) ? building : /Metro|next dev|browser/.test(p.sort) && await connected(p.pid)) {
       kept.push(p);
       continue;
     }

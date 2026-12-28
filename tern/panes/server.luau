@@ -31,7 +31,7 @@ local PARTS = {
 	trustView = { "projects", "alone", "preferences" },
 	room = { "fits", "queue", "why" },
 	plansView = { "verdict", "makers" },
-	nightView = { "results" },
+	nightView = {},
 	leads = { "leads" },
 	projects = {},
 	train = { "running", "coming", "entries", "projects", "names", "missing" },
@@ -70,6 +70,9 @@ local function readable(method: string, value: any): boolean
 	end
 	return true
 end
+
+--- What is asked for there, or changed, stands in no view.
+local QUIET = { "/ready/", "/owner/", "/chat-window/", "/along/" }
 
 local server = {}
 
@@ -181,8 +184,9 @@ function server.as_owner(path: string, body: any, done, timeout: number?, how: s
 		return
 	end
 	post(path, body, headers, timeout, function(...)
-		-- These change nothing that a pane shows from an answer it was given before.
-		if not string.match(path, "^/ready/") and not string.match(path, "^/owner/") and not string.match(path, "^/chat%-window/") then
+		-- These change nothing that a pane shows from an answer it was given before. Each other one makes all panes ask for everything
+		-- once more, also for what is just on its way.
+		if path ~= "/first/view" and not table.find(QUIET, string.match(path, "^/[^/]+/") :: string) then
 			forget()
 		end
 		done(...)

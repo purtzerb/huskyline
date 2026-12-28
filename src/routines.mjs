@@ -44,7 +44,8 @@ const WILL_WAKE = 'the lead will be woken';
 const cannotWait = item => Boolean(item.urgent || item.night);
 /** The trouble of real users, which alone does not wait for the one wake an hour that the quiet hours have. */
 const PRODUCTION = ['crashes', 'errors', 'alerts', 'releases', 'machine'];
-const ofProduction = item => cannotWait(item) && PRODUCTION.includes(item.check);
+// A release that went through is news for the next of those wakes; only one that failed is trouble.
+const ofProduction = item => cannotWait(item) && PRODUCTION.includes(item.check) && (item.check !== 'releases' || Boolean(item.urgent));
 /** How long after a release ended its tag may still come. */
 const TAG_WITHIN = 3 * MINUTE;
 /** How pressing something is, carried along while it waits. */
@@ -56,7 +57,7 @@ const WATCHABLE = ['needs', 'agents', 'releases', 'health', 'crashes', 'errors',
 const FIELDS = ['at', 'every', 'days', 'check', 'wake', 'task', 'on'];
 
 export const DEFAULTS = {
-  settings: {quiet: {from: '22:00', to: '08:00'}, limit: 12, urgentAfter: 60},
+  settings: {quiet: {from: '23:00', to: '08:00'}, limit: 12, urgentAfter: 60},
   routines: {
     morning: {
       at: ['09:00'], days: 'daily', check: ['needs', 'agents', 'releases', 'health', 'machine', 'mistakes', 'facts', 'crashes', 'errors', 'alerts', 'brief', 'inbox'], wake: 'always', on: true,

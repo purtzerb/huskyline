@@ -339,6 +339,12 @@ export const createWork = ({
     const refs = [...new Set(Object.values(state.items).map(i => i.ref).filter(Boolean))].sort((a, b) => b.length - a.length);
     return text => refs.reduce((t, ref) => (t.includes(ref) ? t.replaceAll(new RegExp(`(?<![\\w-])${ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), 'another agent') : t), text ?? '').replace(/ ?\(?\b[wr]-[0-9a-f]{6}\b\)?/g, '');
   };
+  /** One for all the texts that are written in one go: a view has hundreds, and each new one goes through all the work. */
+  let namer = null;
+  const namerNow = () => {
+    queueMicrotask(() => (namer = null));
+    return withoutNames();
+  };
   const known = () => [...areas().map(a => a.name), own.name];
 
   /** Its own work, and what lies in its projects, whoever ordered it. */
@@ -353,6 +359,8 @@ export const createWork = ({
   /** Brings what the lead chats ordered onto the list. */
   const gather = async () => {
     const chats = new Map();
+    const projects = known();
+    const all = areas();
     for (const its of leads()) {
       for (const name of await leadFiles(its)) {
         const chat = await read(join(folderOf(its), name), readOrders);
@@ -388,7 +396,7 @@ export const createWork = ({
         });
         item.what = item.set?.what ?? cut(flat(maskOnce(order.title || order.parts[0].about || order.intent || (order.name && plainName(order.name)) || 'An order without a name')), 160);
         const before = order.after && state.items[order.after];
-        item.project = item.set?.project ?? (item.repo && (item.repo === own.repo ? own.name : areas().find(a => a.repos.includes(item.repo))?.name)) ?? projectIn(known(), names, '') ?? before?.project ?? projectIn(known(), '', `${order.context}\n${order.parts[0].text}`) ?? 'Other';
+        item.project = item.set?.project ?? (item.repo && (item.repo === own.repo ? own.name : all.find(a => a.repos.includes(item.repo))?.name)) ?? projectIn(projects, names, '') ?? before?.project ?? projectIn(projects, '', `${order.context}\n${order.parts[0].text}`) ?? 'Other';
         if (order.unstarted?.includes(KEPT) && !item.wait && !order.dropped && !item.closed) {
           const plan = order.unstarted.match(/\[for (\w+)\]/)?.[1];
           item.wait = {for: plan && WAITS.test(plan) ? [plan] : [], at: order.at};
@@ -409,7 +417,7 @@ export const createWork = ({
         const id = workId(chat.session, call.id, 0);
         state.items[id] ??= {
           id, file: name, session: chat.session, ...(!isMain(chat.lead) && {from: chat.lead.id, lead: chat.lead.id}), kind: 'message', ref: call.ref, at: chat.lastAt, partAt: chat.lastAt, lastAt: chat.lastAt, priority: call.owner ? 'owner' : 'normal', unsure: chat.lastAt,
-          what: cut(flat(maskOnce(call.about)) || 'A message to an agent', 160), project: projectIn(known(), `${call.about} ${plainName(call.ref)}`, call.text) ?? 'Other', parts: [{at: chat.lastAt, text: call.text, about: call.about}],
+          what: cut(flat(maskOnce(call.about)) || 'A message to an agent', 160), project: projectIn(projects, `${call.about} ${plainName(call.ref)}`, call.text) ?? 'Other', parts: [{at: chat.lastAt, text: call.text, about: call.about}],
         };
       }
     }
@@ -419,7 +427,7 @@ export const createWork = ({
   };
 
   const requests = createRequests({
-    state: () => asked, items: () => state.items, asks: () => asks, projects: known, now, batches, ways, plain: text => withoutNames()(text),
+    state: () => asked, items: () => state.items, asks: () => asks, projects: known, now, batches, ways, plain: text => (namer ??= namerNow())(text),
     leadFor: project => ownerOf({project}, leads().filter(l => !l.removedAt)),
     branchLive: async branch => (await landingOf(branch))?.where === 'live',
     send: async (lead, text, name) => {
@@ -496,6 +504,7 @@ export const createWork = ({
       const id = workId('release', t.name);
       const item = state.items[id] ??= {id, kind: 'release', ticket: t.name, session: t.chat, at: t.at, partAt: t.at, lastAt: t.at, priority: 'normal', release: true, ...leadIn(chats, t.chat), what: cut(flat(maskOnce(t.what)), 160), project: projectIn(known(), t.what, t.cwd ?? '') ?? 'Other'};
       item.lastAt = time;
+      if (t.run) item.run = t.run;
     }
     const items = Object.values(state.items);
     const agentFile = item => item.file && item.ref && agentRecord(item);
@@ -509,6 +518,8 @@ export const createWork = ({
       if (item.kind === 'release') {
         const ticket = around.queued.find(t => t.name === item.ticket);
         item.facts = {ticket, end: ticket ? null : await endOf(folder, item.ticket)};
+        // One that was over between two looks was never seen with it in the queue.
+        if (item.facts.end?.run) item.run = item.facts.end.run;
         return;
       }
       const path = agentFile(item);
@@ -532,7 +543,8 @@ export const createWork = ({
       // One that has not moved since this was ordered says nothing about it: it stands for the work before.
       const own = landed.filter(l => item.set?.branch || item.branches?.includes(l.branch) || l.movedAt >= item.at);
       const landing = ['open', 'next', 'live'].map(where => own.find(l => l.where === where)).find(Boolean) ?? null;
-      item.branch = landing?.branch ?? names.at(-1);
+      // The branch the agent made for an earlier order, or one it only speaks of, is not this order's while nothing on it has moved since.
+      item.branch = landing?.branch ?? (item.set?.branch || item.branches || item.commit ? names.at(-1) : undefined);
       if (landing) Object.assign(item, {repo: landing.repo, commit: landing.commit, folder: landing.folder, dirty: landing.dirty, base: landing.base});
       const chat = chats.get(item.file);
       const restarted = Math.max(chat?.restartedAt ?? 0, state.starts[item.session] ?? 0);
@@ -590,6 +602,7 @@ export const createWork = ({
       if (DONE.has(item.state) && time - (item.stateAt ?? 0) > DAY) for (const part of ['parts', 'context', 'call', 'said', 'words']) delete item[part];
       if (DONE.has(item.state) && time - (item.stateAt ?? 0) > KEEP) delete state.items[item.id];
     }
+    await madeUpFor(items, time);
     requests.tie();
     // Work that was over before this was asked about: its branch still says how far it came, or is gone and says nothing.
     await inBatches(items.filter(i => i.requests?.length && i.reached === undefined && !live.includes(i) && i.branch && i.branch !== 'none'), 4, async i => {
@@ -606,6 +619,20 @@ export const createWork = ({
   /** How far the code of each request is takes git a while, so it is looked at beside everything else, and nobody waits for it. */
   const measure = () => {
     if (requests.measures) measuring = requests.measure().then(() => inTurn(requests.settle)).catch(error => console.error(`States: ${error.message}`));
+  };
+
+  /** A release or gate that failed or was cut off is settled once a later one of the same kind went through, on its commit or a later one. */
+  const madeUpFor = async (items, time) => {
+    const releases = items.filter(i => i.release && i.run);
+    for (const item of releases.filter(i => i.state === 'broke')) {
+      const later = releases.filter(o => o.state === 'done' && o.at > item.at && o.run.same === item.run.same && o.run.repo === item.run.repo);
+      for (const other of later) {
+        if (!(await holds(item.run.repo, item.run.commit, other.run.commit).catch(() => false))) continue;
+        item.closed = {state: 'done', why: `A later run of it went through (${other.id})`, at: time};
+        Object.assign(item, {state: 'done', why: item.closed.why, stateAt: time, settled: true});
+        break;
+      }
+    }
   };
 
   const orderOf = item => (item.wait?.order ?? item.call);
@@ -1023,6 +1050,8 @@ export const createWork = ({
     /** Not in turn: it goes into the lead's next message, which must not wait for a long look. */
     forgotten: lead => (asked ? requests.forgotten(lead) : ''),
     requests: asker => reading(() => cleanFor(asker, requests.view(asker))),
+    /** Why orders may not go out, as one names no request and no reason for that. */
+    unnamed: (texts, asker) => reading(() => cleanFor(asker, requests.unnamed(texts, asker))),
     /** When what is being looked at now of the requests' code is known. */
     measured: () => measuring,
     /** The code behind each request, for what a release answers: [{id, title, project, repo, commit}]. Work without a commit is missing. */
@@ -1037,6 +1066,8 @@ export const createWork = ({
     ideaRequests: () => reading(() => requests.ofIdeas()),
     requestStop: ids => inTurn(() => requests.stop(ids)),
     requestAdd: request => inTurn(() => requests.add(request).id),
+    /** All they said Go to at something shown, as it is now. */
+    requestFromShow: given => inTurn(() => requests.fromShow(given)),
     requestTaps: Object.fromEntries(Object.entries(requests.taps).map(([name, tap]) => [name, request => inTurn(() => tap(request))])),
     page: options => inTurn(() => page(options)),
     one: ({id}, asker) => inTurn(() => one(id, asker)),
@@ -1064,15 +1095,7 @@ export const createWork = ({
         if (!failed && i.state !== 'done') return [];
         return [{id: i.id, what: i.what, model: i.ran ?? i.model.split(':')[0], failed, tries: i.parts?.length ?? 1, minutes: Math.max(0, Math.round(((i.ended?.at ?? i.lastAt) - i.at) / MINUTE)), tokens: i.tokens}];
       })),
-    /** Where the branch of this work stands right now, asked of git anew. */
-    landing: ({id}) => inTurn(async () => {
-      const branch = state.items[id]?.branch;
-      if (!branch || branch === 'none') return null;
-      landings.delete(branch);
-      maps.clear();
-      return (await landingOf(branch))?.where ?? null;
-    }),
-    /** For the night shift's cards: these, and what was ordered as work for when there is room, between two moments. */
+    /** For the night shift: these, and what was ordered as work for when there is room, between two moments. */
     results: ({ids = [], since = Infinity, until = Infinity}) => inTurn(() =>
       Object.values(state.items)
         .filter(i => ids.includes(i.id) || (i.priority === 'room' && i.at >= since && i.at < until))

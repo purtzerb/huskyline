@@ -16,17 +16,23 @@ local KEPT = { blobs = 60, texts = 4 }
 local OFFER_MS = 700
 --- And right after it has changed nothing is sent: their finger may have been on its way for what stood there before.
 local JUST_MS = 700
+--- This close to its end they are at it.
+local NEAR = 24
 local KINDS = { png = "image/png", jpg = "image/jpeg", jpeg = "image/jpeg", gif = "image/gif", webp = "image/webp", svg = "image/svg+xml" }
 --- What Tern draws from the file itself. A page needs its address on this Mac's server, and so does a PDF: Tern 1.0.1 draws none in a
 --- `media`, whatever its documents say.
 local BY_FILE = { film = true, sound = true, model = true, picture = true }
 --- What the page beside the pane can show too.
 local BROWSER = { film = true }
+--- What scrolls in itself, and takes the finger from the first touch on.
+local SCROLLS = { page = true, pdf = true }
+--- What can have the whole pane to itself.
+local FULL = { page = true, pdf = true, picture = true, text = true, film = true }
 
 local sheet = {}
 
-export type File = { kind: string, file: string?, blob: string?, large: string?, light: string?, still: string?, text: string?, label: string?, width: number?, height: number? }
-export type Thing = { id: string, title: string, files: { File }, at: number?, private: boolean?, look: string?, open: string?, page: string?, above: (() -> { any })?, foot: (() -> any)?, seen: (() -> ())? }
+export type File = { kind: string, file: string?, url: string?, blob: string?, large: string?, light: string?, still: string?, text: string?, label: string?, width: number?, height: number? }
+export type Thing = { id: string, title: string, files: { File }, at: number?, private: boolean?, look: string?, open: string?, page: string?, top: string?, above: (() -> { any })?, foot: (() -> any)?, seen: (() -> ())? }
 
 function sheet.new()
 	return { blobs = {}, texts = {}, order = { blobs = {}, texts = {} }, talk = talk.new(), before = {} }
@@ -83,6 +89,12 @@ local function follow(vs, h, thing: Thing)
 			return
 		end
 		local text, mine = answer and answer.text, h.typed(name)
+		-- The page has taken a step by itself. Told the address it is at already, Tern leaves it awake and loads nothing.
+		local turn = answer and answer.turn
+		if type(turn) == "table" and vs.turns[turn.part] ~= turn.n then
+			vs.turns[turn.part] = turn.n
+			h.render()
+		end
 		if text and text ~= (vs.offered or "") and (mine == "" or mine == vs.offered) then
 			vs.offered, vs.offered_at = if text ~= "" then text else nil, tern.now()
 			h.clear(name)
@@ -98,13 +110,15 @@ end
 
 --- `thing.look` is the address that hears of it and says where its pages are, `thing.open` the one that opens the browser, and
 --- `thing.page` what leads to where all else about it stands. `thing.above` draws what stands over its talk,
---- `thing.foot` what stands over the field.
+--- `thing.foot` what stands over the field. With `thing.top` there is a page to look at before its talk: "first" opens at that, "again" at the end of a
+--- long talk. It holds to its end only once they are there: what they open further up grows downwards from where they tapped, and nothing old counts as new.
 function sheet.open(vs, h, thing: Thing)
 	vs.thing, vs.at, vs.base, vs.problem, vs.opening = thing, math.clamp(thing.at or 1, 1, math.max(1, #thing.files)), nil, nil, nil
-	vs.offered, vs.offered_at = nil, nil
+	vs.offered, vs.offered_at, vs.full, vs.turns, vs.near, vs.away = nil, nil, nil, {}, nil, nil
 	talk.close(vs.talk)
+	vs.talk.below = #thing.files > 0 or thing.top ~= nil
 	if things.of(thing.id) then
-		talk.open(vs.talk, h, thing.id)
+		talk.open(vs.talk, h, thing.id, thing.top)
 	end
 	if thing.look then
 		h.as_owner(thing.look, { id = string.match(thing.id, ":(.*)$") }, function(answer, problem)
@@ -121,6 +135,22 @@ function sheet.open(vs, h, thing: Thing)
 		end)
 	end
 end
+
+--- What is open came to rest after scrolling. Gives whether they have just reached its end.
+function sheet.scrolled(vs, at): boolean
+	local near = vs.thing ~= nil and vs.thing.top ~= nil and at.top + at.view.h >= at.content.h - NEAR
+	local reached = near and not vs.near
+	vs.near, vs.away = vs.near or near, at.top > at.view.h / 2
+	return reached
+end
+
+--- Whether the page above a talk is what they see. Over a phone's keyboard it is folded away (pane.css), and the talk is there.
+function sheet.at_top(vs): boolean
+	return vs.thing ~= nil and vs.thing.top ~= nil and not vs.near and not vs.away
+end
+
+--- What to scroll to see the newest of its talk, and how.
+sheet.newest = { "scroll", "layer.sheet.body", "end" }
 
 function sheet.close(vs, h)
 	local thing = vs.thing
@@ -144,10 +174,9 @@ local function text_of(vs, file: File): string?
 	return vs.texts[path] or nil
 end
 
---- How high a film stands: Tern gives it the whole width.
-local function shape(file: File): string
-	local w, h = file.width or 16, file.height or 9
-	return if w > h * 1.2 then "huskyline.film.wide" elseif h > w * 1.2 then "huskyline.film.tall" else "huskyline.film.square"
+--- Whether all of it stands between the title and the field, whatever its shape. A picture this long is a page to read, and scrolls.
+local function fits(file: File): boolean
+	return SCROLLS[file.kind] == true or file.kind == "film" or (file.kind == "picture" and (file.height or 0) <= 3 * (file.width or 1))
 end
 
 local function drawn(vs, h, thing: Thing, at: number): any
@@ -159,18 +188,20 @@ local function drawn(vs, h, thing: Thing, at: number): any
 			local one = thing.files[i]
 			local blob = one.blob or (if one.kind == "picture" then sheet.picture(vs, h, one.large or one.still) else nil)
 			if blob then
-				table.insert(nodes, ui.node("image", { key = `p{i}`, blob = blob, alt = one.label or thing.title, hidden = i ~= at, max = if h.wide then { h = "44lines" } else nil }))
+				table.insert(nodes, ui.node("image", { key = `p{i}`, role = if fits(one) then "huskyline.picture" else nil, blob = blob, alt = one.label or thing.title, hidden = i ~= at }))
 			end
 		end
-		return ui.node("col", { key = "pictures" }, nodes)
+		return ui.node("col", { key = "pictures", role = if fits(file) then "huskyline.pictures" else nil }, nodes)
 	elseif file.kind == "text" then
 		local text = text_of(vs, file)
 		return if text then ui.node("md", { key = "text", role = "huskyline.sheet.text", text = text }) else words.plain("This text cannot be read any more.", "error")
-	elseif file.kind == "page" or file.kind == "pdf" then
-		-- All of it between the title and the field, as what is chosen in a page is sent at its foot.
-		return if vs.base then ui.node("web", { key = `web{at}`, role = "huskyline.sheet.web", url = if file.kind == "page" then `{vs.base}/{at}/page` else `{vs.base}/{at}`, title = file.label or thing.title, h = if #thing.files > 1 then "49vh" else "55vh" }) else ui.node("shimmer", { key = "opening", text = "Opening…" })
+	elseif file.url then
+		return ui.node("web", { key = `web{at}`, role = "huskyline.sheet.web", url = file.url, title = file.label or thing.title, h = "55vh" })
+	elseif SCROLLS[file.kind] then
+		-- All of it between the title and the field (pane.css), as what is chosen in a page is sent at its foot.
+		return if vs.base then ui.node("web", { key = `web{at}`, role = "huskyline.sheet.web", url = `{vs.base}/{at}{if file.kind == "page" then "/page" else ""}{if (vs.turns[at] or 0) > 0 then `#{vs.turns[at]}` else ""}`, title = file.label or thing.title, h = "55vh" }) else ui.node("shimmer", { key = "opening", text = "Opening…" })
 	elseif BY_FILE[file.kind] and file.file then
-		return ui.node("media", { key = `m{at}`, role = if file.kind == "film" then shape(file) elseif file.kind == "sound" then "huskyline.sound" else "huskyline.film.tall", path = file.light or file.file })
+		return ui.node("media", { key = `m{at}`, role = if file.kind == "sound" then "huskyline.sound" elseif file.kind == "model" then "huskyline.model" else "huskyline.film", path = file.light or file.file })
 	end
 	return words.plain("This cannot be shown here.", "error")
 end
@@ -182,30 +213,43 @@ function sheet.draw(vs, h, under): any
 	local name = field_of(thing)
 	-- Pictures of the main chat are talked about there.
 	local talks = things.of(thing.id) ~= nil
+	local whole, full = file ~= nil and fits(file), vs.full == true and file ~= nil
+	local said = if talks and not full then talk.view(vs.talk, h, thing.above and thing.above(), file ~= nil) else nil
+	local parts = words.nodes(
+		under,
+		if file then ui.node("col", { key = "shown", role = if not whole then nil elseif said then "huskyline.sheet.part" else "huskyline.sheet.whole", gap = "sm", actions = if many then { swipe = { left = "sheet=next", right = "sheet=before" } } else nil }, words.nodes(
+			drawn(vs, h, thing, at),
+			if file.label and not full then words.muted(file.label) else nil
+		)) else nil,
+		if vs.problem then words.plain(vs.problem, "error") else nil,
+		if thing.page and not full then ui.node("row", { key = "page" }, { ui.button(thing.page, { key = "go", size = "sm", variant = if thing.page == "Answer it" then "primary" else "quiet", icon = "arrow-right", actions = { click = `page={thing.id}` } }) }) else nil,
+		if file then said else nil
+	)
+	if not file and said then
+		table.move(said.c or { said }, 1, #(said.c or { said }), #parts + 1, parts)
+	end
 	return ui.node("overlay", {
-		key = "sheet", role = "huskyline.sheet", size = "full", modal = true, head = { ui.span(if thing.title ~= "" then thing.title else talk.title(vs.talk) or "") }, ["end"] = "layer.sheet.close", foot = "layer.sheet.foot", actions = { outside = "sheet=close" },
+		key = "sheet", role = if full then "huskyline.sheet.full" else "huskyline.sheet", size = "full", modal = true, head = { ui.span(if thing.title ~= "" then thing.title else talk.title(vs.talk) or "") }, ["end"] = "layer.sheet.top", foot = if full then nil else "layer.sheet.foot", actions = { outside = "sheet=close" },
 	}, words.nodes(
-		ui.button("Close", { key = "close", icon = "x", actions = { click = "sheet=close" } }),
-		ui.node("col", { key = "body", role = "huskyline.sheet.body", gap = "md" }, words.nodes(
-			under,
-			if file then ui.node("col", { key = "shown", gap = "sm", actions = if many then { swipe = { left = "sheet=next", right = "sheet=before" } } else nil }, words.nodes(
-				drawn(vs, h, thing, at),
-				if file.label then words.muted(file.label) else nil,
-				-- Tern leaves the finger with the sheet until the page was tapped.
-				if file.kind == "page" or file.kind == "pdf" then words.muted(`Tap it once, then {if file.kind == "pdf" then "scroll" else "use it"}.`) else nil
-			)) else nil,
-			if vs.problem then words.plain(vs.problem, "error") else nil,
-			if file and thing.open and BROWSER[file.kind] then ui.node("row", { key = "else" }, { ui.button("Open in the browser", { key = "beside", size = "sm", variant = "quiet", icon = "open", busy = vs.opening, actions = { click = h.tap("sheet", "beside") } }) }) else nil,
-			if thing.page then ui.node("row", { key = "page" }, { ui.button(thing.page, { key = "go", size = "sm", variant = if thing.page == "Answer it" then "primary" else "quiet", icon = "arrow-right", actions = { click = `page={thing.id}` } }) }) else nil,
-			if talks then talk.view(vs.talk, h, thing.above and thing.above()) else nil
+		ui.node("row", { key = "top", gap = "xs", align = "center" }, if full then {
+			ui.button("Back", { key = "full", icon = "arrow-left", actions = { click = "sheet=full" } }),
+		} else words.nodes(
+			if file and thing.open and BROWSER[file.kind] then ui.button("", { key = "beside", role = "huskyline.sheet.beside", icon = "open", title = "Open in the browser", aria = "Open in the browser", busy = vs.opening, actions = { click = h.tap("sheet", "beside") } }) else nil,
+			if file and FULL[file.kind] and not thing.private then ui.button("Full page", { key = "full", actions = { click = "sheet=full" } }) else nil,
+			ui.button(if file then "" else "Close", { key = "close", icon = "x", title = "Close", aria = "Close", actions = { click = "sheet=close" } })
 		)),
-		ui.node("col", { key = "foot", gap = "sm", grow = 1, basis = 0 }, words.nodes(
-			if many then ui.node("row", { key = "step", gap = "sm", align = "center", justify = "between" }, {
-				ui.button("", { key = "before", icon = "arrow-left", title = "The one before", aria = "The one before", disabled = at == 1, actions = { click = "sheet=before" } }),
-				words.muted(`{at} of {#thing.files}`),
-				ui.button("", { key = "next", icon = "arrow-right", title = "The next one", aria = "The next one", disabled = at == #thing.files, actions = { click = "sheet=next" } }),
-			}) else nil,
-			if thing.foot then thing.foot() else nil,
+		-- Tern keeps the end in sight for whoever is there, and has its arrow and what is new below for everybody else. With something to
+		-- look at it opens at that.
+		ui.node("scroll", { key = "body", role = "huskyline.sheet.body", gap = "md", report = thing.top ~= nil, stick = if talks and not full and (vs.near or not thing.top) then "end" else nil, pinned = if file then false else nil, noun = "message" }, parts),
+		if full then nil else ui.node("col", { key = "foot", gap = "sm", grow = 1, basis = 0 }, words.nodes(
+			if many or thing.foot then ui.node("row", { key = "tools", role = "huskyline.sheet.tools", gap = "sm", align = "center", justify = "between" }, words.nodes(
+				if thing.foot then thing.foot() else nil,
+				if many then ui.node("row", { key = "step", gap = "xs", align = "center" }, {
+					ui.button("", { key = "before", icon = "arrow-left", title = "The one before", aria = "The one before", disabled = at == 1, actions = { click = "sheet=before" } }),
+					words.muted(`{at} of {#thing.files}`),
+					ui.button("", { key = "next", icon = "arrow-right", title = "The next one", aria = "The next one", disabled = at == #thing.files, actions = { click = "sheet=next" } }),
+				}) else nil
+			)) else nil,
 			-- What a page put in the field goes only with a tap: a program can press keys.
 			if talks then talk.field(vs.talk, h, {
 				tap = string.match(thing.id, "^show:") ~= nil, off = just(vs),
@@ -226,6 +270,9 @@ function sheet.act(vs, h, arg: string)
 		if before then
 			sheet.open(vs, h, before)
 		end
+	elseif arg == "full" then
+		h.stop_typing()
+		vs.full = not vs.full
 	elseif arg == "earlier" then
 		talk.earlier(vs.talk, h)
 	elseif arg == "none" then
@@ -266,7 +313,7 @@ end
 --- Keys leaf through it and close it; nothing beneath hears them.
 function sheet.key(vs, h, name: string)
 	if name == "escape" then
-		sheet.act(vs, h, "close")
+		sheet.act(vs, h, if vs.full then "full" else "close")
 	elseif name == "right" or name == "left" then
 		sheet.act(vs, h, if name == "right" then "next" else "before")
 	end

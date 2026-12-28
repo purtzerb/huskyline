@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {loadavg, setPriority} from 'node:os';
 import {join} from 'node:path';
+import {answering} from './beside.mjs';
 import {contained} from './held-in.mjs';
 import {createWays} from './way.mjs';
 import {DATA_DIR, loadConfig} from './util.mjs';
@@ -37,16 +38,12 @@ const save = () => (saving ??= setTimeout(write, 5000));
 let told = {evidence: {}};
 const evidence = {get: (area, kind) => told.evidence[`${area.name}:${kind}`] ?? null};
 let ways = null;
-process.on('disconnect', () => write().finally(() => process.exit()));
-process.on('message', async ({id, what, given, from, busy}) => {
-  try {
-    // The Mac has other things to do first. Only this look can wait: the rest is asked for by pages.
-    while (what === 'of' && loadavg()[0] > busy) await new Promise(done => setTimeout(done, 15_000));
-    told = from;
-    ways ??= createWays({areas: loadConfig, evidence, own: from.own, running: () => told.running, kept});
-    process.send({id, value: await ways[what](given)});
-    save();
-  } catch (error) {
-    process.send({id, error: error.message});
-  }
-});
+answering(async ({what, given, from, busy}) => {
+  // The Mac has other things to do first. Only this look can wait: the rest is asked for by pages.
+  while (what === 'of' && loadavg()[0] > busy) await new Promise(done => setTimeout(done, 15_000));
+  told = from;
+  ways ??= createWays({areas: loadConfig, evidence, own: from.own, running: () => told.running, kept});
+  const value = await ways[what](given);
+  save();
+  return value;
+}, write);

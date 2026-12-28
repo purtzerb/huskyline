@@ -118,3 +118,17 @@ test('what cannot be read is named and hides none of the rest', async t => {
   assert.deepEqual([items.length, notChecked], [1, [{kind: 'call', why: 'Google ended the sign-in'}]]);
   assert.deepEqual((await ready.list()).notChecked, notChecked, 'who asks right after hears it too');
 });
+
+test('Today gets all meetings of the day that are not over, and the lead\'s sentence for half a day', async t => {
+  const w = await world(t);
+  w.meetings = [{start: at(-90), end: at(-30), what: 'Over'}, {start: at(180), what: 'Dentist', join: 'https://meet.google.com/x'}, {start: at(30), what: 'Call'}, {start: at(40), what: 'Birthday', allDay: true}];
+  w.time += 10 * MINUTE + 1;
+  const list = async () => (await w.post('list')).value;
+  assert.deepEqual((await list()).day.map(m => [m.title, m.join]), [['Call', undefined], ['Dentist', 'https://meet.google.com/x']]);
+  assert.equal((await list()).said, undefined);
+  await w.ready.say({text: ' The film\nis ready. '});
+  assert.equal((await list()).said.text, 'The film is ready.');
+  assert.throws(() => w.ready.say({text: 'x'.repeat(161)}), /one sentence/);
+  w.time += 12 * 60 * MINUTE;
+  assert.equal((await list()).said, undefined, 'a sentence of the morning is not said at night');
+});

@@ -21,9 +21,11 @@ export const createJobWatch = ({folder = DATA_DIR, now = Date.now} = {}) => {
   const ran = async (name, error) => {
     await load();
     if (error) {
-      console.error(`${name}: ${error.message}`);
       const before = failing[name];
-      failing[name] = {since: before?.since ?? now(), times: (before?.times ?? 0) + 1, at: now(), why: maskOnce(String(error.message).split('\n')[0]).slice(0, 200)};
+      const why = maskOnce(String(error.message).split('\n')[0]).slice(0, 200);
+      // Logged when it begins or changes; how often it went on is kept here, and `health` tells one that lasts.
+      if (before?.why !== why) console.error(`${name}: ${error.message}`);
+      failing[name] = {since: before?.since ?? now(), times: (before?.times ?? 0) + 1, at: now(), why};
     } else if (failing[name]) delete failing[name];
     else return;
     await save();

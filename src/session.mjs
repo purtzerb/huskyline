@@ -105,6 +105,8 @@ export const readSession = () => {
     askedLead: '',
     asks: new Map(),
     approvals: new Map(),
+    /** When it last did something of its own: a call other than a word to an agent or a wait. */
+    workedAt: 0,
     /** How agents this session started ended, by their name. */
     ended: new Map(),
     /** Messages this session sent to other agents (`write` to `agent://<peer>`). */
@@ -261,6 +263,7 @@ export const readSession = () => {
           push('said', block.text.trim(), at);
         } else if (block.type === 'toolCall') {
           acted = true;
+          if (block.name !== 'wait' && !(block.name === 'write' && String(block.arguments?.path).startsWith('agent://'))) s.workedAt = at;
           call(block, at);
         }
       }

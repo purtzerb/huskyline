@@ -111,7 +111,7 @@ export const createTimeline = ({worded = async (repo, commits) => commits, deplo
     return last.map((t, i) => {
       const version = versionOf(t);
       const waits = !store.version ? null : newer(version, store.version);
-      return {part, id: t.name, at: t.at, heard: t.at, since: t.at, to: t.name, from: last[i + 1]?.name ?? null, version, body: t.body, state: waits === null ? 'unknown' : waits ? (store.next?.bad ? 'refused' : 'store') : 'live'};
+      return {part, id: t.name, at: t.at, heard: t.at, since: t.at, to: t.name, from: last[i + 1]?.name ?? null, version, ...(version === store.version && store.since > t.at && {out: store.since}), body: t.body, state: waits === null ? 'unknown' : waits ? (store.next?.bad ? 'refused' : 'store') : 'live'};
     }).filter(e => e.from && now() - e.at < BACK);
   };
   const testsOf = async part => {
@@ -128,22 +128,23 @@ export const createTimeline = ({worded = async (repo, commits) => commits, deplo
   /** Each part once, as it stands after the last time it went out in this release. */
   const partList = events => [...new Map(events.toSorted((a, b) => a.at - b.at).map(e => [nameOf(e.part), {name: nameOf(e.part), at: e.at, state: e.state, ...(e.version && {version: e.version})}])).values()];
 
-  const entryOf = async (project, events, titles) => {
+  const entryOf = async (project, events, titles, notes = {}) => {
     const brought = gist(await commitsOf(events));
     const given = events.map(e => titles[e.id] ?? titles[e.to]).find(Boolean);
+    const {at: _, ...note} = events.map(e => notes[e.id] ?? notes[e.to]).find(Boolean) ?? {};
     const message = events.findLast(e => e.message)?.message;
     const version = events.find(e => e.version)?.version;
     // A message may list everything; the first is the title.
     const words = given ?? (message ? flat(message.split(/;\s+/)[0], 140) : flat(brought.text, 140));
-    const nothing = !given && !message && !brought.list.length;
+    const nothing = !given && !message && !note.notice && !brought.list.length;
     return {
-      id: `${project}:${events[0].id}`, project, at: Math.min(...events.map(e => e.at)), title: version && !given ? `Version ${version}${words ? `: ${words}` : ''}` : words || `Only smaller things in ${[...new Set(events.map(e => nameOf(e.part)))].join(' and ')}`, more: brought.more, inner: brought.inner, parts: partList(events), state: stateOf(events),
-      ...((nothing || events.every(e => e.part.worker)) && stateOf(events) === 'live' && {quiet: true}), events,
+      id: `${project}:${events[0].id}`, project, at: Math.max(Math.min(...events.map(e => e.at)), ...events.map(e => e.out ?? 0)), title: version && !given ? `Version ${version}${words ? `: ${words}` : ''}` : words || `Only smaller things in ${[...new Set(events.map(e => nameOf(e.part)))].join(' and ')}`, more: brought.more, inner: brought.inner, parts: partList(events), state: stateOf(events),
+      ...((nothing || (!note.notice && events.every(e => e.part.worker))) && stateOf(events) === 'live' && {quiet: true}), ...note, events,
     };
   };
 
   /** All of one project, the newest first. */
-  const ofArea = async (area, {runs, failed, stores, titles}) => {
+  const ofArea = async (area, {runs, failed, stores, titles, notes}) => {
     const parts = [...area.branches, ...(area.workers ?? []).map(w => ({...w, worker: true}))];
     const missing = [];
     const orNone = (name, work) => work.catch(error => (missing.push({name, why: flat(error.message, 160)}), []));
@@ -160,13 +161,13 @@ export const createTimeline = ({worded = async (repo, commits) => commits, deplo
     }
     const tests = (await Promise.all(parts.map(p => orNone(nameOf(p), testsOf(p))))).flat();
     const byTime = (a, b) => a.at - b.at;
-    const entries = await Promise.all(bundled(went.sort(byTime)).map(events => entryOf(area.name, events, titles)));
+    const entries = await Promise.all(bundled(went.sort(byTime)).map(events => entryOf(area.name, events, titles, notes)));
     const trials = bundled(tests.sort(byTime).map(e => ({...e, since: e.at}))).map(events => ({id: `${area.name}:test:${events[0].id}`, project: area.name, at: events.at(-1).at, test: true, parts: [...new Set(events.map(e => nameOf(e.part)))].map(name => ({name}))}));
     return {entries: [...entries, ...trials], missing};
   };
 
   /** Huskyline itself: what was merged into the branch it runs from. `running` is the commit its server was started with. */
-  const ofOwn = async ({name, repo, running}, titles) => {
+  const ofOwn = async ({name, repo, running}, titles, notes) => {
     const branch = 'master';
     const merged = (await git(repo, ['log', '--first-parent', '--since=21 days ago', '--format=%H%x1f%ct%x1f%P', branch])).split('\n').filter(Boolean).map(l => l.split('\x1f')).map(([id, at, above]) => ({id, at: Number(at) * 1000, before: above.split(' ')[0]})).filter(m => m.before).reverse();
     const groups = merged.reduce((all, m) => {
@@ -176,7 +177,7 @@ export const createTimeline = ({worded = async (repo, commits) => commits, deplo
       return all;
     }, []);
     const part = {name, repo};
-    return Promise.all(groups.map(async g => entryOf(name, [{part, id: g[0].id.slice(0, 12), at: g.at(-1).at, heard: g.at(-1).at, since: g[0].at, to: g.at(-1).id, from: g[0].before, state: !running || (await contains(repo, running, g.at(-1).id)) ? 'live' : 'merged'}], titles)));
+    return Promise.all(groups.map(async g => entryOf(name, [{part, id: g[0].id.slice(0, 12), at: g.at(-1).at, heard: g.at(-1).at, since: g[0].at, to: g.at(-1).id, from: g[0].before, state: !running || (await contains(repo, running, g.at(-1).id)) ? 'live' : 'merged'}], titles, notes)));
   };
 
   /** All there is to know of one entry, without how it did since. `newest(part)` says whether nothing newer of it is live. */

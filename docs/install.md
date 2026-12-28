@@ -42,7 +42,9 @@ huskyline health      # says what is wrong, if anything
 
 The pages: in Tern press ⌘K, type Huskyline and press Return.
 
-On the phone: pair Tern's app with **Connect from mobile…** in Tern on the Mac, then open the tab with the Huskyline pane. A browser block at `127.0.0.1:4737/needs` shows the Needs page alone. Tern carries both to your Mac.
+Nothing of your own there yet? `huskyline sample` fills them with two made-up projects, from a folder of their own (`~/.local/state/huskyline/sample`). `huskyline sample '{"off":true}'` deletes it and brings yours back. It works only while you have nothing on your lists.
+
+On the phone: pair Tern's app with **Connect from mobile…** in Tern on the Mac, then open the tab with the Huskyline pane. A browser block at `127.0.0.1:4737/needs` shows your questions alone. Tern carries both to your Mac.
 
 ## Try it beside what you have
 
@@ -61,7 +63,7 @@ second one says so and starts nothing. If your own account runs Huskyline alread
 git -C ~/huskyline pull && huskyline restart
 ```
 
-Your settings, lists and chats are not touched by it. `restart` tries the new version first and keeps the old one running when something is wrong; it also connects what is new for omp and Claude Code, if you connected them. **From the first version (December 25, 2026):** the port has changed, so follow the order in [What is new](../CHANGELOG.md) this one time.
+In a fork: [your own version, and updates](../README.md#your-own-version-and-updates). Your settings, lists and chats are not touched by it. `restart` tries the new version first and keeps the old one running when something is wrong; it also connects what is new for omp and Claude Code, if you connected them. **From the first version (December 25, 2026):** the port has changed, so follow the order in [What is new](../CHANGELOG.md) this one time.
 
 ## Remove it
 

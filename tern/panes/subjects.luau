@@ -1,11 +1,14 @@
 -- "Subjects": what goes on for months, such as marketing, and would get lost in the main chat. Each opens over the page as every thing
--- does: what runs now, what was decided, what belongs to it, and its talk.
+-- does: its blocks, each a line that opens with a tap (blocks.luau), and below them its talk.
 
 local ui = tern.ui
+local blocks = require("./blocks")
 local talk = require("./talk")
 local words = require("./words")
 
 local FIELD = "subject-new"
+--- The blocks of an open one are read this often. Their numbers are asked by the server's clock, whoever looks.
+local LOOK_MS = 10_000
 
 local subjects = { id = "subjects", label = "Subjects", title = "Subjects" }
 
@@ -41,40 +44,99 @@ end
 
 function subjects.known(vs, id: string)
 	local s = find(vs, id)
-	return s and { title = s.name, line = if s.now[1] then s.now[1].text else "" }
+	return s and { title = s.name, line = s.line or "" }
 end
 
---- In the sheet, above what was decided and said: what runs now, and what belongs to it.
-function subjects.above(vs, h, id: string): { any }
-	local s = find(vs, id)
-	if not s then
+local function read(vs, h)
+	local page = vs.page
+	h.as_owner("/owner/subject", { id = page.id }, function(answer, problem)
+		if vs.page ~= page then
+			return
+		end
+		page.problem = problem
+		if type(answer) == "table" and type(answer.blocks) == "table" then
+			local shape = tern.json.encode(answer)
+			if page.shape ~= shape then
+				page.sentence, page.blocks, page.shape = answer.sentence, answer.blocks, shape
+				h.render()
+			end
+		elseif problem then
+			h.render()
+		end
+	end)
+end
+
+--- As long as it is open, also under a picture or a page of its own.
+local function follow(vs, h, page)
+	tern.timer(LOOK_MS, function()
+		if vs.page ~= page then
+			return
+		elseif not h.is_opened(page.id) then
+			vs.page = nil
+			return
+		elseif h.visible() then
+			read(vs, h)
+		end
+		follow(vs, h, page)
+	end)
+end
+
+--- It opens with all the rest folded. Gives whether this is the first time: then they see its page, and after that what was said last.
+function subjects.opened(vs, h, id: string): string
+	vs.page = { id = `subject:{id}`, open = {} }
+	read(vs, h)
+	follow(vs, h, vs.page)
+	local ok, known = pcall(tern.kv.get, "subjects-seen")
+	local seen = if ok and type(known) == "table" then known else {}
+	if seen[id] then
+		return "again"
+	end
+	seen[id] = true
+	pcall(tern.kv.set, "subjects-seen", seen)
+	return "first"
+end
+
+--- In the sheet, above what was said.
+function subjects.above(vs, h): { any }
+	local page = vs.page
+	if not page then
 		return {}
+	elseif not page.blocks then
+		return { if page.problem then words.plain(page.problem, "error") else ui.node("shimmer", { key = "blocks", text = "Opening…" }) }
 	end
-	local nodes = {}
-	if #s.now > 0 then
-		local lines = {}
-		for i, one in s.now do
-			lines[i] = ui.node("col", { key = `n{i}`, gap = "none" }, words.nodes(words.plain(one.text, "strong"), if one.line then words.muted(one.line) else nil))
-		end
-		table.insert(lines, words.muted(`As of {words.when(s.nowAt)}`))
-		table.insert(nodes, ui.node("col", { key = "now", gap = "sm" }, lines))
-	end
-	local held = {}
-	for i, one in s.holds do
-		if one.thing then
-			-- What is gone from its own list has no card.
-			table.insert(held, h.card(one.thing))
-		else
-			table.insert(held, ui.node("card", { key = `file{i}`, role = "huskyline.thing", min = { w = 1 }, actions = { click = `file={s.id}|{i}` } }, { ui.node("row", { key = "in", gap = "sm", align = "center" }, {
-				ui.node("icon", { key = "sign", name = "file", tone = "muted" }),
-				ui.node("text", { key = "title", spans = { ui.span(one.label, "strong") }, lines = 2, grow = 1, basis = 0 }),
-			}) }))
+	return words.nodes(blocks.draw(h, page), if page.problem then words.plain(`{page.problem} This may be old.`, "warning") else nil)
+end
+
+--- A tap in a block: it opens or folds, or shows what is in it over the page.
+function subjects.block(vs, h, value: string)
+	local verb, id, at = string.match(value, "^(%a+)|([^|]+)|?(%d*)$")
+	local page, b = vs.page, nil
+	for _, one in if page and page.blocks then page.blocks else {} do
+		if one.id == id then
+			b = one
 		end
 	end
-	if #held > 0 then
-		table.insert(nodes, h.fold(`held-{string.gsub(id, "[^%w]", "-")}`, `What belongs to it · {#held}`, { ui.node("col", { key = "list", gap = "sm" }, held) }))
+	if not page or not (b or id == blocks.REST) then
+		return
+	elseif verb == "page" or (verb == "toggle" and b and b.kind == "page" and h.phone()) then
+		-- On a phone at once over the pane: in its place the first tap would only wake it, as a finger there may mean to scroll by.
+		h.sheet({ id = `page:{b.url}`, title = b.title, files = { { kind = "page", url = b.url } } })
+	elseif verb == "toggle" then
+		h.sheets().near = nil
+		page.open[id] = if page.open[id] then nil else true
+	elseif verb == "more" then
+		page.open[id] = "all"
+	elseif b.items and b.items[tonumber(at)] then
+		local one = b.items[tonumber(at)]
+		if verb == "file" and one.file then
+			-- A report is read where it lies, so it is always as it is now.
+			h.sheet({ id = `file:{one.file}`, title = one.label, files = { { kind = "text", file = one.file, text = one.file } } })
+		elseif verb == "show" and one.files then
+			h.sheet({ id = one.thing, title = one.title, files = one.files, look = "/ideas/look", open = "/ideas/open" })
+		elseif verb == "show" then
+			h.open_thing(one.thing)
+		end
 	end
-	return nodes
 end
 
 local function card(h, s): any
@@ -82,7 +144,7 @@ local function card(h, s): any
 	return ui.node("card", { key = `s-{string.gsub(s.id, "[^%w%-]", "-")}`, min = { w = 1 }, actions = { click = `thing={s.id}` } }, { ui.node("row", { key = "in", gap = "sm", align = "center" }, words.nodes(
 		ui.node("col", { key = "text", gap = "none", grow = 1, basis = 0 }, {
 			ui.node("text", { key = "name", spans = { ui.span(s.name, "strong") }, lines = 1 }),
-			ui.node("text", { key = "line", spans = { ui.span(if s.now[1] then s.now[1].text elseif s.sleeps then `Quiet since {words.day(os.date("%Y-%m-%d", s.at // 1000) :: string)}` else "Nothing runs now", "muted") }, lines = 2 }),
+			ui.node("text", { key = "line", spans = { ui.span(if s.line then s.line elseif s.sleeps then `Quiet since {words.day(os.date("%Y-%m-%d", s.at // 1000) :: string)}` else "Nothing runs now", "muted") }, lines = 2 }),
 		}),
 		if new then ui.node("text", { key = "new", spans = { ui.span("●", "accent") }, title = "New", aria = "New" }) else nil
 	)) })
@@ -127,16 +189,6 @@ function subjects.act(vs, h, act: string)
 	if act == "making" then
 		vs.making = true
 		h.start_typing(FIELD, `page.new.row.field-{FIELD}`)
-	end
-end
-
---- A report is read where it lies, so it is always as it is now.
-function subjects.file(vs, h, value: string)
-	local id, at = string.match(value, "^subject:(.*)|(%d+)$")
-	local s = id and find(vs, id)
-	local one = s and s.holds[tonumber(at)]
-	if one and one.file then
-		h.sheet({ id = `file:{one.file}`, title = one.label, files = { { kind = "text", file = one.file, text = one.file } } })
 	end
 end
 

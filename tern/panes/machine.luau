@@ -92,6 +92,13 @@ function machine.view(vs, h): { any }
 			{ label = "Disk free", value = words.size(now.diskFree), sub = `writing {words.size(now.writeRate)}/s` },
 		} }))
 	end
+	if data.disk and #data.disk > 0 then
+		local lines = { ui.rule("Disk, as it is shared out") }
+		for _, l in data.disk do
+			table.insert(lines, words.plain(`{l.name}: {l.used} of {l.limit} GB`, if l.over then "warning" else ""))
+		end
+		table.insert(nodes, ui.node("col", { key = "disk", gap = "sm" }, lines))
+	end
 	local room = data.room
 	if room then
 		local list = { ui.rule("Room for more now"), words.plain(`{room.fits.heavy} heavy · {room.fits.light} light · {room.fits.simulator} simulator`, "strong") }

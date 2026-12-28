@@ -25,8 +25,8 @@ const makeRoot = () => {
 
 test('a folder left alone for two days loses only what installing and building make again', async () => {
   const {root, put, has, clear} = makeRoot();
-  const goes = ['job/node_modules/a/b.js', 'job/.next/x', 'job/ios/build/x', 'job/android/app/build/x', 'job/android/app/.cxx/x', 'job/runs/1/code/node_modules/x', 'job/runs/1/tmp/jest_dx/x', 'job/rust/target/x'];
-  const stays = ['job/package.json', 'job/src/new.js', 'job/runs/1/answer.md', 'job/runs/1/code/package.json', 'job/rust/Cargo.toml', 'job/build/mine.txt', 'job/target/mine.txt', 'job/loose/node_modules/mine.txt'];
+  const goes = ['job/node_modules/a/b.js', 'job/.next/x', 'job/ios/build/dd/Build/Intermediates.noindex/x', 'job/ios/build/dd/ModuleCache.noindex/x', 'job/android/app/build/intermediates/x', 'job/android/build/generated/x', 'job/android/.gradle/x', 'job/app/node_modules/x', 'job/android/app/.cxx/x', 'job/runs/1/code/node_modules/x', 'job/runs/1/tmp/jest_dx/x', 'job/rust/target/x'];
+  const stays = ['job/package.json', 'job/src/new.js', 'job/runs/1/answer.md', 'job/runs/1/code/package.json', 'job/rust/Cargo.toml', 'job/build/mine.txt', 'job/target/mine.txt', 'job/loose/node_modules/mine.txt', 'job/app/package.json', 'job/android/app/build/outputs/apk/release/app-release.apk', 'job/android/app/build/outputs/mapping/release/mapping.txt', 'job/android/app/build/reports/tests.html', 'job/ios/build/Logs/Test/run.xcresult/x', 'job/ios/build/dd/Build/Products/App.app/x', 'job/lib/android/build/intermediates/apk/app.apk'];
   put(...goes, ...stays);
 
   await clear({now: Date.now()});

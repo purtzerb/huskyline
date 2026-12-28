@@ -3,6 +3,7 @@
 
 local ui = tern.ui
 local about = require("./about")
+local along = require("./along")
 local field = require("./field")
 local leads = require("./leads")
 local naming = require("./name")
@@ -38,6 +39,8 @@ local LOST_MS = 30_000
 local LOST_SLOW_MS = 150_000
 --- While something newer is on its way it is asked for again this soon, then ever more slowly.
 local SOON_MS = 1_000
+--- And a page that has nothing to show yet is asked for sooner: the server is just starting again.
+local FIRST_MS, FIRST_TRIES = 250, 20
 --- The other views are read one after another, so that each is there when they goe to it.
 local AHEAD_MS = 150
 --- What changes only by itself, such as "5 min ago", is drawn again after this long.
@@ -48,8 +51,6 @@ local TOUCHED_MS = 10_000
 local WIDE_COLS = 100
 --- From here on a talk has room for a narrow column beside it, as in half the window of a Mac.
 local SIDE_COLS = 84
---- And from this many, about 1100 points, a page of short things has two columns.
-local BROAD_COLS = 138
 
 --- With fewer than this, a phone with large text, only the chosen tab keeps its word.
 local TIGHT_COLS = 40
@@ -57,9 +58,6 @@ local TIGHT_COLS = 40
 --- limit is only passed when the width is this many beyond it, and stays there this long.
 local LIMIT_GAP = 6
 local SETTLE_MS = 2_000
-
---- More than ever stand above a page.
-local NEWS_MOST = 10
 
 local shell = {}
 local TABS = require("./views")
@@ -77,6 +75,50 @@ local SYSTEM = TABS[#TABS]
 
 local instances = {}
 local is_visible: (number) -> boolean
+
+--- After so long without a touch nobody is at a pane.
+local AWAY_MS = 5 * 60_000
+--- An older answer stands on Today and calls nobody.
+local NEWS_MS = 24 * 3_600_000
+
+--- One pane tells of the newest answer they have not read: the one they used last. With several each would send its own notice.
+local function notice_all()
+	local best
+	for _, s in instances do
+		if s.sheet.talk.read and (not best or (s.used_at or 0) > (best.used_at or 0) or ((s.used_at or 0) == (best.used_at or 0) and s.pane < best.pane)) then
+			best = s
+		end
+	end
+	-- On a Mac somebody may be reading it from the chair, without a touch.
+	local on_mac = false
+	for _, s in instances do
+		on_mac = on_mac or (not s.phone and is_visible(s.pane))
+	end
+	for _, s in instances do
+		local one, left
+		if s == best then
+			one, left = talk.first(s.sheet.talk, not s.sheet.talk.held and s.sheet.thing and s.sheet.thing.id or nil)
+		end
+		one = if one and one.last.at > tern.now() - NEWS_MS then one else nil
+		local now = one and `{one.id} {one.last.at}` or nil
+		-- Only what needs them reaches the locked phone.
+		local waits = one ~= nil and left ~= nil and one.last.forYou ~= "nothing"
+		if s.told ~= now then
+			s.told, s.notice = now, if waits then one.id else nil
+			if one then
+				s.h.status(if waits then "blocked" else "done", `The lead answered: {one.title}{if left then `. {left}.` else ""}`)
+			else
+				s.h.status(nil)
+			end
+		end
+		-- A tap on the phone's notice shows this pane as it is, and nothing here hears of the tap. So the answer is open already. But
+		-- nothing opens over what they read: not on a Mac, and not over a page with a talk or a field.
+		if waits and s.notice and not on_mac and not s.field and tern.now() - (s.used_at or s.made_at) > AWAY_MS and not s.focus and not s.pop and (not s.sheet.thing or s.sheet.talk.held) then
+			s.notice, s.hold = nil, true
+			s.h.open_thing(one.id)
+		end
+	end
+end
 
 local function running(pane: number): boolean
 	for _, p in tern.pane.list() do
@@ -121,7 +163,8 @@ local function sub_rows(s, tab): ({ any }, { any })
 		local word = view.under or view.label
 		local on = view == here or here.behind == view.id
 		if not words_of[word] then
-			words_of[word] = { at = view.id, label = word, on = false }
+			local news = view ~= here and view.news and view.news(s.views[view.id], s.views.requests.data)
+			words_of[word] = { at = view.id, label = if news then `{word} ●` else word, on = false }
 			table.insert(first, words_of[word])
 		end
 		words_of[word].on = words_of[word].on or on
@@ -239,6 +282,12 @@ local function helpers(s, cx)
 		server.as_owner(path, body, heard(path, done), timeout, s.load and s.load.how)
 	end
 
+	--- Whoever made the tap that is being handled, by the number Tern gives each window and phone. Nil for a key: the server finds out
+	--- whether a person did it, and only where that decides something.
+	function h.hand(): number?
+		return s.hand
+	end
+
 	--- Opens an address of somebody else's, where the owner is: on their phone when they tapped there.
 	function h.open(url: string)
 		if string.match(url, "^https://") then
@@ -343,14 +392,11 @@ local function helpers(s, cx)
 		return found
 	end
 
-	--- Scrolls the field that has the keyboard, and what is below it, over that keyboard.
+	--- Scrolls the field that has the keyboard, and what is below it, over that keyboard. A field that stands at the foot is there
+	--- already: then nothing moves. A talk whose end was in sight keeps to it by itself (`stick`); whoever has gone up in it stays there.
 	function h.in_sight()
-		if s.focus then
+		if s.focus and not string.match(s.focus_id or "", "^dock%.") and not string.match(s.focus_id or "", "^layer%.sheet%.foot") then
 			local below = s.below[s.focus]
-			local writer = s.writers[s.focus]
-			if writer and writer.talk and not writer.about then
-				h.to_end()
-			end
 			-- The field may lie in boxes of its own; what is below it stands beside those.
 			local whole = s.focus_id
 			for _ = 1, if below then below.up else 0 do
@@ -362,17 +408,67 @@ local function helpers(s, cx)
 
 	--- The place to write something in, and what sends it: see `compose.luau`.
 	function h.write(name: string, opts): any
+		s.field = true
 		return compose.draw(s, h, name, opts)
 	end
 
 	--- Sends what they wrote there to an address of the server, or to a command. `body(text)` is what goes along.
 	function h.post(name: string, where: string, body: (string) -> any, after: ((any) -> ())?, about: string?)
-		compose.post(s, h, name, about, function(text, done)
+		compose.post(s, h, name, about, function(text, done, going)
 			local ask = if string.sub(where, 1, 1) == "/" then h.as_owner else h.ask
-			ask(where, body(text), function(result, problem, _refused, gone)
+			local request = body(text)
+			request.along = going
+			ask(where, request, function(result, problem, _refused, gone)
 				done(problem, gone, result)
 			end, 60_000)
 		end, after)
+	end
+
+	--- For a tap that sends by itself: what goes along from a field, or nil.
+	function h.going(name: string): any?
+		return along.going(s, name)
+	end
+
+	--- A picture of this Mac as Tern can draw it, or nil. It is read once.
+	function h.picture(path: string): string?
+		return sheet.picture(s.sheet, h, path)
+	end
+
+	--- The + and what was chosen, for a field that is not drawn by `h.write`: the row of the small pictures, then the +.
+	--- With `taken` they are not kept there: it gets where they lie, as soon as one is chosen.
+	function h.beside(name: string, taken: (({ string }) -> ())?): (any?, any)
+		local one = along.of(s, h, name, taken)
+		return along.chosen(h, one.draft, {}, function(id)
+			return h.tap("along", `leave:{name}:{id}`)
+		end), along.plus(one.plus, false, h.tap("along", `pick:{name}`))
+	end
+
+	--- Where the files lie that are chosen for a field.
+	function h.chosen_files(name: string): { string }
+		return along.files(s, name)
+	end
+
+	--- Puts files that went along back at their field, after Undo.
+	function h.bring_back(name: string, files: { string })
+		if #files > 0 then
+			h.as_owner("/along/back", { field = name, files = tern.json.array(files) }, function(_, problem)
+				if problem then
+					h.toast("error", problem)
+				end
+			end)
+		end
+	end
+
+	--- Small pictures of files that went along, for where their words stand in a field.
+	function h.sent(files: { string }): any?
+		return along.sent(h, files)
+	end
+
+	--- What the owner wrote, with the pictures and files that went along.
+	function h.mine(text: string, style: string?): any
+		local own, files = words.sent(text)
+		local pictures = along.sent(h, files)
+		return if not pictures then words.plain(own, style) elseif own == "" then pictures else ui.node("col", { key = "mine", gap = "sm" }, { pictures, words.plain(own, style) })
 	end
 
 	--- What is on its way from there, for the end of a talk.
@@ -380,13 +476,18 @@ local function helpers(s, cx)
 		return compose.bubble(s, h, name, there)
 	end
 
-	--- To the end of the page, where the newest of a talk stands: once it is drawn. What lies over the page moves alone.
+	--- To the end of the page, where the newest of a talk stands: once it is drawn. What lies over the page moves alone. Only for when
+	--- they open a talk or send something: at any other time they may have gone up in it to read.
 	function h.to_end()
+		if s.sheet.thing and not s.sheet.near then
+			s.sheet.near = true
+			h.render()
+		end
 		tern.timer(60, function()
 			if s.closed then
 				return
 			elseif s.sheet.thing then
-				cx:frame({ { "reveal", "layer.sheet.body.talk.end", "nearest" } })
+				cx:frame({ sheet.newest })
 			elseif s.page then
 				cx:frame({ { "scroll", `main.{s.page}`, "end" } })
 			end
@@ -396,11 +497,6 @@ local function helpers(s, cx)
 	--- On a phone Return begins a new line. A pane so narrow is one, or as good as one.
 	function h.phone(): boolean
 		return cx.cols < PHONE_COLS
-	end
-
-	--- Beside a field at the foot: in sight only over a phone's keyboard, see `pane.css`.
-	function h.keyboard_down(name: string): any?
-		return if s.focus ~= name then nil else ui.button("", { key = "down", role = "huskyline.down", hidden = true, icon = "keyboard", variant = "quiet", title = "Put the keyboard away", aria = "Put the keyboard away", actions = { click = "dismiss" } })
 	end
 
 	--- Glides to the top or the end of the page on screen. Tern takes longer the further it is, so what is far away is reached with a
@@ -553,6 +649,28 @@ local function helpers(s, cx)
 		return s.look
 	end
 
+	--- What is said about each thing.
+	function h.talks()
+		return s.sheet.talk
+	end
+
+	--- Whether a question still waits for them.
+	function h.is_open(id: string): boolean
+		local kind, rest = thing.of(id)
+		local known = kind and kind.view and s.views[kind.view].data and BY_ID[kind.view].known(s.views[kind.view], rest)
+		return known ~= nil and known ~= false and known.new == true
+	end
+
+	--- The answers were read again: Tern is told of one they have not read, and says so where they are, on the locked phone too.
+	function h.told()
+		notice_all()
+	end
+
+	--- For Tern: that this pane waits for them, or no longer.
+	function h.status(state: string?, line: string?)
+		cx:status(state, if state then { msg = naming.shown(line or ""), kind = if state == "blocked" then "question" else nil } else nil)
+	end
+
 	--- Opens a thing over the page: `{ id = "kind:id", title, files = { { kind, file or blob, label } }, at }`, see `sheet.luau`.
 	function h.sheet(thing)
 		h.stop_typing()
@@ -564,6 +682,7 @@ local function helpers(s, cx)
 			table.insert(s.sheet.before, under)
 		end
 		sheet.open(s.sheet, h, thing)
+		s.sheet.talk.held, s.hold = s.hold, nil
 		h.render()
 	end
 
@@ -646,8 +765,8 @@ local function helpers(s, cx)
 				h.reload(kind.view)
 			end
 			local known = vs.data and BY_ID[kind.view].known(vs, rest)
-			local above = BY_ID[kind.view].above
-			h.sheet({ id = id, title = known and known.title or "", files = {}, page = if kind.talk ~= "" then kind.talk else nil, above = above and function()
+			local above, opened = BY_ID[kind.view].above, BY_ID[kind.view].opened
+			h.sheet({ id = id, title = known and known.title or "", files = {}, page = if kind.talk ~= "" then kind.talk else nil, top = opened and opened(vs, h, rest), above = above and function()
 				return above(vs, h, rest)
 			end })
 		else
@@ -659,6 +778,19 @@ local function helpers(s, cx)
 	function h.talk_button(id: string): any
 		local new = talk.new_in(s.sheet.talk, id)
 		return ui.button(if new then "The lead answered" else "Talk about it", { key = "talk", size = "sm", icon = "message", variant = if new then "primary" else nil, actions = { click = `thing={id}` } })
+	end
+
+	--- Whether a thing is open over the page, or under what was opened from inside it.
+	function h.is_opened(id: string): boolean
+		if s.sheet.thing and s.sheet.thing.id == id then
+			return true
+		end
+		for _, one in s.sheet.before do
+			if one.id == id then
+				return true
+			end
+		end
+		return false
 	end
 
 	--- The pictures that were read already.
@@ -697,9 +829,9 @@ local function helpers(s, cx)
 		end
 	end
 
-	--- Whether a fold is open, remembered while the pane lives.
-	function h.fold(key: string, head: string, children: { any })
-		return ui.node("section", { key = `fold-{key}`, head = { ui.span(head, "muted") }, collapsible = true, collapsed = not s.folds[key] }, if s.folds[key] then children else {})
+	--- Whether a fold is open, remembered while the pane lives. `children` may be a function, which is asked only for one that is open.
+	function h.fold(key: string, head: string, children: { any } | (() -> { any }))
+		return ui.node("section", { key = `fold-{key}`, head = { ui.span(head, "muted") }, collapsible = true, collapsed = not s.folds[key] }, if not s.folds[key] then {} elseif type(children) == "function" then children() else children)
 	end
 
 	--- What stands where has changed in this view, or in the one on screen.
@@ -880,9 +1012,17 @@ end
 
 --- The view they see has been read. What is newer than that is asked for soon, and the others after it.
 local function loaded_now(s, h, load)
-	s.tries = if load.coming then (s.tries or 0) + 1 else 0
+	local empty = not s.loaded[load.id]
+	s.tries = if load.coming or empty then (s.tries or 0) + 1 else 0
 	if load.coming and h.visible() then
 		look_in(s, h, math.min(BY_ID[s.tab].every or LOOK_MS, SOON_MS * 2 ^ (s.tries - 1)))
+	elseif empty and not BY_ID[load.id].lost and s.tries <= FIRST_TRIES then
+		-- The page alone, and only once the last question has its answer: one that hangs must not get a row of them. The Chat page asks by itself.
+		tern.timer(FIRST_MS, function()
+			if s.tab == load.id and not s.loaded[load.id] and not s.closed then
+				h.reload(load.id)
+			end
+		end)
 	end
 	if not s.ahead then
 		ahead(s, h)
@@ -990,9 +1130,9 @@ local function tab_row(s, h, bar: boolean, tight: boolean): any
 			continue
 		end
 		local on, n = tab == now, if #tab.views == 0 then leads.waits(s.leads) else waiting(s, h, tab)
-		table.insert(nodes, ui.node("col", { key = tab.id, role = if tab.heart then "huskyline.heart" else nil, grow = if tight and on then 2 else 1, basis = 0, align = "center", gap = "none", title = tab.label, aria = if n > 0 then `{tab.label}, {n} for you` else tab.label, actions = { click = if #tab.views == 0 then leads.click(s.leads, h) else `tab={tab.id}` } }, words.nodes(
+		table.insert(nodes, ui.node("col", { key = tab.id, role = if on then "huskyline.tab.on" else nil, grow = if tight and on then 2 else 1, basis = 0, align = "center", gap = "none", title = tab.label, aria = if n > 0 then `{tab.label}, {n} for you` else tab.label, actions = { click = if #tab.views == 0 then leads.click(s.leads, h) else `tab={tab.id}` } }, words.nodes(
 			ui.node("row", { key = "top", gap = "xs", align = "center", justify = "center", min = { h = "1lines" } }, words.nodes(
-				ui.node("icon", { name = tab.icon, tone = if on or tab.heart then "accent" else "muted" }),
+				ui.node("icon", { name = tab.icon, tone = if on then "accent" else "muted" }),
 				if n > 0 then words.plain(if n > 99 then "99+" else tostring(n), "accent strong") else nil
 			)),
 			if on or not tight then ui.node("text", { key = "word", spans = { ui.span(tab.label, if on then "accent" else "muted") }, lines = 1 }) else nil
@@ -1083,7 +1223,7 @@ end
 
 --- The page on screen, which scrolls by itself. Those they were on before stay as they were, unseen: Tern keeps the place in
 --- them, and one that is shown again stands where they left it. One that may hold something private stays only as an empty box.
-local function pages(s, key: string, content: { any }, private: boolean?, report: boolean?, talk: boolean?): { any }
+local function pages(s, key: string, content: { any }, private: boolean?, report: boolean?, talk: string?): { any }
 	-- One that was open over a list is not kept.
 	for i = #s.pages, 1, -1 do
 		if s.pages[i] ~= key and string.find(s.pages[i], "-in-", 1, true) then
@@ -1107,7 +1247,7 @@ local function pages(s, key: string, content: { any }, private: boolean?, report
 	s.kept[key] = if private then {} else content
 	local boxes = {}
 	for i, known in s.pages do
-		boxes[i] = ui.node("scroll", { key = known, role = "huskyline.page", gap = "lg", report = report == true, stick = if s.talks[known] then "end" else nil, noun = if s.talks[known] then "message" else nil, hidden = known ~= key }, if known == key then content else s.kept[known])
+		boxes[i] = ui.node("scroll", { key = known, role = "huskyline.page", gap = "lg", report = report == true, stick = if s.talks[known] then "end" else nil, pinned = if s.talks[known] == "loose" then false else nil, noun = if s.talks[known] then "message" else nil, hidden = known ~= key }, if known == key then content else s.kept[known])
 	end
 	return boxes
 end
@@ -1146,17 +1286,22 @@ end
 
 local function draw(s, h, cx)
 	s.drawn_at = tern.now()
-	h.wide, h.broad = passed(s, h, "wide", cx.cols, WIDE_COLS), passed(s, h, "broad", cx.cols, BROAD_COLS)
+	s.phone, s.field = cx.cols < PHONE_COLS, false
+	h.wide = passed(s, h, "wide", cx.cols, WIDE_COLS)
 	h.side = passed(s, h, "side", cx.cols, SIDE_COLS)
 	local view = BY_ID[s.tab]
 	h.tight = not passed(s, h, "word", cx.cols, TIGHT_COLS)
 	local main = { tab_row(s, h, false, h.tight), head_row(s, h), table.unpack(line.asks(s.line, h)) }
-	table.move(talk.news(s.sheet.talk, s.sheet.thing and s.sheet.thing.id), 1, NEWS_MOST, #main + 1, main)
 	local content = {}
 	local now = place(s)
 	local parts = in_subs(s, view)
 	if parts then
-		table.insert(content, parts)
+		-- The way back stays, however far down they are.
+		table.insert(if view.behind then main else content, parts)
+	end
+	local way_back = view.way_back and view.way_back(s.views[view.id], h)
+	if way_back then
+		table.insert(main, way_back)
 	end
 	local layer
 	if s.sheet.thing then
@@ -1193,7 +1338,7 @@ local function draw(s, h, cx)
 	if view.talk and h.side then
 		table.insert(main, beside.column(s.views.agents))
 	end
-	for _, box in pages(s, if inner then `{key}-in-{string.gsub(inner, "%W", "-")}` else key, content, view.private, view.scrolled ~= nil, view.talk and not inner) do
+	for _, box in pages(s, if inner then `{key}-in-{string.gsub(inner, "%W", "-")}` else key, content, view.private, view.scrolled ~= nil, if view.talks then view.talks(s.views[view.id]) elseif view.talk and not inner then "end" else nil) do
 		table.insert(main, box)
 	end
 	local foot = if view.foot and s.views[view.id].data then view.foot(s.views[view.id], h) else nil
@@ -1256,7 +1401,8 @@ local function tapped(s, h, value: string)
 	-- A view may show a card of another one, and its tap waits for both.
 	for _, id in { s.tab, BY_ID[s.tab].holds or s.tab } do
 		-- A card they threw is the one they had in their hand, wherever it stood. And nothing on the page moves what lies over it.
-		if verb ~= "throw" and verb ~= "sheet" and s.moved[id] and tern.now() - s.moved[id] < MOVED_MS then
+		-- What they wrote on the Chat page goes at once: it decides nothing, and a "stop" has to arrive.
+		if verb ~= "throw" and verb ~= "sheet" and verb ~= "say" and s.moved[id] and tern.now() - s.moved[id] < MOVED_MS then
 			return
 		end
 	end
@@ -1267,6 +1413,9 @@ local function tapped(s, h, value: string)
 		return
 	elseif verb == "line" then
 		line.tap(s.line, h, arg)
+		return
+	elseif verb == "along" then
+		along.tap(s, h, arg)
 		return
 	elseif verb == "leadchat" then
 		leads.tap(s.leads, h, arg)
@@ -1296,11 +1445,16 @@ end
 
 local function on_event(s, h, ev, cx)
 	s.used_at = tern.now()
+	talk.here(s.sheet.talk, h)
+	s.hand = if ev.ev == "action" then ev.client else nil
 	local name = type(ev.id) == "string" and string.match(ev.id, "field%-([%w%-_]+)$")
 	if ev.ev == "focus" and name then
 		s.focus, s.focus_id = name, ev.id
 		cx:frame({ { "focus", ev.id } })
 		h.in_sight()
+		if h.phone() and sheet.at_top(s.sheet) then
+			h.to_end()
+		end
 	elseif ev.ev == "edit" and name then
 		s.fields[name] = s.fields[name] or field.new()
 		field.edit(s.fields[name], ev)
@@ -1315,6 +1469,8 @@ local function on_event(s, h, ev, cx)
 		compose.back(s, h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "unsign" then
 		s.offer = nil
+	elseif ev.ev == "action" and ev.act == "sentfile" then
+		along.open(h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "top" then
 		h.to_top()
 	elseif ev.ev == "action" and ev.act == "tab" then
@@ -1330,6 +1486,10 @@ local function on_event(s, h, ev, cx)
 				show(s, h, s.last[tab.id] or tab.views[1].id)
 				remember(s)
 			end
+		end
+	elseif ev.ev == "scroll" and ev.id == "layer.sheet.body" and type(ev.value) == "table" then
+		if sheet.scrolled(s.sheet, ev.value) then
+			h.render()
 		end
 	elseif ev.ev == "scroll" and s.page and ev.id == `main.{s.page}` and type(ev.value) == "table" then
 		local view = BY_ID[s.tab]
@@ -1370,8 +1530,8 @@ local function on_event(s, h, ev, cx)
 		look_at.change(s.look, h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "worker" then
 		BY_ID.agents.act(s.views.agents, h, "open", ev.value or "")
-	elseif ev.ev == "action" and ev.act == "file" then
-		BY_ID.subjects.file(s.views.subjects, h, ev.value or "")
+	elseif ev.ev == "action" and ev.act == "block" then
+		BY_ID.subjects.block(s.views.subjects, h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "sheet" then
 		sheet.act(s.sheet, h, ev.value or "")
 	elseif ev.ev == "action" and ev.act == "pop" then
@@ -1414,6 +1574,8 @@ end
 --- Keys type and move. None of them decides anything: any program can send keys to a pane.
 local function on_key(s, h, key): boolean
 	s.used_at = tern.now()
+	talk.here(s.sheet.talk, h)
+	s.hand = nil
 	if s.focus then
 		if key.name == "escape" then
 			h.stop_typing()
@@ -1438,6 +1600,8 @@ local function on_key(s, h, key): boolean
 		end
 		if key.name == "paste" and view.paste and view.paste(s.views[view.id], h, s.focus, key.text or "") then
 			return true
+		elseif key.name == "paste" and along.field(s, s.focus) and along.paste(h, "/along/attach", s.focus, key.text or "", { field = s.focus }) then
+			return true
 		end
 		local f = s.fields[s.focus] or field.new()
 		s.fields[s.focus] = f
@@ -1447,6 +1611,11 @@ local function on_key(s, h, key): boolean
 			return true
 		end
 		return false
+	end
+	-- Files that are dropped come like this too, wherever the cursor is.
+	local near = if key.name == "paste" and not s.pop then along.field(s) else nil
+	if near and along.paste(h, "/along/attach", near, key.text or "", { field = near }) then
+		return true
 	end
 	if s.sheet.thing then
 		sheet.key(s.sheet, h, key.name)
@@ -1509,7 +1678,7 @@ local function definition(first: string?)
 		init = function(cx, args, saved)
 			saved = if type(saved) == "table" then saved else {}
 			local s = {
-				pane = cx.pane,
+				pane = cx.pane, made_at = tern.now(),
 				pages = {},
 				kept = {},
 				tab = if BY_ID[saved.tab] then saved.tab else first or "today",
@@ -1520,7 +1689,7 @@ local function definition(first: string?)
 				posts = {},
 				talks = {},
 				wrote = {},
-				filled = {}, unsent = {},
+				filled = {}, unsent = {}, along = along.new(),
 				dirty = {},
 				line = line.new(),
 				leads = leads.new(),
@@ -1651,11 +1820,43 @@ function shell.define(visible)
 	end
 end
 
---- Some window began or stopped showing panes.
+--- Files that were dropped on a pane's edge, where Tern would open them beside it. They go where those go that land in its middle.
+function shell.dropped(pane: number, paths: { string })
+	local s = instances[pane]
+	if not s then
+		return
+	end
+	local escaped = {}
+	for i, path in paths do
+		escaped[i] = string.gsub(path, "[ \t\\'\"]", "\\%0")
+	end
+	local text = table.concat(escaped, " ")
+	s.used_at = tern.now()
+	local view = BY_ID[s.tab]
+	local near, several = along.field(s, s.focus)
+	if not near then
+		near, several = along.field(s)
+	end
+	if near then
+		along.paste(s.h, "/along/attach", near, text, { field = near })
+	elseif several or s.sheet.thing or not view.paste or not view.paste(s.views[view.id], s.h, nil, text) then
+		s.h.toast("info", if several then "Tap the field it belongs to first, then drop it again." else "Nothing here takes a file. Drop it on a talk.")
+	end
+	s.h.render()
+end
+
+--- Some window began or stopped showing panes. Whoever goes to a tab where one of them stands may have tapped Tern's notice, which does not say
+--- so: an answer that needs them opens there, once, unless they are at something. A pane they saw already opens nothing when it gets the
+--- keyboard: they come to write, or drop a picture there.
 function shell.windows_changed()
 	for pane, s in instances do
 		local seen = is_visible(pane)
 		if seen and not s.seen then
+			local id = s.notice
+			s.notice = nil
+			if id and not s.sheet.thing and not s.focus and not s.pop then
+				s.h.open_thing(id)
+			end
 			look(s, s.h)
 		end
 		s.seen = seen

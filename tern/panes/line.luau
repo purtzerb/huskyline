@@ -36,7 +36,12 @@ end
 
 function line.find(vs, h)
 	local text = h.typed("line")
-	if text == "" then
+	if text == "" and h.going("line") then
+		-- Pictures alone are nothing to look for.
+		h.stop_typing()
+		vs.text, vs.found, vs.problem = words.ONLY, nil, nil
+		return
+	elseif text == "" then
 		return
 	end
 	h.stop_typing()
@@ -64,10 +69,11 @@ function line.asks(vs, h): { any }
 	local nodes = {}
 	for _, ask in vs.asks do
 		table.insert(nodes, ui.node("card", { key = `ask-{ask.id}`, min = { w = 1 } }, { ui.node("row", { key = "in", gap = "sm", align = "start" }, {
-			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0 }, {
-				words.muted(if ask.title then `You, about “{ask.title}”: {ask.text}` else `You: {ask.text}`),
-				if ask.answer then h.said(ask.answer, true) elseif ask.lost then words.plain("The lead chat was closed before it read this.") else ui.node("shimmer", { key = "waits", text = "The lead has it" }),
-			}),
+			ui.node("col", { key = "text", gap = "xs", grow = 1, basis = 0 }, words.nodes(
+				words.muted(if ask.title then `You, about “{ask.title}”: {(words.sent(ask.text))}` else `You: {(words.sent(ask.text))}`),
+				h.sent((select(2, words.sent(ask.text)))),
+				if ask.answer then h.said(ask.answer, true) elseif ask.lost then words.plain("The lead chat was closed before it read this.") else ui.node("shimmer", { key = "waits", text = "The lead has it" })
+			)),
 			ui.button("", { key = "away", icon = "x", size = "sm", variant = "quiet", title = "Put away", busy = vs.busy[ask.id], actions = { click = h.tap("line", `away:{ask.id}`) } }),
 		}) }))
 	end
@@ -80,8 +86,8 @@ function line.results(vs, h): { any }?
 		return nil
 	end
 	local nodes = {}
-	local field = ui.node("row", { key = "find", role = "huskyline.stay", gap = "sm", align = "center" }, {
-		ui.node("col", { key = "in", grow = 1, basis = 0 }, { h.write("line", { key = "write", verb = "line", arg = "find:", placeholder = "Find something", aria = "Find something, or tell the lead", title = "Find", icon = "search" }) }),
+	local field = ui.node("row", { key = "find", role = "huskyline.stay", gap = "sm", align = "end" }, {
+		ui.node("col", { key = "in", grow = 1, basis = 0 }, { h.write("line", { key = "write", verb = "line", arg = "find:", along = true, placeholder = "Find something", aria = "Find something, or tell the lead", title = "Find", icon = "search" }) }),
 		ui.button("Close", { key = "close", icon = "x", variant = "quiet", actions = { click = "line=close:" } }),
 	})
 	if not vs.text then
@@ -90,9 +96,9 @@ function line.results(vs, h): { any }?
 	local found = vs.found
 	if vs.problem then
 		table.insert(nodes, words.plain(vs.problem))
-	elseif not found then
+	elseif not found and vs.text ~= words.ONLY then
 		table.insert(nodes, ui.node("shimmer", { key = "looking", text = "Looking…" }))
-	else
+	elseif found then
 		local function to(key: string, text: string, meta: string?, where: string)
 			return ui.node("card", { key = key, min = { w = 1 }, actions = { click = `line=go:{where}` } }, { ui.node("col", { gap = "xs" }, words.nodes(words.plain(text), if meta and meta ~= "" then words.muted(meta) else nil)) })
 		end
@@ -171,7 +177,7 @@ function line.tap(vs, h, arg: string)
 		line.find(vs, h)
 	elseif verb == "tell" and text then
 		-- What was looked for, whatever stands in the field by now.
-		h.type("line", text)
+		h.type("line", if text == words.ONLY then "" else text)
 		h.post("line", "/owner/tell", function(said)
 			-- The same words sent again, after no answer came, are the same message.
 			if not vs.sending or vs.sending.text ~= said then
@@ -185,7 +191,7 @@ function line.tap(vs, h, arg: string)
 		end)
 	elseif verb == "add" and text and not vs.busy.add then
 		vs.busy.add = true
-		h.ask("todoAdd", { area = id, text = text }, function(added, problem)
+		h.as_owner("/todos/add", { area = id, text = text, along = h.going("line") }, function(added, problem)
 			vs.busy.add = nil
 			if added then
 				done(vs, h, text)

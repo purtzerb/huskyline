@@ -4,11 +4,11 @@ import {appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile} from 'node:
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, test} from 'node:test';
-import {createAgents, plainName} from '../src/agents.mjs';
+import {agentState, createAgents, plainName} from '../src/agents.mjs';
 import {mask} from '../src/mask.mjs';
 import {openAgentsPane, PANE_URL} from '../src/pane.mjs';
 import {LEAD_FOLDER} from '../src/lead.mjs';
-import {agentsCheck, watchStuck} from '../src/routine-checks.mjs';
+import {agentsCheck, releasesCheck, watchStuck} from '../src/routine-checks.mjs';
 import {createRoutines} from '../src/routines.mjs';
 import {plainModel} from '../src/session.mjs';
 import {assignment, details, line, list, maker, RECENT_FAILED_MS} from '../web/agents.js';
@@ -276,6 +276,21 @@ test('a batch is stuck like an agent, unless an agent of its own is busy', async
   assert.equal((await make([said(28, 'Tested.')])).stuck, true);
   // Stopped in the middle of a command, which only the batch's own chat recorded.
   assert.equal((await make([calls(32, {a: 'bash'})], [receipt(31, 'Tester', 'aborted')])).stuck, true);
+});
+
+test('at night an agent asking or stuck and an ended release cannot wait, one that asks the owner can', async () => {
+  const agent = (id, more) => ({id, kind: 'agent', name: id, project: 'Walnut', goal: 'x', state: 'working', doing: 'x', lastAt: NOW, ...more});
+  const {events} = await agentsCheck(async () => ({agents: [agent('asks', {state: 'asked', question: 'Which?'}), agent('stuck', {stuck: true}), agent('owners', {state: 'waiting', question: 'Ok?'})]}))({now: NOW});
+  assert.deepEqual(events.filter(e => e.night).map(e => e.key.split(':')[1]), ['asks', 'stuck']);
+  const released = await releasesCheck(async () => [])({ended: [{key: 'r', kind: 'ota', what: 'production', shipped: true}]});
+  assert.equal(released.events[0].night, true);
+});
+
+test('an agent whose result reached the lead stays told when it has only answered a message since', () => {
+  const state = workedAt => ({turn: 'ended', report: 'Understood.', lastAt: NOW, workedAt, background: new Map(), unanswered: new Map(), approvals: new Map(), asks: new Map()});
+  const ended = {ok: true, at: NOW - 3_600_000};
+  const told = workedAt => Boolean(agentState(state(workedAt), {ended, parentOpen: true, now: NOW}).told);
+  assert.deepEqual([told(ended.at - 1000), told(NOW - 60_000)], [true, false], 'work done since is a new result');
 });
 
 test('a stuck agent wakes the lead by name within minutes, at night too, once for each time', async () => {
@@ -1019,4 +1034,28 @@ test('taken-over rules ignore reviewers, shared background, plain words, and kee
 
   // 5. Misspelt name throws instead of returning handled: true.
   await assert.rejects(() => agents.markHandled({id: 'NoSuchAgent', why: 'done'}), /No failed agent matches/);
+});
+
+test('the chats of leads of the last days are found, closed ones too', async () => {
+  const w = await world({subs: {}, batches: {pay: {brief: '# Todo\n- [ ] Pay\n', chat: [said(300, 'Done.')]}}, open: []});
+  const file = join(w.root, 'sessions/lead/2030_lead.jsonl');
+  await utimes(file, NOW / 1000 - 3600, NOW / 1000 - 3600);
+  assert.deepEqual([await w.agents.leadFiles(NOW - 2 * 3_600_000), await w.agents.leadFiles(NOW)], [[file], []]);
+});
+
+test('who works: open chats and their agents, and apart from them an open lead\'s agents it recorded as done', async () => {
+  const exit = minutes => ({type: 'custom', customType: 'session_exit', timestamp: at(minutes), data: {kind: 'normal'}});
+  const asks = {type: 'message', timestamp: at(52), message: {role: 'assistant', stopReason: 'toolUse', content: [{type: 'toolCall', id: 'q', name: 'write', arguments: {path: 'agent://Main', content: 'May I release?'}}]}};
+  const subs = {
+    Busy: {entries: [did(1, 'Building')]}, Done: {entries: [said(50, 'Done.'), exit(43)]}, Again: {entries: [said(50, 'Done.'), exit(43), did(20, 'Looking'), said(19, 'It is so.'), exit(12)]},
+    Resumed: {entries: [said(50, 'Done.'), exit(43), said(5, 'One more thing.')]}, Asked: {entries: [asks, said(50, 'I wait for the word.'), exit(43)]},
+    Silent: {entries: [said(50, 'Done.'), exit(43)]}, Broken: {entries: [said(90, 'No answer', 'error'), exit(80)]},
+  };
+  const batch = {brief: '# Todo\n- [ ] Pay\n', chat: [said(300, 'May I release?')]};
+  const w = await world({subs, lead: [...['Done', 'Again', 'Resumed', 'Asked'].map(name => receipt(49, name, 'done')), receipt(89, 'Broken', 'failed')], batches: {pay: batch}, open: ['lead', 'pay']});
+  const who = await w.agents.whoWorks();
+  const names = files => files.map(f => (f.file ?? f).split('/').at(-1)).sort();
+  assert.deepEqual([names(who.leads), names(who.live), names(who.ended)], [['2030_lead.jsonl'], ['2030_pay.jsonl', 'Asked.jsonl', 'Broken.jsonl', 'Busy.jsonl', 'Resumed.jsonl', 'Silent.jsonl'], ['Again.jsonl', 'Done.jsonl']]);
+  assert.deepEqual(who.folders.map(f => f.split('/').at(-1)).sort(), ['lead', 'pay']);
+  assert.equal(await (await world({subs, open: []})).agents.whoWorks(), null, 'without a lead nobody can say');
 });

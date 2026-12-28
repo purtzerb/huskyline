@@ -43,7 +43,7 @@ function rows.group(h, key: string, title: string, list: { any }, empty: string?
 	return ui.node("col", { key = key, gap = "md" }, nodes)
 end
 
---- One calm line for what is taken care of: the owner need not see or worry about it. A tap opens it, and then it says what each
+--- One calm line for what is taken care of: nobody has to look. A tap opens it, and then it says what each
 --- thing is and who is on it. `handled` is a list of `{ text, who }`.
 function rows.calm(h, line: string, handled: { { text: string, who: string? } })
 	if #handled == 0 then

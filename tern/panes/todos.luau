@@ -236,11 +236,23 @@ end
 --- Where the details of a todo are written, and what became of them.
 local function details(vs, h, key: string, below: string?): any
 	local mine = unsaved(vs, h, key)
+	-- What is chosen stands among the words, as they are lines of the list like any other.
+	local _, plus = h.beside(`details-{key}`, function(files)
+		local typed = h.typed(`details-{key}`)
+		for i, path in files do
+			files[i] = `File: {path}`
+		end
+		h.type(`details-{key}`, `{typed}{if typed ~= "" then "\n" else ""}{table.concat(files, "\n")}`)
+	end)
 	return ui.node("col", { key = "details", gap = "xs" }, words.nodes(
 		words.muted("Details"),
 		h.field(`details-{key}`, { placeholder = "What it should know, links, what you want. It goes along when it starts.", aria = "Details", lines = 12, below = below }),
+		h.sent(words.files(h.typed(`details-{key}`))),
 		if vs.other[key] and mine then words.plain(`Your list now says something else: “{vs.base[key]}”. Save puts yours in its place.`, "warning") else nil,
-		if mine then ui.button("Save", { key = "save", size = "sm", icon = "check", busy = vs.saving == key, actions = { click = h.tap("save", key) } }) else nil
+		ui.node("row", { key = "do", gap = "sm", align = "center" }, words.nodes(
+			plus,
+			if mine then ui.button("Save", { key = "save", size = "sm", icon = "check", busy = vs.saving == key, actions = { click = h.tap("save", key) } }) else nil
+		))
 	))
 end
 
@@ -422,7 +434,7 @@ function todos.view(vs, h): { any }
 		if list.problem then
 			table.insert(body, words.plain(list.problem, "error"))
 		end
-		table.insert(body, h.write(`add-{list.key}`, { key = "add", verb = "add", arg = list.key, placeholder = `Add to {list.area}`, title = "Add" }))
+		table.insert(body, h.write(`add-{list.key}`, { key = "add", verb = "add", arg = list.key, along = true, placeholder = `Add to {list.area}`, title = "Add" }))
 		local function part(key: string, title: string, cards)
 			if #cards > 0 and find ~= "" then
 				table.insert(body, ui.node("col", { key = key, gap = "sm" }, { ui.rule(`{title} · {#cards}`), table.unpack(cards) }))
@@ -520,7 +532,7 @@ end
 local function add(vs, h, key: string)
 	for _, list in vs.data do
 		if list.key == key then
-			h.post(`add-{key}`, "todoAdd", function(text)
+			h.post(`add-{key}`, "/todos/add", function(text)
 				return { area = list.area, text = text }
 			end, function(added)
 				h.toast("success", if added.number then `Added as number {added.number}` else "Added")

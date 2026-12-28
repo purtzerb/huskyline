@@ -28,7 +28,7 @@ const PHONES_OR_RELEASE = /\b(releases?|app update|store build|deploy(ment)?|bun
 /** Where the comparison of models runs its tries. */
 const BENCH_ROOMS = SETTINGS.modelBenchRooms && expand(SETTINGS.modelBenchRooms);
 /** A release runs, or a job that drives phones has its turn. */
-const phonesInUse = async () => (await runningReleases()).length > 0 || (await listQueue()).some(t => t.startedAt && t.apart === false);
+export const phonesInUse = async () => (await runningReleases()).length > 0 || (await listQueue()).some(t => t.startedAt && t.apart === false);
 /** How long before a batch's last activity its report to the lead may have arrived. */
 const REPORT_LEAD = 5 * 60_000;
 /** Finished work stays listed this long. */
@@ -119,7 +119,9 @@ export const agentState = (s, {ended, parentOpen, now}) => {
   // `told`: the parent's own conversation recorded how it ended, so it knows.
   if (latest && !latest.ok) return {...failed(latest.status === 'failed' ? shown(s.report) || 'It failed' : 'It was stopped'), told: true};
   if (s.turn === 'error') return failed('It stopped on an error');
-  if (s.turn === 'ended' || latest) return {state: 'finished', doing: shown(s.report) || 'Done', ...(latest && {told: true})};
+  // Also when it has only answered a message since its result was delivered there.
+  const delivered = latest || (ended?.ok && s.workedAt <= ended.at + 5000);
+  if (s.turn === 'ended' || latest) return {state: 'finished', doing: shown(s.report) || 'Done', ...(delivered && {told: true})};
   if (s.exited || !parentOpen) return failed('Its chat closed before it finished');
   // One that only waits for the lead's answer has asked for it, which is told apart.
   const stuck = standsStill(s, {now}) && !(s.askedLead && s.unanswered.size && !s.waitsForWork) && !waitsForLead(s);
@@ -344,11 +346,14 @@ const sessionHead = async file => {
 };
 
 /** Subagent transcripts lie in a folder named after their session, theirs in turn under it. */
-const subFiles = async folder => {
-  const entries = await readdir(folder, {withFileTypes: true}).catch(() => []);
+const subFiles = async (folder, strict = false) => {
+  const entries = await readdir(folder, {withFileTypes: true}).catch(error => {
+    if (strict) throw error;
+    return [];
+  });
   const found = await Promise.all(entries.map(async e => {
     const path = join(folder, e.name);
-    if (e.isDirectory()) return e.name === 'local' || e.name === 'blobs' ? [] : subFiles(path);
+    if (e.isDirectory()) return e.name === 'local' || e.name === 'blobs' ? [] : subFiles(path, strict);
     return e.name.endsWith('.jsonl') && e.name !== 'changes.jsonl' && !e.name.startsWith('__') ? [path] : [];
   }));
   return found.flat();
@@ -415,6 +420,11 @@ export const createAgents = ({
   const closed = new Map();
   /** What can be read in the view, by the id shown in the list. */
   let known = new Map();
+  /**
+   * Of an open lead's agents, those that are done: the conversation, and when it ended. Whoever started one has recorded so, omp has
+   * closed its session after its last words, and no question of its to the lead is open. Written to again, it is none of these.
+   */
+  let endedFiles = new Map();
 
   const read = async file => {
     let reader = readers.get(file);
@@ -465,6 +475,7 @@ export const createAgents = ({
     /** Ends of batches that an open lead's own conversation holds, by batch name or chat id, and when. */
     const toldLead = new Map();
     let leadOpen = false;
+    const ended = new Map();
 
     for (const session of leads) {
       if (!open.has(session.id)) {
@@ -487,18 +498,18 @@ export const createAgents = ({
       const files = await subFiles(session.file.slice(0, -'.jsonl'.length));
       const subs = (await Promise.all(files.map(async file => {
         const sub = await read(file);
-        return sub.state.id && {reader: sub, s: sub.state, ref: basename(file, '.jsonl')};
+        return sub.state.id && {reader: sub, s: sub.state, ref: basename(file, '.jsonl'), file};
       }))).filter(Boolean);
       // An agent's own agents are recorded by it, not by the lead.
       const byRef = new Map(subs.map(x => [x.ref, x.s]));
-      const rows = subs.map(({reader: sub, s, ref}) => {
+      const rows = subs.map(({reader: sub, s, ref, file}) => {
         const boss = bossOf(ref, byRef, parent);
         const label = boss.labelOf.get(ref) ?? boss.labels.findLast(l => s.task.includes(l.body))?.title ?? '';
         const name = plainName(ref);
         found.set(s.id, {reader: sub, chat: session.id, name, ref});
         counted.push(s);
         return {
-          s, ref,
+          s, ref, file, recorded: boss.ended.get(ref),
           row: {
             id: s.id, kind: 'agent', chat: session.id, ...(!isMain(its) && {lead: its.id}), ref, name, goal: shown(label || s.task),
             project: projectOf(all, [name, label], `${s.task}\n${s.context}`),
@@ -523,6 +534,7 @@ export const createAgents = ({
         if (r.row.state === 'failed' && takenOver(r, rows, parent.sent)) r.row.takenOver = true;
       }
       agents.push(...rows.map(r => r.row));
+      for (const {file, s, recorded} of rows) if (recorded?.ok && s.exited && s.turn === 'ended' && !s.askedLead) ended.set(file, s.lastAt);
     }
 
     // A batch that waits on the owner is listed whoever started it.
@@ -580,6 +592,7 @@ export const createAgents = ({
     }
 
     known = found;
+    endedFiles = ended;
     const handled = await loadHandled();
     const isHandled = a => {
       const entry = handled[a.id] ?? (a.ref ? handled[a.ref] : null);
@@ -606,6 +619,38 @@ export const createAgents = ({
 
   return {
     list,
+    /** The files of the lead chats somebody wrote in since then, open or not. */
+    leadFiles: async since => {
+      const leads = new Set(leadChats().map(l => l.folder));
+      const files = (await mainSessions()).filter(s => leads.has(s.cwd)).map(s => s.file);
+      const dates = await Promise.all(files.map(f => stat(f).then(i => i.mtimeMs)));
+      return files.filter((_, i) => dates[i] >= since);
+    },
+    /**
+     * The conversations of omp by who may still want what they name: `live` ones, those of `leads`, and those of agents that have `ended`
+     * by the record of whoever started them. Any other counts as live. `folders` are where the open chats sit. Null while no lead chat is
+     * open. Unlike the list, which leaves out what it cannot read, this throws.
+     */
+    whoWorks: async () => {
+      if (!(await list({all: true})).leadOpen) return null;
+      const who = {live: [], leads: [], ended: [], folders: []};
+      const files = (await Promise.all((await readdir(sessions, {withFileTypes: true})).filter(e => e.isDirectory()).map(async e =>
+        (await readdir(join(sessions, e.name))).filter(n => n.endsWith('.jsonl')).map(n => join(sessions, e.name, n))))).flat();
+      const idOf = file => basename(file, '.jsonl').split('_').at(-1);
+      const open = await held(files.map(idOf));
+      const leads = new Set(leadChats().map(l => l.folder));
+      for (const file of files.filter(f => open.has(idOf(f)))) {
+        const {cwd} = await sessionHead(file);
+        who.folders.push(cwd);
+        who[leads.has(cwd) ? 'leads' : 'live'].push(file);
+        const below = file.slice(0, -'.jsonl'.length);
+        for (const sub of existsSync(below) ? await subFiles(below, true) : []) {
+          if (endedFiles.has(sub)) who.ended.push({file: sub, at: endedFiles.get(sub)});
+          else who.live.push(sub);
+        }
+      }
+      return who;
+    },
     /** The files whose conversations are in memory. */
     holding: () => [...readers.keys()],
     /** The conversation from line `since` on; all of it again when `generation` no longer matches. */

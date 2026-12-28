@@ -141,10 +141,10 @@ export default function (pi: ExtensionAPI) {
 			return { block: true, reason: "The main lead's rules and map are its own to change. Tell it what belongs there; your own additions go through `huskyline leadSet`." };
 		if (event.toolName !== "task") return;
 		type Task = { model?: string; task?: string; assignment?: string; prompt?: string };
-		const input = event.input as Task & { tasks?: Task[] };
+		const input = event.input as Task & { context?: string; tasks?: Task[] };
 		const tasks = input.tasks ?? [input];
 		// A list that cannot be asked must never stop all work.
-		const may = await ask("workMay", { from: ctx.sessionManager.getSessionId(), models: tasks.map(t => t.model ?? ""), texts: tasks.map(t => t.task ?? t.assignment ?? t.prompt ?? "") }, 20_000).catch(() => null);
+		const may = await ask("workMay", { from: ctx.sessionManager.getSessionId(), models: tasks.map(t => t.model ?? ""), context: input.context ?? "", texts: tasks.map(t => t.task ?? t.assignment ?? t.prompt ?? "") }, 20_000).catch(() => null);
 		if (may?.wait) return { block: true, reason: may.wait };
 		// Which model the plans and the past jobs speak for. The lead overrules it with a reason in the order.
 		const call = event.input as { i?: string; context?: string; model?: string; task?: string; name?: string; tasks?: { model?: string; task?: string; name?: string }[] };

@@ -11,6 +11,35 @@ function words.trim(text: string?): string
 	return string.match(text or "", "^%s*(.-)%s*$") or ""
 end
 
+--- What was said, and the files that went along with it, which the server keeps below the words (src/sent-along.mjs).
+words.ONLY = "Look at what I sent along."
+
+--- The files that are named in a text, each on a line of its own.
+function words.files(text: string): { string }
+	local files = {}
+	for path in string.gmatch(`\n{text}`, "\nFile: (/[^\n]*/chat%-pictures/%x+[^/\n]*)") do
+		table.insert(files, path)
+	end
+	return files
+end
+
+function words.sent(text: string?): (string, { string })
+	local all = text or ""
+	local from, to = string.find(all, "\n?%[Sent along[^%]\n]*%]\n")
+	if not from then
+		return all, {}
+	end
+	local files = words.files(string.sub(all, to))
+	local own = string.sub(all, 1, from - 1)
+	return if own == words.ONLY and #files > 0 then "" else own, files
+end
+
+--- Whether this is what they sent, by its words alone.
+function words.has(said: string, text: string): boolean
+	local own = words.sent(said)
+	return own == words.sent(text) or (own == "" and text == words.ONLY)
+end
+
 --- The time of day in milliseconds. It goes on while the Mac or the phone sleeps, which `tern.now()` does not.
 function words.now(): number
 	return os.time() * 1000
@@ -44,6 +73,12 @@ function words.when(ms: number): string
 	local now = os.date("*t")
 	local clock = words.clock(ms)
 	return if at.yday == now.yday and at.year == now.year then `today {clock}` else `{os.date("%a, %b", ms // 1000)} {at.day}, {clock}`
+end
+
+--- A time on this clock that is written "2027-01-04T08:00:00", in milliseconds.
+function words.at(text: string): number?
+	local y, m, d, hour, min, sec = string.match(text, "^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)$")
+	return if y then os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = tonumber(hour), min = tonumber(min), sec = tonumber(sec) }) * 1000 else nil
 end
 
 function words.day(iso: string): string
@@ -128,6 +163,27 @@ end
 function words.markdown(text: string): any
 	local s = string.gsub(text, "!%[", "!\\[")
 	return ui.md((string.gsub(s, "<([Ii][Mm][Gg]%f[%s/>])", "&lt;%1")), { run = false })
+end
+
+--- Of a talk only its end is read, so each new message would take one away at the top, and all that is drawn would move up under whoever
+--- reads there. What was there stays: `new` gets those of `old` that came before it, and the answer is how many. `most` is all there may be.
+function words.kept(old: { any }?, new: { any }, most: number): number
+	local first = new[1] and new[1].id
+	for i, one in if first then old or {} else {} do
+		if one.id == first then
+			local n = math.min(i - 1, math.max(0, most - #new))
+			for k = 1, n do
+				table.insert(new, k, (old :: any)[i - 1 - n + k])
+			end
+			return n
+		end
+	end
+	return 0
+end
+
+--- In one line of a card the stars and backticks of Markdown would stand there as they are.
+function words.unmarked(text: string): string
+	return (string.gsub(string.gsub(text, "%*%*", ""), "`", ""))
 end
 
 return words

@@ -265,14 +265,14 @@ test('what the lead did with a wake, and what it cost, is kept with it', async t
 });
 
 test('in quiet hours only urgent things wake the lead; the rest follows afterwards', async t => {
-  const w = world(t, at('22:00'));
+  const w = world(t, at('23:00'));
   await w.engine.tick();
   w.events.agents = [{key: 'a', text: 'An agent failed'}];
-  await w.through(at('23:00'));
+  await w.through(at('23:30'));
   assert.equal(w.sent.length, 0);
   assert.ok((await w.view()).timeline.some(e => e.why === 'quiet hours'));
   w.events.crashes = [{key: 'c', text: 'The app crashes on launch', urgent: true}];
-  await w.through(at('23:40'));
+  await w.through(at('00:10', '2027-01-05'));
   assert.equal(w.sent.length, 1);
   assert.match(w.sent[0].text, /crashes on launch/);
   w.events.agents.push({key: 'b', text: 'Another agent failed'});

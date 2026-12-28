@@ -1,51 +1,15 @@
-import {fork} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {createBeside, NotAnswered} from './beside.mjs';
 import {KINDS_READ} from './evidence.mjs';
 
 /** Above this load the look waits. */
 const BUSY = 40;
-/** One that ends before it ever answered is broken: only after this a new one is tried. */
-const PAUSE = 60_000;
-const ENDED = 'The program that looks at the code ended';
 
-/** One program beside the server. What was asked while it ended is asked once more of a new one. */
+/** What was asked while the program ended is asked once more of a new one: it only reads. */
 const helper = role => {
-  let child = null;
-  let n = 0;
-  let not = 0;
-  const open = new Map();
-  const start = () => {
-    const started = fork(fileURLToPath(new URL('./way-helper.mjs', import.meta.url)), [role], {stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: ['--no-warnings']});
-    let answered = false;
-    const over = () => {
-      if (child !== started) return;
-      child = null;
-      if (!answered) not = Date.now() + PAUSE;
-      const lost = [...open.values()];
-      open.clear();
-      for (const {fail} of lost) fail(new Error(ENDED));
-    };
-    started.on('exit', over).on('error', over).on('message', ({id, value, error}) => {
-      answered = true;
-      const {done, fail} = open.get(id) ?? {};
-      open.delete(id);
-      if (error === undefined) done?.(value);
-      else fail?.(new Error(error));
-    });
-    // It ends with the server, and does not keep it.
-    started.unref();
-    started.channel.unref();
-    return started;
-  };
-  const once = message => new Promise((done, fail) => {
-    if (!child && Date.now() < not) throw new Error('The program that looks at the code does not start');
-    const id = ++n;
-    open.set(id, {done, fail});
-    (child ??= start()).send({id, ...message}, error => error && open.delete(id) && fail(new Error(ENDED)));
-  });
-  return message => once(message).catch(error => {
-    if (error.message !== ENDED) throw error;
-    return once(message);
+  const ask = createBeside('./way-helper.mjs', [role]);
+  return message => ask(message).catch(error => {
+    if (!(error instanceof NotAnswered)) throw error;
+    return ask(message);
   });
 };
 

@@ -94,7 +94,7 @@ test('a yes to an approval can be taken back at any time; the lead hears of it o
   await assert.rejects(needs.undo({id: other.id}), /holds no Yes/);
 });
 
-test('a batch is one message; an approval in it only means ready, and what needs its own answer is left', async t => {
+test('a batch is one message; an approval and what needs its own answer are left', async t => {
   const {needs, later, sent} = setup(t);
   const approval = await needs.add(APPROVAL);
   const sound = await needs.add(QUESTION);
@@ -102,14 +102,13 @@ test('a batch is one message; an approval in it only means ready, and what needs
   const moved = await needs.add({...QUESTION, question: 'Changed since?'});
   await needs.add({...QUESTION, question: 'Changed since?', choices: ['Yes', 'No'], recommended: undefined});
   const result = await needs.batch({items: [approval, sound, own, moved].map(({id}) => ({id, version: 1})), action: 'accept', words: 'go on', submission: 'b1'});
-  assert.deepEqual([result.done, ids(result.failed)], [[approval.id, sound.id], [own.id, moved.id]]);
+  assert.deepEqual([result.done, ids(result.failed)], [[sound.id], [approval.id, own.id, moved.id]]);
   await needs.tick();
   assert.equal(sent.length, 0, 'held while Undo works');
   await later();
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /accepted 2 items\./);
+  assert.match(sent[0], /accepted 1 item\./);
   assert.match(sent[0], /Chosen: "Off"\./);
-  assert.match(sent[0], /This is not permission to deploy\. Ask Kim to confirm in this chat\./);
 });
 
 test('an accepted to-do reaches the lead with its full text, shows as being worked on, then done', async t => {
@@ -132,7 +131,7 @@ test('the lead is told what he saw: what was changed after he accepted it is no 
   const todo = await needs.add({...TODO, key: 'cleanup', question: 'Remove the OLD script'});
   const approval = await needs.add(APPROVAL);
   await needs.answer({id: todo.id, version: 1, choice: 'Accept', submission: 's1', undoable: true});
-  await needs.batch({items: [{id: approval.id, version: 1}], action: 'accept', submission: 'b1'});
+  await needs.answer({id: approval.id, version: 1, choice: 'Yes', submission: 'b1', undoable: true});
   await needs.add({...TODO, key: 'cleanup', question: 'Delete the NEW folder', again: true});
   await needs.add({...APPROVAL, covers: {...APPROVAL.covers, commit: 'NEW2'}});
   await later();
@@ -150,7 +149,7 @@ test('bringing back a rejected item drops what was not yet told, and never holds
   const sent = [];
   const needs = createNeeds({folder, now: () => clock.now, lead: {send: async text => !closed && sent.push(text), check: async () => 'taken'}, notify: async () => {}});
   const {id} = await needs.add(APPROVAL);
-  const accept = submission => needs.batch({items: [{id, version: 1}], action: 'accept', submission});
+  const accept = submission => needs.answer({id, version: 1, choice: 'Yes', submission, undoable: true});
   await needs.answer({id, version: 1, choice: 'Yes', submission: 's1'});
   await needs.answer({id, version: 1, reject: true, submission: 'r1'});
   await needs.undo({id});
@@ -166,7 +165,7 @@ test('bringing back a rejected item drops what was not yet told, and never holds
   await needs.tick();
   await needs.tick();
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /accepted 1 item/);
+  assert.match(sent[0], /May the API go to production\?/);
   assert.equal((await needs.list()).undelivered, 0);
 });
 

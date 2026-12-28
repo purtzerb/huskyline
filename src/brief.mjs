@@ -165,7 +165,17 @@ const usage = async () => {
 const failed = error => [{text: 'Could not be read', meta: cut(error.message, 160), tone: 'warn'}];
 
 /** Everything worth knowing before the first prompt of the day. It only reads, and asks no AI. `problems` gives the rows about production; without `fetch` the repos stay as they were last fetched. */
-export const makeBrief = async ({areas, work, todos, tidied, problems, hours = 24, fetch = true}) => {
+/** What the disk holds, in one line: free, what agents take, and what went in the last day. */
+export const diskLine = (limits, round) => {
+  const builds = (round?.lately ?? []).reduce((n, r) => n + r.builds, 0);
+  return {
+    text: `Disk: ${limits.free === null ? '' : `${Math.round(limits.free)} GB free; `}agents take up to ${Math.round(limits.agents)} GB, their test phones ${Math.round(limits.phones)}, caches ${Math.round(limits.caches)}`,
+    meta: builds ? `Packages and builds of finished agents went in ${count(builds, 'folder')} in the last day` : 'Nothing of finished agents had to go in the last day',
+    tone: limits.short ? 'warn' : undefined,
+  };
+};
+
+export const makeBrief = async ({areas, work, todos, tidied, shares, round, problems, hours = 24, fetch = true}) => {
   const since = Date.now() - hours * 3_600_000;
   const watched = areas.flatMap(a => (a.branches ?? []).map(b => ({...b, area: a.name})));
   // What could not be read is named, so that a caller never takes its absence for nothing.
@@ -243,6 +253,7 @@ export const makeBrief = async ({areas, work, todos, tidied, problems, hours = 2
       {
         title: 'Tidy up when you have a minute',
         items: [
+          ...(shares ? [diskLine(shares, round)] : []),
           ...(tidied ? [{
             text: `Cleanup ran ${ago(tidied.at)}`,
             meta: [`Removed ${tidied.copies.length} merged code ${tidied.copies.length === 1 ? 'copy' : 'copies'} and ${count(tidied.testRuns, 'old test run')}, archived ${count(tidied.chats.length, 'chat')}`, ...tidied.problems.map(p => cut(p, 120))].join(' · '),

@@ -47,7 +47,7 @@ test('every button and view of the pane goes through the real server', {timeout:
   writeFileSync(join(data, 'night.json'), JSON.stringify({handled: {}, nights: {[night]: {jobs: [job('a')], proposedAt: 5}, [yesterday]: {jobs: [job('b')], proposedAt: 4, startedAt: 4}}}));
   const port = String(await freePort());
   const env = {
-    PATH: process.env.PATH, HOME: home, USER: 'kim', LANG: 'en_US.UTF-8', HUSKYLINE_PORT: port, HUSKYLINE_TAPPER: process.execPath, HUSKYLINE_DATA: data, HUSKYLINE_CONFIG: join(home, 'config.json'),
+    PATH: process.env.PATH, HOME: home, USER: 'kim', HUSKYLINE_ENDS_WITH: process.env.HUSKYLINE_ENDS_WITH, LANG: 'en_US.UTF-8', HUSKYLINE_PORT: port, HUSKYLINE_TAPPER: process.execPath, HUSKYLINE_DATA: data, HUSKYLINE_CONFIG: join(home, 'config.json'),
     HUSKYLINE_TASKS: join(home, 'tasks'), HUSKYLINE_LEAD: join(home, 'lead'), HUSKYLINE_TERN: join(home, 'tern'),
   };
   const chats = join(home, '.claude/projects/walnut');
@@ -128,6 +128,11 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/requests/project', {id: wish, project: 'ORB'});
   await press('/requests/back', {id: wish, text: 'Rounder'});
 
+  // What goes along. No program is asked here who taps, so nobody is taken for the pane; `along.test.mjs` presses them for real.
+  await press('/along/look', {field: 'request-new', pane: 1});
+  await press('/along/open', {id: picture}, /That file is gone/);
+  for (const name of ['attach', 'pick', 'leave', 'take', 'back']) await press(`/along/${name}`, {field: 'request-new', pane: 1, text: picture, id: 'x'}, /Only the pane itself/);
+
   // Ideas
   const idea = (await press('/ideas/add', {text: 'A map of quiet walks', projects: ['Walnut']})).id;
   const other = (await press('/ideas/add', {text: 'A bench under the oak'})).id;
@@ -136,6 +141,8 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/ideas/love', {id: idea, on: true});
   await press('/ideas/more', {id: idea});
   await press('/ideas/projects', {id: idea, projects: ['Walnut', 'ORB']});
+  await press('/ideas/done', {id: other});
+  await press('/ideas/back', {id: other});
   await press('/ideas/no', {id: other});
   await press('/ideas/reason', {id: other, text: 'Too much work'});
   await press('/ideas/back', {id: other});
@@ -151,6 +158,7 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/ideas/yes', {id: idea, text: 'All of it at once'});
   await press('/ideas/spark', {id: idea, text: 'A bench at each quiet spot'});
   await press('/ideas/spark', {id: idea, offered: 't-000000'}, /not there any more/);
+  assert.equal((await press('/ideas/subject', {id: idea})).subject, 'subject:a-map-of-quiet-walks');
   await press('/ideas/stop', {id: idea});
   await press('/ideas/yes', {id: idea});
   await press('/ideas/correct', {text: 'I like benches'});
@@ -161,9 +169,15 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('ideaSay', {id: idea, text: 'x'}, /Only the lead chat/);
 
   // What to look at
-  const shown = await press('show', {file: picture, title: 'The garden', request: wish});
+  const shown = await press('show', {file: picture, title: 'The garden', request: wish, nothing: 'only to see'});
   await press('/owner/shows');
   assert.match((await press('/owner/show-look', {id: shown.id})).at, new RegExp(`^${base}/look/${shown.id}/[0-9a-f]{32}$`));
+  // The same button on what asks something: a Go is a request at once, and gone again with Undo.
+  const asks = await ask('show', {file: picture, title: 'A fence', project: 'Walnut', ask: 'Mend the fence?', go: 'Two planks are cut.'});
+  await press('/owner/show-answer', {id: asks.value.id, how: 'go', message: 'abcdef012340'});
+  await press('/owner/show-unanswer', {id: asks.value.id, message: 'abcdef012340'});
+  await press('/owner/show-answer', {id: asks.value.id, how: 'hold', message: 'abcdef012341'});
+  await press('/owner/show-wake', {id: asks.value.id});
   await press('/owner/show-judge', {id: shown.id, how: 'good', message: 'abcdef012345'});
   const under = async () => (await press('/owner/shows')).shows.find(s => s.id === shown.id).gone;
   assert.equal(await under(), 'good');
@@ -185,12 +199,14 @@ test('every button and view of the pane goes through the real server', {timeout:
     await press('/owner/talk-seen', {id: thing, at: Date.now()});
   }
   const {id: garden} = await press('/owner/subject-add', {name: 'The garden'});
-  assert.equal((await press('/owner/subjects')).subjects[0].name, 'The garden');
+  assert.equal((await press('/owner/subjects')).subjects.at(-1).name, 'The garden');
+  assert.deepEqual((await press('/owner/subject', {id: garden})).blocks, []);
   assert.equal((await press('/owner/talk', {id: garden})).title, 'The garden');
   await press('/owner/talk', {id: 'request:r-ffffff'}, /There is no request:r-ffffff/);
-  assert.deepEqual((await press('/owner/talk-list')).talks.map(t => t.id).sort(), [`show:${shown.id}`, 'todo:Walnut|Water the garden']);
+  assert.deepEqual((await press('/owner/talk-list')).talks.map(t => t.id).sort(), [...[`show:${asks.value.id}`, `show:${shown.id}`].sort(), 'subject:a-map-of-quiet-walks', 'todo:Walnut|Water the garden']);
   await press('thingSay', {id: `idea:${idea}`, text: 'x'}, /Only the lead chat/);
   await press('/owner/seen', {at: Date.now(), problems: []});
+  await press('/owner/out-seen', {at: Date.now()});
   await press('/owner/away', {id: '0123456789ab'});
   await press('/owner/decisions');
 
@@ -214,7 +230,8 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/routines/cancel', {id: reminder.id});
   await press('/routines/fix', {id: 'gone'}, /nothing here/);
   await press('/trust/set', {project: 'Walnut', level: 'prepare'});
-  await press('/trust/undo', {project: 'Walnut'});
+  // Back to "ask" is more freedom, and nobody here has a phone or a finger.
+  await press('/trust/undo', {project: 'Walnut'}, /without asking you/);
   await press('/trust/preference-undo', {id: noted.wish.id});
 
   // The first hour
@@ -231,9 +248,6 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('/night/start', {night, keys: ['a'], proposed: 5});
   const [piece] = readdirSync(data).filter(f => /^work.*\.json$/.test(f)).flatMap(f => readFileSync(join(data, f), 'utf8').match(/\bw-[0-9a-f]{6}\b/) ?? []);
   await press('workOne', {id: piece});
-  await press('/night/keep', {id: 'gone'}, /work list/);
-  await press('/night/drop', {id: 'gone'}, /work list/);
-  await press('/night/back', {id: 'gone'});
   await press('/night/useup', {maker: 'Grok', until: 'Monday'}, NOBODY);
   await press('/ready/list');
   await press('/ready/seen', {keys: ['call:x']});
@@ -246,6 +260,7 @@ test('every button and view of the pane goes through the real server', {timeout:
   await press('todoDetails', {area: 'Walnut', line: fence.line, raw: fence.raw, done: true, details: {before: fence.details, after: 'It fell'}});
   await press('todoDone', {area: 'Walnut', line: water.line, raw: water.raw, done: false});
   await press('todoAdd', {area: 'Walnut', text: 'Paint the door'});
+  await press('/todos/add', {area: 'Walnut', text: 'Oil the hinge'});
   await press('todoAdd', {area: 'Husky', text: 'A small fault'});
   assert.match(readFileSync(join(home, 'own.txt'), 'utf8'), /TODO[\s\S]*A small fault/, 'the tool has a list of its own, made with its first todo');
   assert.deepEqual((await press('todos')).map(l => l.area), ['Walnut', 'Huskyline']);
@@ -272,7 +287,7 @@ test('every button and view of the pane goes through the real server', {timeout:
   const asked = [...code.matchAll(/h\.ask\("(\w+)"|rows\.run\(vs, h, [^,]+, "(\w+)"|change\(vs, h, [^,]+, "(\w+)"/g)].map(m => m[1] ?? m[2] ?? m[3]);
   assert.ok(asked.length > 40, 'what the pane asks for is found');
   assert.deepEqual([...new Set(asked)].filter(n => !pressed.has(n)), [], 'every view and command of the pane has a step here');
-  const paths = [...code.matchAll(/["`](\/(?:owner|needs|requests|ideas|machine|routines|trust|first|night|ready)\/[\w-]+)["`]/g)].map(m => m[1]);
+  const paths = [...code.matchAll(/["`](\/(?:owner|needs|requests|ideas|along|todos|machine|routines|trust|first|night|ready)\/[\w-]+)["`]/g)].map(m => m[1]);
   assert.ok(paths.length > 25);
   assert.deepEqual([...new Set(paths)].filter(p => !buttons.includes(p)), [], 'the pane presses nothing the server does not have');
   // Said to nobody, as what runs behind a tap goes on alone.

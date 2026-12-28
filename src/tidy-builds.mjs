@@ -8,6 +8,12 @@ const IDLE_FOR = 2 * 86_400_000;
 /** In GB. */
 const TIGHT = 20;
 
+const APP_BUILD = /\/android\/(?:.+\/)?build\/(?:intermediates|generated)$|\/android\/app\/\.cxx$/;
+/** What only Xcode names so, in a DerivedData folder. Its products and logs lie beside them. */
+const XCODE = new Set(['ModuleCache.noindex', 'Index.noindex', 'Intermediates.noindex']);
+/** What a build of an app makes on the way. Beside it lie the finished app, test results and reports, so a build folder never goes whole. */
+export const onTheWay = path => XCODE.has(basename(path)) || APP_BUILD.test(path);
+
 const JEST = /^jest_\w+$/;
 /** What a folder has beside it when installing or building makes it again. `beside` is all that lies next to it. */
 const madeAgain = (path, beside) => {
@@ -16,9 +22,7 @@ const madeAgain = (path, beside) => {
   if (name === 'target') return beside.has('Cargo.toml');
   if (JEST.test(name)) return true;
   const parent = basename(dirname(path));
-  const forAndroid = parent === 'android' || (parent === 'app' && basename(dirname(dirname(path))) === 'android');
-  if (name === 'build') return parent === 'ios' || forAndroid;
-  return (name === '.gradle' || name === '.cxx') && forAndroid;
+  return onTheWay(path) || (name === '.gradle' && (parent === 'android' || (parent === 'app' && basename(dirname(dirname(path))) === 'android')));
 };
 
 const changedAt = path => stat(path).then(s => Math.max(s.mtimeMs, s.ctimeMs), () => 0);
@@ -46,19 +50,20 @@ const look = async folder => {
   return found;
 };
 
-/** Packages somebody works on in place: a git repo of its own in there has commits that installing does not bring back. */
-const holdsRepo = async path => {
-  if (basename(path) !== 'node_modules') return false;
-  const names = await readdir(path);
-  const scoped = await Promise.all(names.filter(n => n.startsWith('@')).map(async n => (await readdir(join(path, n)).catch(() => [])).map(inner => join(n, inner))));
-  const repos = await Promise.all([...names, ...scoped.flat()].map(n => stat(join(path, n, '.git')).then(() => true, () => false)));
-  return repos.includes(true);
+const RESULTS = ['*.apk', '*.aab', '*.ipa', '*.app', '*.dmg', '*.xcresult', '*.xcarchive', '*.dSYM', 'mapping.txt', 'reports', '*[tT]est-results', '.env*'];
+const firstIn = async (paths, names) => (await run('/usr/bin/find', [...paths, '(', ...names.flatMap(n => ['-o', '-name', n]).slice(1), ')', '-print', '-quit'], {timeout: 300_000})).trim();
+/** The first finished app, test result or settings file in these folders, or ''. Packages come with such files, and with them again; in `.next` a page can have such a name. */
+export const resultIn = async paths => {
+  const builds = paths.filter(p => !['node_modules', 'Pods', '.next'].includes(basename(p)));
+  return builds.length ? firstIn(builds, RESULTS) : '';
 };
-
-/** What git keeps is not made again by a build, whatever its name. Outside a repo git keeps nothing. */
-const inGit = async path => {
-  const inside = await git(dirname(path), ['rev-parse', '--is-inside-work-tree'], {allowFailure: true});
-  return inside.trim() === 'true' && (await git(dirname(path), ['ls-files', '--', basename(path)])) !== '';
+/** Something in it that no tool brings back: a repo somebody works on in place, files git keeps or has not been told to ignore, or a result. */
+export const holdsMore = async path => {
+  const kept = await git(dirname(path), ['ls-files', '--cached', '--others', '--exclude-standard', '--', basename(path)]).catch(error => {
+    if (/not a git repository/.test(error.message)) return '';
+    throw error;
+  });
+  return Boolean(kept || (await firstIn([path], ['.git'])) || (await resultIn([path])));
 };
 
 /** The names in `.keep`, whichever name of the folder it was written under. */
@@ -130,7 +135,7 @@ export const clearBuilds = async ({roots, open = openNow, free = diskFree, now =
         return done;
       }
       try {
-        if ((await inGit(path)) || (await holdsRepo(path))) continue;
+        if (await holdsMore(path)) continue;
         if (!dry) await remove(path);
         done.removed.push(path);
       } catch (error) {

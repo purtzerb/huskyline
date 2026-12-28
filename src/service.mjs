@@ -71,17 +71,23 @@ export const ensure = async ({folder = DATA_DIR, state = serverState, start = sp
 };
 
 const until = async (wanted, what) => {
-  for (let i = 0; i < 50; i++) {
+  // By the clock: one look alone can take three seconds, and by number the command once hung for minutes.
+  const end = Date.now() + 20_000;
+  while (Date.now() < end) {
     if ((await serverState()) === wanted) return;
     await new Promise(r => setTimeout(r, 100));
   }
   throw new Error(what);
 };
 
+export const untilUp = what => until('up', what);
+
 /** For a person who asks: starts it now, whatever happened before. */
 export const startServer = async () => {
   if ((await serverState()) === 'up') {
     const {data} = await fetch(`${BASE_URL}/api/version`, {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}', signal: AbortSignal.timeout(3000)}).then(r => r.json()).catch(() => ({}));
+    // The made-up projects answer in its place for as long as they are there (sample.mjs).
+    if (data === join(DATA_DIR, 'sample')) return;
     if (data && data !== DATA_DIR) throw new Error(`Port ${PORT} belongs to another Huskyline, perhaps one of another user of this Mac. Stop that one first, or set HUSKYLINE_PORT to another number`);
     return;
   }

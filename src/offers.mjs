@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {basename, join} from 'node:path';
 import {createInterface} from 'node:readline';
+import {mask} from './mask.mjs';
 import {openBudget} from './budget.mjs';
 import {askModel, privateFolder} from './claude.mjs';
 import {createLogins, withDatabase} from './data-logins.mjs';
@@ -61,7 +62,7 @@ export const askProgram = ({command: [program, ...args], tool, sql, arguments: g
       send({id: 2, method: 'tools/call', params: {name: tool, arguments: given}});
     } else if (answer.id === 2) {
       const text = answer.result?.content?.map(c => c.text ?? '').join('') ?? '';
-      if (answer.error || answer.result?.isError || !text.trim()) end(fail, new Error('The database refused or failed'));
+      if (answer.error || answer.result?.isError || !text.trim()) end(fail, new Error(`The database refused or failed${text.trim() && `: ${mask(flat(text)).slice(0, 80)}`}`));
       else end(done, text);
     }
   });

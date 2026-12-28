@@ -8,7 +8,7 @@ Look before anything else: `uname -s` says `Darwin` on a Mac. On **Windows** (al
 
 - Huskyline runs only on a Mac so far. Windows and Linux: not yet. A trial version for Windows 11, inside Ubuntu (WSL2), is being made. Until then omp and Tern run on Windows without Huskyline. It is nothing they did wrong, and nothing was changed.
 - [omp](https://omp.sh) and [Tern](https://stencil.so/tern) do run there, by themselves: chats with agents, in windows that keep running, on the phone too. If one is missing, their pages have the installer.
-- Not there: the lead chat with its pages (Needs, Ideas, Requests, Releases), the memory, the routines and the queue for heavy work.
+- Not there: the lead chat with its pages (Today, Decide, Ideas, Work), the memory, the routines and the queue for heavy work.
 
 Then ask what they would like to do with omp today, and help with that. If they want a GitHub account, [steps.md](steps.md#github) says how, up to the private copy of the settings; on Windows `winget install --id GitHub.cli` gets
 `gh`. Do not try to make Huskyline run there, and promise no date. On a Mac, go on.

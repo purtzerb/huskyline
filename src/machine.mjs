@@ -1,5 +1,5 @@
 import {KEEP_DISK, LEAST_DISK} from './heavy-needs.mjs';
-import {CODE_FOLDER, OWNER, usualName} from './util.mjs';
+import {CODE_FOLDER, feature, OWNER, usualName} from './util.mjs';
 
 /**
  * What the Mac is doing, whose it is and what of it is wasted. Everything here works on a sample already taken, with no
@@ -186,9 +186,15 @@ const size = bytes => (bytes >= GB ? `${(bytes / GB).toFixed(1)} GB` : `${Math.r
 const minutes = ms => (ms >= 2 * HOUR ? `${Math.round(ms / HOUR)} h` : `${Math.round(ms / MINUTE)} min`);
 
 /** How long something has to hold before it is a problem and not a spike. */
-export const LASTING = {memory: 5 * MINUTE, critical: 2 * MINUTE, disk: 2 * MINUTE, snapshots: HOUR, cpu: 8 * MINUTE, wait: 8 * MINUTE, growth: 10 * MINUTE, leftover: 15 * MINUTE, duplicate: 10 * MINUTE, unused: 2 * HOUR, idleSimulator: HOUR, spinning: 30 * MINUTE, copies: 10 * MINUTE, chats: 10 * MINUTE, big: 10 * MINUTE};
-/** A chat's dev server nobody is connected to ends by itself after this long; the owner is asked about a device of nobody's then. */
-export const IDLE_SERVER = 12 * HOUR;
+export const LASTING = {memory: 5 * MINUTE, critical: 2 * MINUTE, disk: 2 * MINUTE, snapshots: HOUR, cpu: 8 * MINUTE, wait: 8 * MINUTE, growth: 10 * MINUTE, leftover: 15 * MINUTE, duplicate: 10 * MINUTE, unused: 10 * MINUTE, idleSimulator: 10 * MINUTE, spinning: 30 * MINUTE, copies: 10 * MINUTE, chats: 10 * MINUTE, big: 10 * MINUTE};
+/** A chat's dev server nobody is connected to ends by itself after this long, and so does a simulator or emulator an agent started. */
+export const IDLE_SERVER = 20 * MINUTE;
+/** A server that takes less costs nothing: one of a few pages, say. */
+export const SMALL_SERVER = 300 * 1024 ** 2;
+/** In percent of a core. A device that only stands there takes less. */
+const DRIVEN = 10;
+/** The owner is asked about a device of nobody's after this. */
+const IDLE_UNKNOWN = 12 * HOUR;
 /** In percent of a core: more than a chat needs that thinks and edits. */
 const CHAT_CPU = 400;
 /** With expected work running, the processor is a problem only when what else runs takes this share of it. */
@@ -320,8 +326,9 @@ export const findProblems = (sample, groups, memory, {within = new Set(), ncpu =
     const kept = (memory.groups[g.id] ??= {history: [], quietSince: now, busySince: now});
     kept.history = [...kept.history.filter(h => now - h.at <= 30 * MINUTE), {at: now, memory: g.memory}];
     if (g.cpu >= 3 || g.connected || g.inUse) kept.quietSince = now;
-    // Simdeck knows when a device was last really used.
-    if (g.lastUsedAt) kept.quietSince = Math.min(kept.quietSince, g.lastUsedAt);
+    // Simdeck knows when a device was last really used, but not of a test that drives one without it: that shows in what it takes.
+    if (g.cpu >= DRIVEN || g.connected) kept.drivenAt = now;
+    if (g.lastUsedAt) kept.quietSince = Math.max(Math.min(kept.quietSince, g.lastUsedAt), kept.drivenAt ?? 0);
     if (g.cpu < 80) kept.busySince = now;
     g.quietSince = kept.quietSince;
     if (g.queued) continue; // Its job is measured as a whole
@@ -343,13 +350,13 @@ export const findProblems = (sample, groups, memory, {within = new Set(), ncpu =
     if (lasted(`left:${g.signature}`, 'leftover', OURS.has(g.kind) && g.age >= LASTING.leftover && (g.gone || (!g.proven && g.orphan && !g.chatOpen && Boolean(g.project))))) {
       add(`left:${g.signature}`, `${g.name} ${g.gone ? 'was left running' : 'seems to be left running'} (${g.owner}): process ${g.pid}, ${minutes(g.age)} old, ${size(g.memory)}, ${g.cpu}% CPU`,
         g.gone ? `Its chat is closed. It can be stopped if nobody wants it: kill ${g.pid}` : 'Find out who started it before ending anything', about);
-    } else if ((g.kind === 'dev' || g.kind === 'watch') && g.listening && !g.connected && now - kept.quietSince >= LASTING.unused) {
+    } else if ((g.kind === 'dev' || g.kind === 'watch') && (g.memory >= SMALL_SERVER || !(g.proven && g.chat)) && g.listening && !g.connected && now - kept.quietSince >= LASTING.unused) {
       add(`unused:${g.signature}`, `${g.name} has been idle for ${minutes(now - kept.quietSince)} with nobody connected (${g.owner}, ${size(g.memory)})`, unless(`Ask ${g.owner} to stop it`),
         {...about, ...(g.kind === 'dev' && g.proven && g.chat && {who: 'self', does: now - kept.quietSince < IDLE_SERVER ? `Ends by itself in ${minutes(IDLE_SERVER - (now - kept.quietSince))} if nobody uses it` : 'Ends by itself in a few minutes'})});
     }
-    if ((g.kind === 'simulator' || g.kind === 'emulator') && !g.inUse && now - kept.quietSince >= (g.unproven ? IDLE_SERVER : LASTING.idleSimulator)) {
+    if ((g.kind === 'simulator' || g.kind === 'emulator') && !g.inUse && now - kept.quietSince >= (g.unproven ? IDLE_UNKNOWN : LASTING.idleSimulator)) {
       add(`idle:${g.signature}`, `${g.name} has been idle for ${minutes(now - kept.quietSince)} (${size(g.memory)}, ${g.owner})`, g.unproven ? `Nothing shows whose it is, so only ${OWNER} can say: they have a button for it on the Machine page` : 'Shut it down if no chat is using it',
-        {...about, ...(g.unproven && {who: 'you', does: 'Nobody but you can say whether it is still needed.', stop: g.id})});
+        {...about, ...(g.unproven ? {who: 'you', does: 'Nobody but you can say whether it is still needed.', stop: g.id} : g.proven && feature('daemons') && {who: 'self', does: 'Is shut down by itself after 20 min without use'})});
     }
     if (OURS.has(g.kind) && g.kind !== 'database' && now - kept.busySince >= LASTING.spinning && (g.orphan || !g.connected)) {
       add(`spin:${g.signature}`, `${g.name} has used ${g.cpu}% CPU for ${minutes(now - kept.busySince)} (${g.owner}, process ${g.pid})`, unless(`Ask ${g.owner} whether it is stuck`), about);

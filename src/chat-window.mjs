@@ -6,6 +6,7 @@ import {createLines} from './chat-link.mjs';
 import {createPictures} from './chat-pictures.mjs';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {LEAD_FOLDER, sessionsOf} from './lead.mjs';
+import {saysStop, saysYes} from './own-words.mjs';
 import {handedOver, isListening, sendToLead} from './talk.mjs';
 import {tapperOf} from './tap-check.mjs';
 import {tapsFor} from './taps.mjs';
@@ -13,7 +14,8 @@ import {APP_NAME, DATA_DIR, HOME, OWNER} from './util.mjs';
 
 /**
  * The lead chat as it runs in Tern, seen from the Chat page. omp's file of it is only ever read here. What the owner writes goes the
- * way everything else from the pane goes to the lead, word for word, and counts for as much as that does: it is no yes for a release.
+ * way everything else from the pane goes to the lead, word for word. Words are no yes to anything: when they sound like one, the page draws
+ * the card of what waits for it below them. A "stop" among them takes every yes back at once.
  */
 
 const SECOND = 1000;
@@ -35,7 +37,7 @@ const UNSURE_AFTER = 60 * SECOND;
 
 /** The words come first and stand as they were typed. What the lead has to know about them stands behind, as omp's own remarks do. */
 const message = ({id, text, pictures = []}) => `${text}\n\n<husky-id>${id}</husky-id>
-<system-reminder>${OWNER} wrote this on the Chat page of ${APP_NAME}, which shows this chat. Answer here, as to anything they write in it. Like all from their pane it permits no release or publishing, production data, message to people, spending, credentials or deleting of unsaved work: those still need their yes typed in this chat.${pictures.length ? ` Look at what they sent along before you answer:\n${pictures.map(p => `File: ${p.file}`).join('\n')}\n` : ''}</system-reminder>`;
+<system-reminder>${OWNER} wrote this on the Chat page of ${APP_NAME}, which shows this chat. Answer here, as to anything they write in it. Words from their pane permit no release or publishing, production data, message to people, spending, credentials or deleting of unsaved work.${saysYes(text) ? ' If this is meant as a yes to such a thing: its card from the Needs list stands right below their words now, and their tap on it is the yes, which you are told. If it has none yet, put it there with `huskyline need` ("kind":"approval"), and it appears.' : ''}${saysStop(text) ? ' It took back every yes they had given: ask anew for what may still go.' : ''}${pictures.length ? ` Look at what they sent along before you answer:\n${pictures.map(p => `File: ${p.file}`).join('\n')}\n` : ''}</system-reminder>`;
 
 /** What programs told the lead, and the pictures it looked at itself, are for the lead. */
 const seen = items => items.filter(i => i.k !== 'note').map(i => {
@@ -46,7 +48,7 @@ const seen = items => items.filter(i => i.k !== 'note').map(i => {
 });
 
 export const createChatWindow = ({
-  folder = DATA_DIR, leadFolder = LEAD_FOLDER, home = HOME, listening = isListening, send = sendToLead, check = handedOver, tapper = tapperOf, browser, inbox, now = Date.now,
+  folder = DATA_DIR, leadFolder = LEAD_FOLDER, home = HOME, listening = isListening, send = sendToLead, check = handedOver, tapper = tapperOf, stop = async () => {}, browser, pictures: from = createPictures, inbox, now = Date.now,
 } = {}) => {
   const place = sessionsOf(leadFolder, join(home, '.omp/agent/sessions'));
 
@@ -79,7 +81,7 @@ export const createChatWindow = ({
 
   /** What the lead chat says of itself right now, and what it can be told. */
   const lines = createLines({inbox, moved});
-  const pictures = createPictures({
+  const pictures = from({
     folder: join(folder, 'chat-pictures'), browser, now, moved, add: one => change((sent, state) => {
       if (state.draft.length >= MOST_PICTURES) throw new Error(`${MOST_PICTURES} at a time`);
       state.draft.push(one);
@@ -177,8 +179,8 @@ export const createChatWindow = ({
         const {waits, draft} = await waiting(chat);
         const line = chat?.open ? lines.now(chat.id) : null;
         const shown = items.slice(-n);
-        const rev = JSON.stringify([chat?.id, chat?.open, n, talk?.place(), waits.map(w => [w.id, w.state]), draft.map(d => d.id), pictures.plus(pane).open, line]);
-        if (rev !== have || now() >= end) return {rev, open: chat?.open ?? false, there: Boolean(chat), ...doing, working: Boolean(chat?.open) && (line?.busy ?? doing.working), ...(line && {live: line.live, turn: line.busy ? line.turn : null, shortens: line.shortens, model: line.model?.name ?? doing.model, model_id: line.model?.id, level: line.level}), items: shown, plus: pictures.plus(pane), more: items.length > n || Boolean(talk?.more()), waits, draft};
+        const rev = JSON.stringify([chat?.id, chat?.open, n, talk?.place(), waits.map(w => [w.id, w.state]), draft.map(d => d.id), pictures.plus(pane), line]);
+        if (rev !== have || now() >= end) return {rev, open: chat?.open ?? false, there: Boolean(chat), ...doing, working: Boolean(chat?.open) && (line?.busy ?? doing.working), ...(line && {live: line.live, turn: line.busy ? line.turn : null, shortens: line.shortens, model: line.model?.name ?? doing.model, model_id: line.model?.id, level: line.level}), items: shown, plus: pictures.plus(pane), more: items.length > n || Boolean(talk?.more()), waits, draft, yes: saysYes(waits.at(-1)?.text ?? items.findLast(i => i.k === 'me')?.text ?? '')};
         await Promise.race([hurried, new Promise(done => setTimeout(done, LOOK_EVERY))]);
       }
     },
@@ -187,6 +189,8 @@ export const createChatWindow = ({
       if (!ID.test(id ?? '')) throw new Error('That is no id');
       if (typeof text !== 'string' || !Array.isArray(along) || (!text.trim() && !along.length)) throw new Error('Write something first');
       if (text.length > MAX_TEXT) throw new Error(`Keep it under ${MAX_TEXT} characters`);
+      // Before anything else, and also when it cannot be sent.
+      if (saysStop(text)) await stop();
       const chat = await find();
       return change(async (list, state) => {
         if (list.some(s => s.id === id)) return {sent: true};

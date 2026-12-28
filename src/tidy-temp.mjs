@@ -1,6 +1,6 @@
 import {lstat, readdir, rm} from 'node:fs/promises';
 import {join} from 'node:path';
-import {run} from './util.mjs';
+import {run, runWhole} from './util.mjs';
 
 const DAY = 86_400_000;
 const GB = 1024 ** 3;
@@ -14,8 +14,11 @@ const JEST_FOR = DAY / 2;
 
 /** The folder itself, also for a program that was started with another one. */
 const ownFolder = async () => (await run('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'])).trim();
-/** Every path some program has open, or null when that cannot be told. */
-export const openNow = () => run('/usr/sbin/lsof', ['-n', '-w', '-Fn'], {allowFailure: true, timeout: 120_000}).then(text => text || null, () => null);
+/** Every path some program has open, or null when that cannot be told: a listing without this very process has left others out too. */
+export const openNow = async (list = () => runWhole('/usr/sbin/lsof', ['-n', '-w', '-Fpn'], {timeout: 120_000})) => {
+  const {code, out} = await list().catch(() => ({}));
+  return code <= 1 && `\n${out}`.includes(`\np${process.pid}\n`) ? out : null;
+};
 
 /** How much something holds and when it was last written, with all that is in it. Links are not followed. */
 const measure = async path => {

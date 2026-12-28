@@ -6,6 +6,7 @@ local words = require("./words")
 
 local permissions = { id = "permissions", behind = "system", label = "Permissions", title = "Permissions", every = 30_000 }
 
+local SHEET_MS = 100_000
 local LEVELS = { { "prepare", "Only prepare" }, { "ask", "Ask me" }, { "trust", "By yourself" } }
 
 function permissions.new()
@@ -47,6 +48,8 @@ end
 
 --- One change on the server. A second tap before the answer does nothing.
 local function send(vs, h, name: string, path: string, body, after)
+	-- On the Mac more freedom waits for their finger.
+	body.client = h.hand()
 	if vs.busy[name] then
 		return
 	end
@@ -60,7 +63,7 @@ local function send(vs, h, name: string, path: string, body, after)
 		end
 		h.reload("permissions", true)
 		h.render()
-	end)
+	end, SHEET_MS)
 end
 
 function permissions.tap(vs, h, verb: string, arg: string)

@@ -6,7 +6,7 @@ local words = require("./words")
 
 local DAY = 86_400_000
 
-local chats = { id = "chats", behind = "agents", label = "Chats", title = "Chats", slow = true }
+local chats = { id = "chats", behind = "requests", label = "Chats", title = "Chats", slow = true }
 
 function chats.new()
 	return { area = "", busy = {}, data = {} }

@@ -86,6 +86,10 @@ local function to_num_set(list: any): { [number]: boolean }
 end
 
 tern.on("message", function(ev, _cx)
+	if type(ev.data) == "table" and ev.data.op == "dropped" and type(ev.data.pane) == "number" and type(ev.data.paths) == "table" then
+		panes.dropped(ev.data.pane, ev.data.paths)
+		return { ok = true }
+	end
 	if type(ev.data) ~= "table" or ev.data.op ~= "agents_visible" then
 		return nil
 	end

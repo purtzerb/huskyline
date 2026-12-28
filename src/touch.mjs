@@ -2,6 +2,7 @@ import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {cardText} from './trust.mjs';
+import {APP_NAME} from './util.mjs';
 
 const HELPER = fileURLToPath(new URL('approve.swift', import.meta.url));
 /** How long the sheet may stand there. */
@@ -25,6 +26,12 @@ export const enclave = {
   },
   /** Whether it signs nothing when nobody is there to approve. */
   staysShut: async (key, text) => (await helper({op: 'probe', key, text}, 30_000)).code === 3,
+};
+
+/** Whether they confirmed on this Mac's own screen that this may happen from now on. */
+export const createFinger = ({trust, lock = enclave}) => async what => {
+  const {key} = await trust.useKey(lock.make);
+  return Boolean(await lock.sign(key, cardText({project: `what ${APP_NAME} may do`, what})));
 };
 
 /** Asks on this Mac's own screen for one card. True when it was confirmed there and is kept. */

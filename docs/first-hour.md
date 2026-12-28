@@ -37,7 +37,7 @@ huskyline leadOpen    # opens the lead chat (omp and Tern)
 
 1. Tell the lead: "Put on the list: …", with something small and real, such as a wrong word on a page.
 2. "Start it." It makes a copy of the code with a branch of its own and opens a task chat there. Your own folder stays as it is.
-3. Look at the Needs page or pane. Anything only you can decide shows up there.
+3. Look at the Decide page. Anything only you can decide shows up there.
 4. When it is ready, look at the change, and bring it in the way your team always does. **Huskyline pushes and merges nothing.**
 
 Something odd? `huskyline health`, then [how it works](how-it-works.md).

@@ -3,6 +3,7 @@ import {covers, isMain, MAIN, outside} from './lead.mjs';
 import {maskOnce} from './mask.mjs';
 import {isKey} from './private.mjs';
 import {dayBack} from './put-off.mjs';
+import {withoutFiles} from './sent-along.mjs';
 import {inBatches, OWNER} from './util.mjs';
 import {COUNTS_FOR, within} from './evidence.mjs';
 import {clock, PLACES, WAYS} from './way.mjs';
@@ -47,7 +48,7 @@ export const flat = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' 
 export const bare = text => flat(text).toLowerCase().replace(/[“”"'’‘]/g, '');
 export const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
 export const sentence = text => (!text || /[.!?…]$/.test(text) ? text : `${text}.`);
-const LEFT_OUT = '(left out: it holds a password or a code)';
+export const LEFT_OUT = '(left out: it holds a password or a code)';
 /** A code stands alone, or beside the word for it. */
 const CODE = /\b(?:codes?|pins?|passcodes?|otp|2fa|combination|combo|password|login|routing|account|iban|ssn)\b/i;
 /** What they wrote as it may be shown and told: no password, and no code, whoever wrote it down. */
@@ -58,6 +59,8 @@ export const safe = text => {
   return isKey(masked.replaceAll('••••', '')) ? LEFT_OUT : masked;
 };
 const newId = () => `r-${randomUUID().replaceAll('-', '').slice(0, 6)}`;
+/** The line of an order that belongs to nothing he asked for, and why. */
+const NO_REQUEST = /^\W*no request\W*:\W*\w{2,}/im;
 export const requestsIn = text => [...new Set((text.match(/\br-[0-9a-f]{6}\b/g) ?? []))];
 
 /** How a batch of todos stands, in the same words. */
@@ -290,7 +293,10 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     return {message: message.id, chat: message.chat, at: message.at, text: safe(flat(words ?? message.text)).slice(0, 2000)};
   };
 
-  const link = (r, {work, needs, batch}) => {
+  const link = (r, {work, needs, batch, ...other}) => {
+    // A word that means nothing here must not be dropped in silence: what comes next, said as "text", was lost that way.
+    const [unknown] = Object.keys(other);
+    if (unknown) throw new Error(`There is no "${unknown}" here. What comes next goes into "now", what came of it into "result":{"text"}`);
     for (const id of [work ?? []].flat()) {
       const item = items()[id];
       if (!item) throw new Error(`Nothing on the work list is called ${id}`);
@@ -416,7 +422,9 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     const byMessage = new Map();
     for (const r of Object.values(all())) for (const w of r.words) if (w.message) byMessage.set(w.message, [...new Set([...(byMessage.get(w.message) ?? []), r])]);
     for (const item of Object.values(items()).sort((a, b) => a.at - b.at)) {
-      const named = requestsIn(`${item.context ?? ''}\n${(item.parts ?? []).map(p => p.text).join('\n')}\n${item.wait?.text ?? ''}\n${JSON.stringify(item.wait?.order ?? '')}`).filter(id => all()[id]);
+      const order = `${item.context ?? ''}\n${(item.parts ?? []).map(p => p.text).join('\n')}\n${item.wait?.text ?? ''}\n${JSON.stringify(item.wait?.order ?? '')}`;
+      // An order that says it belongs to none only speaks about the numbers in it.
+      const named = NO_REQUEST.test(order) ? [] : requestsIn(order).filter(id => all()[id]);
       // An order that names several, to one whose own work is another project's, speaks about them and is not work on them.
       const own = named.length > 1 && Object.values(items()).filter(i => i.agentId && i.agentId === item.agentId && i.at < item.at).sort((a, b) => a.at - b.at)[0]?.requests?.map(id => all()[id]).filter(Boolean);
       if (own?.length && !own.some(r => named.includes(r.id) || r.project === all()[named[0]].project)) named.length = 0;
@@ -533,9 +541,10 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
       const over = !OPEN_STATES.has(at);
       const place = places.get(r);
       return {
-        id: r.id, title: r.title, project: r.project, state: at, ...(r.idea && {idea: r.idea}), label: labelOf(at, way, {seen: r.seenAt >= (r.finishedAt ?? 0), now: now()}), line: sentence(cut(plain(line), 220)), ...(need && {need}), ...(way && {way: {key: way.key, label: labelOf('checked', way, {now: now()}), line: sentence(way.line), steps: way.steps.map(({place, state, text}) => ({place, state, text}))}}), ...(usable(way) && {live: true}), ...(place && {place}), at: r.at, since: r.finishedAt ?? r.at,
+        id: r.id, title: r.title, project: r.project, state: at, ...(r.idea && {idea: r.idea}), ...(r.show && {show: r.show}), label: labelOf(at, way, {seen: r.seenAt >= (r.finishedAt ?? 0), now: now()}), line: sentence(cut(plain(line), 220)), ...(need && {need}), ...(way && {way: {key: way.key, label: labelOf('checked', way, {now: now()}), line: sentence(way.line), steps: way.steps.map(({place, state, text}) => ({place, state, text}))}}), ...(usable(way) && {live: true}), ...(place && {place}), at: r.at, since: r.finishedAt ?? r.at,
         urgent: Boolean(r.urgent), later: Boolean(r.later), unseen: over && !(r.seenAt >= (r.finishedAt ?? 0)), over,
         words: r.words.map(w => ({at: w.at, text: w.text})), ...((r.result ?? r.waits) && {result: r.result ?? r.waits}),
+        agents: tiedTo(r.id).filter(i => i.state === 'running' && i.kind === 'agent').length,
         steps: tiedTo(r.id).filter(i => i.state !== 'dropped').sort((a, b) => a.at - b.at).slice(-12).map(i => ({text: sentence(cut(plain(i.what), 160)), state: i.state === 'done' ? 'done' : sentence(cut(plain(i.why), 120)), at: i.stateAt ?? i.at, work: i.id})),
       };
     };
@@ -544,6 +553,17 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     const open = rows.filter(r => !r.over || r.unseen);
     const names = [...projects(), MISC];
     return {projects: names.map(name => ({name, open: open.filter(r => r.project === name).length})), open, done: done.slice(0, DONE_SHOWN), more: Math.max(0, done.length - DONE_SHOWN)};
+  };
+
+  /** Why orders may not go out: one names nothing he asked for, and so its request would stand as waiting while somebody works on it. Or nothing. */
+  const unnamed = (texts, asker) => {
+    const order = texts.find(t => t.trim() && !NO_REQUEST.test(t) && !requestsIn(t).some(id => all()[id]));
+    if (!order) return null;
+    const told = new Set(order.toLowerCase().match(/[\p{L}\d]{4,}/gu));
+    const likely = view(asker).open.filter(r => !r.over)
+      .map(r => ({r, hits: new Set((r.title.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []).filter(w => told.has(w))).size}))
+      .filter(l => l.hits).sort((a, b) => b.hits - a.hits).slice(0, 3);
+    return `This order names nothing ${OWNER} asked for, so it would show nowhere what the work is for. Nothing was started. Write the request into the task (“Request: r-…”), or, when it belongs to none, a line “No request: ” with the reason, and order it again.${likely.length ? ` Perhaps it is ${likely.map(({r}) => `${r.id} “${r.title}”`).join(', or ')}.` : ' `huskyline requests` lists them.'}`;
   };
 
   /** What the lead reads of it, in their order. */
@@ -605,13 +625,54 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
     }
     if (there) return there;
     const words = typed(text);
-    const first = flat(words).split(/(?<=[.!?])\s/)[0];
+    const first = flat(withoutFiles(words)).split(/(?<=[.!?])\s/)[0];
     const r = {id: newId(), title: title ?? cut(first, 90), project: projectNamed(project), words: [{at, text: words}], at: now(), ...(batch && {batch}), ...(idea && {idea, ideaFor: projectNamed(project)})};
     all()[r.id] = r;
     state().requestsSince ??= now();
     // The lead hears of an idea with all that was said about it.
     if (!batch && !idea) news(r, 'new', {text: words});
     return r;
+  };
+
+  /** What `again` takes away, kept while a Go can still be taken back. */
+  const ENDED = ['closed', 'waits', 'now', 'result', 'final', 'seenAt', 'finishedAt', 'backAt', 'rank', 'later'];
+  /**
+   * All they said Go to at something shown, as it is now: `lines` are {part, text, message, at}. They join the request that the thing was made for (`join`), or
+   * make one of their own. What they took back goes out of it: a request that was only this is gone, or closed when somebody works on it, and one
+   * that was over is over again. The same lines once more change nothing. The lead hears of it from the talk of that thing.
+   */
+  const fromShow = ({show, title, project, join, lines}) => {
+    let r = Object.values(all()).find(x => x.show === show || x.words.some(w => w.show === show)) ?? all()[join];
+    const named = projects().find(n => n.toLowerCase() === flat(project).toLowerCase()) ?? MISC;
+    if (!r) {
+      if (!lines.length) return null;
+      r = {id: newId(), title: cut(safe(flat(title)), 90), project: named, words: [], at: now(), show};
+      all()[r.id] = r;
+      state().requestsSince ??= now();
+    }
+    const same = (w, l) => w.show === show && w.part === l.part && w.tap === l.message;
+    const fresh = lines.filter(l => !r.words.some(w => same(w, l)));
+    r.words = r.words.filter(w => w.show !== show || lines.some(l => same(w, l)));
+    if (fresh.length) {
+      if (r.words.length && !OPEN_STATES.has(stands(r).state)) {
+        const was = Object.fromEntries(ENDED.filter(k => r[k] !== undefined).map(k => [k, r[k]]));
+        again(r);
+        r.went = {taps: fresh.map(l => l.message), was, at: r.backAt};
+      } else if (r.closed) again(r);
+      r.words.push(...fresh.map(l => ({at: l.at, text: safe(`Go: ${l.text}`), show, part: l.part, tap: l.message})));
+    }
+    if (!r.words.length && !r.work?.length) delete all()[r.id];
+    else if (!r.words.length) r.closed = {state: 'not', why: `${OWNER} took it back`, at: now()};
+    else if (r.went && !r.words.some(w => r.went.taps.includes(w.tap))) {
+      const {was, at} = r.went;
+      delete r.went;
+      // Only when nothing else happened to it since.
+      if (at === r.backAt && !r.result && !r.closed) {
+        for (const k of ENDED) delete r[k];
+        Object.assign(r, was);
+      }
+    }
+    return r.words.some(w => w.show === show) ? {id: r.id, title: r.title} : null;
   };
 
   /** The owner's own taps. */
@@ -715,5 +776,5 @@ export const createRequests = ({state, items, asks, projects, leadFor, send, bat
 
   const requested = () => Object.values(all()).flatMap(r => tiedTo(r.id).filter(i => i.state !== 'dropped' && i.repo && i.commit).map(i => ({id: r.id, title: r.title, project: r.project, repo: i.repo, commit: i.commit})));
 
-  return {disagreements, measure, settle, measures: Boolean(ways), record, change, tie, look, forgotten, view, quoted, ofIdeas, requested, lines, taps, add, stop, pressing, placeOf};
+  return {disagreements, measure, settle, measures: Boolean(ways), unnamed, record, change, tie, look, forgotten, view, quoted, ofIdeas, requested, lines, taps, add, fromShow, stop, pressing, placeOf};
 };

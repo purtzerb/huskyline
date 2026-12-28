@@ -1,7 +1,9 @@
 import {statSync} from 'node:fs';
 import {join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
-import {flat, safe} from './requests.mjs';
+import {createNumbers} from './numbers.mjs';
+import {cut, flat, safe} from './requests.mjs';
+import {createBlocks} from './subject-blocks.mjs';
 import {keyIn, thingsIn} from './things.mjs';
 import {DATA_DIR, expand} from './util.mjs';
 
@@ -9,6 +11,9 @@ import {DATA_DIR, expand} from './util.mjs';
  * Subjects: what goes on for months and would get lost in a chat, such as marketing. Each has the talk every thing has (talks.mjs), one
  * or a few lines on what runs now, and what belongs to it: ideas, requests, pictures, and reports, which are read where they lie. One
  * that nothing happened in for 30 days sleeps, and wakes by itself with the next word in it. Nothing is deleted.
+ *
+ * Its page is made of blocks (subject-blocks.mjs), which the lead arranges. An idea may go on as a subject: its talk, decisions and
+ * pictures stay where they are and stand in the subject as well, so nothing is copied and nothing can get lost on the way.
  */
 
 const DAY = 86_400_000;
@@ -28,8 +33,18 @@ const line = (value, name, most) => {
 };
 const slug = name => name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
-/** `lastSaid(key)` is when something was last said in the talk of a subject. */
-export const createSubjects = ({folder = DATA_DIR, lastSaid = () => 0, now = Date.now} = {}) => {
+/** A subject's name out of the title of an idea: “Rain barrel: water for the beds” is “Rain barrel”. */
+const nameFrom = title => {
+  const short = flat(title).split(/[:.(–—]/)[0].trim() || flat(title);
+  return short.length > LIMITS.name ? short.slice(0, LIMITS.name + 1).replace(/\s+\S*$/, '').slice(0, LIMITS.name) : short;
+};
+
+/**
+ * `lastSaid(key)` is when something was last said in the talk of a subject. `ideas` has those that go on in one: `inSubjects()` by its key,
+ * `goOn(id, key)` and `goAlone(id)`. The rest is what its blocks are drawn from.
+ */
+export const createSubjects = ({folder = DATA_DIR, lastSaid = () => 0, now = Date.now, ideas = {inSubjects: async () => new Map()}, numbers = createNumbers({folder, now}), record = () => ({}), needs = async () => [], shows = async () => []} = {}) => {
+  const blocks = createBlocks({numbers, record, needs, shows, now});
   const file = join(folder, 'subjects.json');
   const read = async () => (await readJsonFile(file, {subjects: []})).subjects;
   let last = Promise.resolve();
@@ -74,13 +89,29 @@ export const createSubjects = ({folder = DATA_DIR, lastSaid = () => 0, now = Dat
   const hold = (s, list) => {
     for (const one of list) s.holds = [{...one, at: now()}, ...s.holds.filter(h => !same(h, one))].slice(0, MOST_HELD);
   };
-  const view = s => {
-    const at = Math.max(s.movedAt, lastSaid(keyOf(s)));
-    return {id: keyOf(s), name: s.name, now: s.now, nowAt: s.nowAt ?? null, holds: s.holds, at, sleeps: now() - at > SLEEPS_AFTER};
+  const fromIn = async s => (await ideas.inSubjects()).get(keyOf(s)) ?? [];
+  const view = async (s, from) => {
+    const at = Math.max(s.movedAt, lastSaid(keyOf(s)), ...from.map(i => i.at));
+    const line = (await blocks.sentenceOf(s.blocks)) ?? s.now[0]?.text;
+    return {id: keyOf(s), name: s.name, ...(line && {line}), now: s.now, nowAt: s.nowAt ?? null, holds: s.holds, ...(from.length && {from: from.map(i => i.id)}), ...(s.blocks && {blocks: s.blocks}), at, sleeps: now() - at > SLEEPS_AFTER};
+  };
+  const views = async () => {
+    const [subjects, from] = await Promise.all([read(), ideas.inSubjects()]);
+    return Promise.all(subjects.map(s => view(s, from.get(keyOf(s)) ?? [])));
+  };
+  /** All that stands on its page, above its talk. */
+  const drawn = async s => {
+    const from = await fromIn(s);
+    const things = new Set([...s.holds.map(h => h.thing).filter(Boolean), ...from.flatMap(i => [`idea:${i.id}`, ...i.requests.map(r => `request:${r}`), ...i.files.map(f => `show:${f}`)])]);
+    return blocks.draw(s.blocks, {
+      name: s.name, now: s.now, nowAt: s.nowAt ?? null, things, decided: from.flatMap(i => i.decided),
+      holds: [...from.filter(i => !s.holds.some(h => h.thing === `idea:${i.id}`)).map(i => ({thing: `idea:${i.id}`})), ...s.holds],
+      keys: [keyOf(s), ...[...things].filter(t => /^(?:idea|request):/.test(t))],
+    });
   };
 
   return {
-    list: async () => (await read()).map(view).sort((a, b) => Number(a.sleeps) - Number(b.sleeps) || b.at - a.at),
+    list: async () => (await views()).sort((a, b) => Number(a.sleeps) - Number(b.sleeps) || b.at - a.at),
     /** For its talk: how it stands, and what the lead has to know when something is written there. */
     named: async id => {
       const s = find(await read(), id);
@@ -88,7 +119,8 @@ export const createSubjects = ({folder = DATA_DIR, lastSaid = () => 0, now = Dat
         title: s.name, line: s.now.map(n => n.text).join(' · '),
         more: [
           ...(s.holds.length ? [`Belongs to it: ${s.holds.slice(0, 30).map(h => h.thing ?? `${h.label} (${h.file})`).join(', ')}`] : ['Nothing belongs to it yet.']),
-          `What runs now and what belongs to it you write with \`huskyline subject '{"id":"${s.id}","now":[{"text":"…","line":"numbers, cost"}],"add":["idea:i-…","/path/report.md"]}'\`. "now" is all that runs, each time anew. What you name in the talk with [[kind:id]] belongs to it by itself.`,
+          ...(await fromIn(s)).map(i => `The idea “${i.title}” (${i.id}) goes on here. All that was written and said before: ${i.document}`),
+          `What runs now and what belongs to it you write with \`huskyline subject '{"id":"${s.id}","now":[{"text":"…","line":"numbers, cost"}],"add":["idea:i-…","/path/report.md"]}'\`. "now" is all that runs, each time anew. What you name in the talk with [[kind:id]] belongs to it by itself. Its page is made of "blocks", see “Subjects” in your commands.`,
         ],
       };
     },
@@ -100,26 +132,45 @@ export const createSubjects = ({folder = DATA_DIR, lastSaid = () => 0, now = Dat
       if (!found.length || !(await read()).some(s => keyOf(s) === key)) return;
       await change(subjects => hold(find(subjects, key), found.filter(f => !find(subjects, key).holds.some(h => same(h, f)))));
     },
+    /** The subject an idea goes on in. One with that name already is that one. */
+    makeFrom: async title => change(subjects => keyOf(add(subjects, nameFrom(title)))),
+    /** Asks for the numbers that are due. Those of a subject that sleeps rest too. */
+    tick: async () => numbers.look(blocks.asked((await views()).filter(s => !s.sleeps))),
     taps: {
-      subjects: async () => ({subjects: (await read()).map(view)}),
+      subjects: async () => ({subjects: await views()}),
+      subject: async ({id}) => {
+        const s = find(await read(), id);
+        const sentence = (await blocks.sentenceOf(s.blocks)) ?? s.now[0]?.text;
+        return {id: keyOf(s), name: s.name, ...(sentence && {sentence}), blocks: await drawn(s)};
+      },
       'subject-add': async ({name}) => change(subjects => ({id: keyOf(add(subjects, name))})),
     },
-    /** The lead's writing. Without anything to change, all of them. */
-    write: async ({id, name, now: running, add: more, remove} = {}) => {
-      if (id === undefined && name === undefined) return {subjects: (await read()).map(view)};
+    /** The lead's writing. Without anything to change, all of them, or one as its page shows it. `try` asks one question for numbers now. */
+    write: async ({id, name, now: running, add: more, remove, blocks: arranged, from, try: question} = {}) => {
+      if (question !== undefined) return numbers.attempt(question);
+      if (id === undefined && name === undefined) return {subjects: await views()};
       const added = [more ?? []].flat().map(held);
       const gone = [remove ?? []].flat().map(r => (/^[a-z]+:/.test(r) ? {thing: r} : {file: expand(r)}));
       const list = running === undefined ? undefined : [running].flat().map(n => ({text: line(n?.text ?? n, 'text', LIMITS.text), ...(n?.line && {line: line(n.line, 'line', LIMITS.line)})}));
       if (list?.length > MOST_NOW) throw new Error(`Keep "now" to ${MOST_NOW} things`);
-      return change(subjects => {
+      const own = arranged === undefined ? undefined : blocks.check(arranged);
+      const s = await change(subjects => {
         const s = id === undefined ? add(subjects, name) : find(subjects, id);
         if (id !== undefined && name !== undefined) s.name = line(name, 'name', LIMITS.name);
         if (list) [s.now, s.nowAt] = [list, now()];
+        if (own?.length) s.blocks = own;
+        else if (own) delete s.blocks;
         s.holds = s.holds.filter(h => !gone.some(g => same(g, h)));
         hold(s, added);
-        if (list || added.length || gone.length) s.movedAt = now();
-        return view(s);
+        if (list || own || added.length || gone.length) s.movedAt = now();
+        return structuredClone(s);
       });
+      if (from !== undefined) {
+        const [wanted, there] = [[from].flat().map(i => String(i).replace(/^idea:/, '')), (await fromIn(s)).map(i => i.id)];
+        for (const one of wanted) if (!there.includes(one)) await ideas.goOn(one, keyOf(s));
+        for (const one of there) if (!wanted.includes(one)) await ideas.goAlone(one);
+      }
+      return {...(await view(s, await fromIn(s))), page: (await drawn(s)).map(b => `${b.title}: ${cut(b.line, 200)}${(b.problems ?? []).map(p => ` (${p.text})`).join('')}`)};
     },
   };
 };

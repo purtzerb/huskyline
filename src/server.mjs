@@ -1,4 +1,5 @@
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {lookup} from 'node:dns/promises';
 import {existsSync} from 'node:fs';
 import {rmSync} from 'node:fs';
@@ -6,16 +7,18 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {cpus, loadavg} from 'node:os';
 import {basename, join} from 'node:path';
-import {createAgents} from './agents.mjs';
+import {createAgents, phonesInUse} from './agents.mjs';
 import {createAdvice, createLedger} from './advice.mjs';
 import {createAiPlans} from './ai-plans.mjs';
 import {backupDaily} from './backup.mjs';
+import {createAlong} from './along.mjs';
 import {createAlerts} from './alerts.mjs';
 import {createContradictions, inWords} from './contradictions.mjs';
 import {createGoogleAdmin} from './google-admin.mjs';
 import {makeBrief, shippedSince, shipping} from './brief.mjs';
 import {createChatWindow} from './chat-window.mjs';
 import {archiveChat, listChats, openChat} from './chats.mjs';
+import {openClaude} from './claude-chats.mjs';
 import {createSeen, listCopies, removeCopy, reposOf} from './copies.mjs';
 import {createDateNight} from './date-night.mjs';
 import {createConnected} from './connected.mjs';
@@ -29,7 +32,7 @@ import {createLeads, ownerOf} from './leads.mjs';
 import {listDemos} from './demos.mjs';
 import {createFixes, sharedOut} from './findings.mjs';
 import {createEvidence} from './evidence.mjs';
-import {readJsonFile} from './files.mjs';
+import {readJsonFile, writePrivate} from './files.mjs';
 import {codeVersion, health} from './health.mjs';
 import {listQueue} from './heavy.mjs';
 import {lastRestart, restartDue} from './fsevents.mjs';
@@ -53,11 +56,12 @@ import {agentsCheck, briefCheck, factsCheck, healthCheck, inboxCheck, machineChe
 import {leadOfChats} from './routine-lead.mjs';
 import {createRoutines} from './routines.mjs';
 import {createReady} from './ready.mjs';
+import {whenBack} from './put-off.mjs';
 import {createSentryWatch} from './sentry-watch.mjs';
 import {createLessons} from './lessons.mjs';
-import {createTouch} from './touch.mjs';
+import {createFinger, createTouch} from './touch.mjs';
 import {createTrust} from './trust.mjs';
-import {trustService} from './trust-server.mjs';
+import {createProof, trustService} from './trust-server.mjs';
 import {guardFolder, placeGuard} from './trust-setup.mjs';
 import {createMemory} from './memory.mjs';
 import {createOffersNight} from './offers.mjs';
@@ -68,6 +72,7 @@ import {createReader} from './memory-read.mjs';
 import {createSpareModel} from './spare-plan.mjs';
 import {createRecall} from './recall.mjs';
 import {createReadingWatch, readingNow} from './memory-progress.mjs';
+import {withoutFiles} from './sent-along.mjs';
 import {createStartPage} from './start-page.mjs';
 import {routinesService} from './routines-server.mjs';
 import {addProject} from './projects.mjs';
@@ -85,16 +90,21 @@ import {clearPictures, liveMethods} from './live.mjs';
 import {clearAsked, KEPT} from './recall-asked.mjs';
 import {createViews} from './views.mjs';
 import {askAll, ignoredAlert, problemRows, slackSource, watchedSources} from './watch.mjs';
-import {BASE_URL, APP_NAME, DATA_DIR, dressed, expand, feature, git, listNamed, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, storedName, TASKS, withOwnList} from './util.mjs';
+import {BASE_URL, APP_NAME, DATA_DIR, dressed, expand, feature, git, listNamed, loadConfig, needsFeature, OWNER, PORT, ROOT, run, SETTINGS, shown, startBeside, storedName, TASKS, withOwnList} from './util.mjs';
 import {dropIdleWatches, freeWatchman} from './watchman.mjs';
+import {clearFinished, createNames} from './finished.mjs';
+import {measure, readShares} from './limits.mjs';
 import {foldersAway, lookAtWorkDisk, pruneLinks, workTemp} from './work-disk.mjs';
 import {createDaemonSweep} from './daemons.mjs';
 import {createThen} from './then.mjs';
+import {createNumbers} from './numbers.mjs';
 import {createSubjects} from './subjects.mjs';
+import {createToldLinks, linkSources, WEEK} from './told-links.mjs';
 import {createTalks} from './talks.mjs';
 import {tapsFor} from './taps.mjs';
 import {createThings} from './things.mjs';
 import {createTrain} from './train.mjs';
+import {createBeside} from './beside.mjs';
 import {createWaysApart} from './way-apart.mjs';
 import {thenParts} from './then-parts.mjs';
 import {createWork} from './work.mjs';
@@ -103,9 +113,19 @@ import {allOffered} from './offered.mjs';
 // Taken as it starts: the code on disk may change under a running server.
 const VERSION = codeVersion();
 const STARTED = new Date().toISOString();
+startBeside(createBeside('./starter.mjs'));
 const BACKUPS = join(DATA_DIR, 'todo-backups');
 const SETTLE_EVERY = 20_000;
 // A copy started with settings of its own, such as a test server, never wakes the real lead by itself.
+// A test's server ends with the test, also with one that was killed before it could end it.
+const endsWith = Number(process.env.HUSKYLINE_ENDS_WITH);
+if (endsWith) setInterval(() => {
+  try {
+    process.kill(endsWith, 0);
+  } catch {
+    process.exit();
+  }
+}, 500).unref();
 // `huskyline smoke` asks this one for every view and wants nothing else done.
 const smoke = Boolean(process.env.HUSKYLINE_SMOKE);
 const scheduled = !smoke && (process.env.HUSKYLINE_ROUTINES === 'on' || !['HOME', 'PORT', 'DATA', 'CONFIG', 'TASKS'].some(k => process.env[`HUSKYLINE_${k}`]));
@@ -232,9 +252,31 @@ const tidy = () => (tidying ??= (async () => {
   return result;
 })().finally(() => (tidying = null)));
 
+/** Every hour: packages and builds of agents that are done go, and the disk is measured. */
+const LAST_ROUND = join(DATA_DIR, 'last-round.json');
+const whoWorks = async () => {
+  const [omp, claude] = await Promise.all([agents.whoWorks(), openClaude()]);
+  return omp && {...omp, live: [...omp.live, ...claude.live], folders: [...omp.folders, ...claude.folders]};
+};
+const namesIn = createNames((SETTINGS.tidyBuilds ?? []).map(expand));
+const codeFolders = async () => (await Promise.all([...repos().map(r => r.path), ROOT].map(async repo =>
+  (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9))))).flat();
+const clearAfterAgents = async () => {
+  // The daily run goes through the same folders.
+  if (SETTINGS.tidyBuilds && feature('cleanup') && !tidying) {
+    const removed = await clearFinished({who: whoWorks, names: namesIn, places: codeFolders});
+    const at = Date.now();
+    const before = await readJsonFile(LAST_ROUND, null).catch(() => null);
+    await writePrivate(LAST_ROUND, {at, removed, lately: [...(before?.lately ?? []).filter(r => at - r.at < 24 * 3_600_000), {at, builds: removed.length}]});
+  }
+  if (SETTINGS.limits) await measure();
+};
+
 const trust = createTrust({areas});
 const needs = needsService({tasks, chats: listChats, workOf: id => jobs.glance(id), ...(scheduled && {confirm: createTouch({trust})})});
-const trustWeb = trustService({trust, needs, preferences: createLessons()});
+const finger = scheduled ? createFinger({trust}) : async () => false;
+const proofOf = createProof({finger});
+const trustWeb = trustService({trust, needs, preferences: createLessons(), finger, proofOf});
 const memory = createMemory();
 const messageRecords = ownRecords({areas, answers: needs.answers, decisions: async () => (await records.decisions({all: true})).decisions, memory});
 const {settle, relist, freshen, lookFirst, quiet, needLooked, ...syncing} = syncMethods({areas, readTodos: todos, backups: BACKUPS, needs: needs.inbox, records: messageRecords});
@@ -313,10 +355,14 @@ const machineWeb = machineService({machine});
 const memoryView = createMemoryView({memory, recall: createRecall({memory, records})});
 const showable = () => [TASKS, ...areas().flatMap(a => [...a.folders, ...a.repos, ...(a.demos ? [a.demos] : [])])];
 /** What goes on for months, with a talk of its own. What belongs to one stays as long as it does. */
-const subjects = createSubjects({lastSaid: key => talks.lastAt(key)});
+const subjects = createSubjects({
+  lastSaid: key => talks.lastAt(key), numbers: createNumbers({folders: showable}), record: key => things.one(key), needs: async () => (await needs.list()).open,
+  shows: async () => (await Promise.all([shows.list(), ideaFiles.list()])).flatMap(({shows: list}, i) => (i ? list.map(s => ({...s, ofIdea: true})) : list)),
+  ideas: {inSubjects: () => ideas.inSubjects(), goOn: (id, key) => ideas.goOn(id, key), goAlone: id => ideas.goAlone(id)},
+});
 /** What was decided about each thing, in one record for all chats. */
 const things = createThings();
-const shows = createShows({folders: showable, stays: subjects.holding, decided: () => new Set(things.list().filter(t => t.decided.length).map(t => t.id))});
+const shows = createShows({folders: showable, stays: subjects.holding, mustAsk: true, decided: () => new Map(things.list().filter(t => t.decided.length).map(t => [t.id, Math.max(...t.decided.map(d => d.at))]))});
 /** Pictures and films of ideas stay as long as the idea. */
 const ideaFiles = createShows({folder: join(DATA_DIR, 'ideas'), folders: showable, keep: Infinity, path: '/idea'});
 /** What is said on a thing stays there: its messages reach the lead without filling the chat. */
@@ -324,6 +370,14 @@ const quietly = {send: async (text, more) => (scheduled ? sendToLead(text, {...m
 const ideas = createIdeas({
   folder: DATA_DIR, projects: () => [...areas().map(a => a.name), 'Huskyline'], said: jobs.said, levelOf: async project => (await trust.standing(project)).level,
   lead: quietly, requests: {make: jobs.requestAdd, stand: jobs.ideaRequests, stop: jobs.requestStop},
+  subjects: {
+    // They stand beside the lead chat, and without its page nobody would see them.
+    on: feature('chatWindow'), make: subjects.makeFrom, said: key => talks.said(key),
+    answered: async (key, text) => {
+      await talks.settled(key);
+      await subjects.mentioned(key, text);
+    },
+  },
   files: {...ideaFiles, look: request => ideaFiles.look(request, BASE_URL), open: request => ideaFiles.toggle(request, browser, BASE_URL)},
 });
 /** A thing by its key, as its own page has it. */
@@ -377,13 +431,57 @@ const ideasWeb = tapsFor('/ideas/', {
   },
 });
 /** The lead chat on the Chat page. While it is off nothing of it is there. */
-const chatWindow = feature('chatWindow') ? createChatWindow({browser}) : null;
+const along = createAlong({browser});
+const chatWindow = feature('chatWindow') ? createChatWindow({browser, pictures: along.forChat, stop: async () => {
+  const at = Date.now();
+  await Promise.all([needs.stop(at), trust.stop(at)]);
+}}) : null;
+/**
+ * What follows from their taps on what something shown asks: a Go is a request at once, so that it stands in Work with the tap, and the lead hears of all
+ * of it from the talk of that thing, a moment later, as it can be taken back. Each step may come twice, after a server that ended in between.
+ */
+const followTap = async ({show, goes, owed}) => {
+  const several = Boolean(show.parts);
+  const went = await jobs.requestFromShow({show: show.id, title: several ? show.title : show.ask.replace(/\?$/, ''), project: show.project, join: several ? undefined : show.request, lines: goes});
+  const key = `show:${show.id}`;
+  for (const one of owed) {
+    if (one.back) {
+      // The lead may have read it in the very last moment. Then it hears that it no longer holds.
+      await talks.unjudge(key, one.back).catch(() => talks.judge(key, idFrom(one.back), {text: 'Taken back', decision: false, tells: 'They took back what they tapped there last. It holds no more: stop what began because of it, and keep what is done on its branch.'}));
+      continue;
+    }
+    const lines = one.titles.join('; ');
+    const text = one.how === 'go' ? `Go: ${lines}` : one.how === 'no' ? `No: ${lines}` : `Hold${one.until ? ` until ${whenBack(one.until)}` : ''}: ${lines}`;
+    const tells = one.how === 'go' && went
+      ? `“Go” was a tap. It starts this and nothing else: ${show.go} It is ${went.id}, “${went.title}”: write that number into every order for it, so that Work shows how far it is, and begin now. It is never a yes to a release, publishing, money, a message to people, production data or deleting: that needs a card of its own on Needs, as ever.`
+      : one.how === 'no' ? 'It was a tap. Nothing of this is built or brought back, unless they say so. It needs no answer.' : 'It was a tap. Do not bring it up before it comes back by itself. It needs no answer.';
+    if (!one.quiet) await talks.judge(key, one.message, {text, decision: one.how !== 'hold', tells: one.went ? `${tells} They had said Go to it before: end what works on it and keep what is done on its branch.` : tells});
+  }
+};
+const idFrom = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 12);
+const following = new Map();
+/** One after the other for each thing. What fails is tried again with the next look. */
+const follow = (id = '') => {
+  const done = (following.get(id) ?? Promise.resolve()).then(() => shows.follow(id, followTap)).catch(error => console.error(`What was tapped on ${id || 'something shown'} has not gone all the way yet: ${error.message}`));
+  following.set(id, done);
+  done.then(() => following.get(id) === done && following.delete(id));
+  return done;
+};
+const answerTo = async ({id, parts, how, until, message, turn, quiet}) => {
+  if (!/^[0-9a-f]{12}$/.test(message ?? '')) throw new Error('That is no id');
+  await shows.answer({id, parts, how, until, message, turn, quiet});
+  await follow(id);
+  return {id, turn: await shows.turnOf(id)};
+};
 const owner = ownerService({
-  talks: {...talks.taps, ...subjects.taps},
+  talks: {...talks.taps, ...subjects.taps, 'out-seen': request => train.looked(request)},
   shows: {
     list: shows.list,
     look: request => shows.look(request, BASE_URL),
-    offer: async request => ({text: (await shows.offer(request)).text || (await ideaFiles.offer(request)).text}),
+    offer: async request => {
+      const [one, other] = [await shows.offer(request), await ideaFiles.offer(request)];
+      return {...other, ...one, text: one.text || other.text};
+    },
     open: request => shows.toggle(request, browser, BASE_URL),
     judge: async ({id, how, message}) => {
       if (how === 'good') await talks.judge(`show:${id}`, message);
@@ -395,6 +493,14 @@ const owner = ownerService({
       await shows.back({id});
       return {id};
     },
+    answer: request => answerTo(request),
+    unanswer: async ({id, message}) => {
+      if (!talks.mayUnjudge(`show:${id}`, message)) throw new Error('The lead has it already. Tap your new answer, or say it in its talk');
+      await shows.unanswer({id, message});
+      await follow(id);
+      return {id};
+    },
+    wake: async ({id}) => (await shows.wake({id}), {id}),
   },
   todos: () => todos(), needs: needs.list, work: () => METHODS.workView(), chats, decisions: records.decisions, senderOf: needs.senderOf,
   memory: async () => {
@@ -407,9 +513,16 @@ const owner = ownerService({
     noteOf: key => (key === `slack:${slackSource(areas())?.address}` ? 'The alerts of your servers come from here too' : undefined), onChange: () => alerts.follow(),
   }),
 });
-const idleServers = createIdleServers({groups: async () => (await machine.upkeep())?.groups ?? null});
+const toldLinks = createToldLinks({sources: async () => {
+  const [leads, needed, asked, {ideas: kept = {}}, shownIn] = await Promise.all([agents.leadFiles(Date.now() - WEEK), needs.list(), jobs.requests(), readJsonFile(join(DATA_DIR, 'ideas.json'), {}), subjects.list()]);
+  return linkSources({needs: needed, requests: asked, ideas: Object.values(kept), subjects: shownIn, said: talks.messages(), leads});
+}});
+const idleServers = createIdleServers({told: toldLinks, groups: async () => (await machine.upkeep())?.groups ?? null});
 const endIdleServers = async () => {
   for (const {pid, text} of await idleServers()) await machine.noted(`ended:${pid}`, text);
+  // A release or a run on phones has its devices even while they stand still.
+  if (await phonesInUse()) return;
+  for (const {id, name, owner} of await machine.endIdleDevices()) await machine.noted(`ended:${id}`, `${name} was shut down after 20 idle minutes (${owner})`);
 };
 
 const alerts = createAlerts({
@@ -457,6 +570,10 @@ const train = createTrain({
   ways,
   tasks, ended: routines.ended, queue: listQueue, postHogWatch, asks: async project => (await trust.standing(project)).level !== 'trust',
   needs: async () => (await needs.list()).open, approvals: async () => (({history, doing, doneToday}) => [...doing, ...doneToday, ...history])(await needs.list()), requested: () => jobs.requested(), naming: id => jobs.naming(id), kamal: alerts.deploys, runningCommit: () => startedAt,
+  phoneOf: area => {
+    const found = area && evidence.get(area, 'mine');
+    return found?.counts ? found.value : null;
+  },
 });
 /** The calendars as they are now, for the owner's own pane, which alone gets to see what is made of them. */
 const calendars = liveMethods({readSettings: syncSettings, folder: join(DATA_DIR, 'sync'), leadBy: async () => MAIN});
@@ -522,7 +639,8 @@ const firstRun = firstRunService({
   },
   setQuiet: given => routines.set(given, OWNER),
   // Only a tap may take back what an answer there had made stricter. The lead's own way to that is `trust`, with the words for it.
-  setTrust: (given, {tap}) => trust.set(given, {tap}),
+  setTrust: (given, {tap, proof}) => trust.set(given, {tap, proof}),
+  proofOf,
   remember: person => memory.remember(person),
   memory,
   plan: async () => ((await machine.view()).limits ?? []).length > 0,
@@ -651,6 +769,19 @@ const METHODS = {
   tabStarts: starts,
   /** What an agent or the lead wants the owner to see: pictures, films, a PDF or a page. */
   show: async ({from, ...given}) => shows.show({...given, by: from}),
+  /** What they answered in words, in the chat or in its talk, to what something shown asks. */
+  showAnswer: async ({from, id, parts, how, until, words, message}) => {
+    const lead = await leadById(from);
+    if (!lead) throw new Error(`Only the lead chat records what ${OWNER} said. Tell it instead.`);
+    if (!String(words ?? '').trim()) throw new Error(`Give in "words" what ${OWNER} said, exactly as they wrote it`);
+    const said = await jobs.said({message, words}, lead, from);
+    const day = until === undefined ? undefined : Date.parse(until);
+    if (Number.isNaN(day)) throw new Error('"until" is a time like 2027-01-04T08:00');
+    const own = String(id).replace(/^show:/, '');
+    await answerTo({id: own, parts, how, until: day, message: idFrom(said.message, said.text, id, parts, how), quiet: true});
+    const r = (await jobs.requests()).open.find(one => one.show === own);
+    return {id, answered: how, ...(how === 'go' && r && {request: r.id, next: `Write (${r.id}) into every order for it`})};
+  },
   /** The address of every button only the owner may press. */
   buttons: () => allOffered(),
   /** `data` tells one user's server from another's, as every user of a Mac sees the same ports. */
@@ -695,7 +826,8 @@ const METHODS = {
     const lead = await leadById(from);
     return {text: lead ? jobs.forgotten(lead) : ''};
   },
-  requests: async ({from} = {}) => jobs.requests(from ? await limitsOf(from) : undefined),
+  /** `out`: how many releases went out since the owner last looked at them. */
+  requests: async ({from} = {}) => ({...(await jobs.requests(from ? await limitsOf(from) : undefined)), ...(!from && {out: await train.news()})}),
   /** Ideas: written, answered and moved by a lead; the owner's own taps come with their key, see `ideasWeb`. */
   ...Object.fromEntries(Object.entries(ideas.methods).map(([name, run]) => [name, async (request = {}) => run(request, await asLead(request.from))])),
   /** The lead's answer in the talk of a thing, whatever it is, and what was decided there. */
@@ -712,9 +844,12 @@ const METHODS = {
     return cleanFor(asker, given.id ? await ideas.one(given, asker) : await ideas.view(asker));
   },
   ideaOne: request => ideas.one(request),
-  workMay: async ({from, ...request}) => {
-    const hindered = await ideas.hindered(request.texts ?? []).catch(() => null);
-    return hindered ? {wait: hindered} : jobs.may(request, from && (await leadById(from)));
+  workMay: async ({from, context = '', ...request}) => {
+    const {texts = []} = request;
+    const asker = from && (await leadById(from));
+    // What stands above all orders of one call counts for each of them. A list that cannot be read stops no work.
+    const hindered = (await ideas.hindered(texts).catch(() => null)) ?? (asker && (await jobs.unnamed(texts.map(t => `${t}\n${context}`), asker).catch(() => null)));
+    return hindered ? {wait: hindered} : jobs.may(request, asker);
   },
   /** The paid plans for the pane, and which approved model takes a job. */
   plansView: () => aiPlans.view(),
@@ -763,6 +898,8 @@ const METHODS = {
   agentsPane: () => openAgentsPane(),
   train: request => train.view(request),
   releaseOne: request => train.one(request),
+  /** What stands on top of Today, for twelve hours. */
+  todaySay: mainOnly(request => ready.say(request)),
   releasePlan: leadOnly((request, lead) => train.plan(request, lead)),
   tidyPlan,
   tidy: ({paths}) => tidyNamed(paths, removeNamed),
@@ -799,8 +936,8 @@ const METHODS = {
   todos,
   tasks: taskStates,
   brief: async ({hours}) => {
-    const [w, t, tidied] = await Promise.all([work(), todos(), lastTidy(LAST_TIDY)]);
-    return makeBrief({areas: areas(), work: w, todos: t, tidied, hours, fetch: !smoke, problems: async () => problemRows(await inProduction(), areas())});
+    const [w, t, tidied, shares, round] = await Promise.all([work(), todos(), lastTidy(LAST_TIDY), readShares(), readJsonFile(LAST_ROUND, null).catch(() => null)]);
+    return makeBrief({areas: areas(), work: w, todos: t, tidied, shares, round, hours, fetch: !smoke, problems: async () => problemRows(await inProduction(), areas())});
   },
   taskStart: async ({pane, from, ...request}) => {
     // The page sends no chat: there the owner presses the button themselves.
@@ -816,10 +953,10 @@ const METHODS = {
   todoDone: ({area, line, raw, done}) => change({file: listFor(area).todo, line, raw, done: done === true}, BACKUPS),
   /** Writes what stands below a todo: `details` is `{before, after}`. With `done` it is ticked or opened again as well. */
   todoDetails: ({area, line, raw, done, details}) => change({file: listFor(area).todo, line, raw, done, details}, BACKUPS),
-  todoAdd: async ({area, text, ticket, forLead}) => {
+  todoAdd: async ({area, text, ticket, forLead, notes}) => {
     const {todo, addTo, ticketNumbers} = listFor(area);
     await startList(todo, addTo, BACKUPS);
-    return add({file: todo, section: addTo, text, forLead: forLead === true, ...(ticketNumbers && {number: ticket ?? null})}, BACKUPS);
+    return add({file: todo, section: addTo, text, forLead: forLead === true, notes, ...(ticketNumbers && {number: ticket ?? null})}, BACKUPS);
   },
   todoOpen: async ({area}) => {
     const {todo, addTo} = listFor(area);
@@ -831,6 +968,9 @@ const METHODS = {
   chatRestore: ({id}) => archiveChat(id, true),
   copyRemove: ({path}) => removeNamed(path),
 };
+
+/** What goes along with a new todo stands below it in the list, where an agent that does it finds it. */
+const todosWeb = tapsFor('/todos/', {add: ({area, text, files = []}) => METHODS.todoAdd({area, text: withoutFiles(text), notes: files.map(f => `File: ${f.file}`)})});
 
 /** Heavy work and releases go before what nobody waits for. */
 const busy = async ({first}) => (!first && loadavg()[0] > 1.5 * cpus().length) || (await releasing()).length > 0;
@@ -891,17 +1031,20 @@ const answer = async (req, res, json) => {
   const [pathname] = req.url.split('?');
   // The buttons of the owner's own pages: what they changed is read again before anybody is told how it stands.
   if (req.method === 'POST' && !pathname.startsWith('/api/')) res.once('finish', () => res.statusCode === 200 && afterwards(pathname.slice(1), {}));
-  if (await needs.handle(req, res, pathname, {json, readBody})) return;
+  const reading = along.reading(res, readBody);
+  if (await needs.handle(req, res, pathname, {json, readBody: reading})) return;
   if (await machineWeb(req, res, pathname, {json, readBody})) return;
   if (await routinesWeb.handle(req, res, pathname, {json, readBody})) return;
   if (await trustWeb.handle(req, res, pathname, {json, readBody})) return;
   if (await shows.handle(req, res, pathname, {readBody})) return;
   if (await ideaFiles.handle(req, res, pathname, {readBody})) return;
-  if (await ideasWeb(req, res, pathname, {json, readBody})) return;
-  if (await owner.handle(req, res, pathname, {json, readBody})) return;
+  if (await ideasWeb(req, res, pathname, {json, readBody: reading})) return;
+  if (await owner.handle(req, res, pathname, {json, readBody: reading})) return;
+  if (await along.handle(req, res, pathname, {json, readBody})) return;
   if (await chatWindow?.handle(req, res, pathname, {json, readBody})) return;
   if (await nightWeb(req, res, pathname, {json, readBody})) return;
-  if (await requestsWeb(req, res, pathname, {json, readBody})) return;
+  if (await requestsWeb(req, res, pathname, {json, readBody: reading})) return;
+  if (await todosWeb(req, res, pathname, {json, readBody: reading})) return;
   if (await firstRun.handle(req, res, pathname, {json, readBody})) return;
   if (await ready.handle(req, res, pathname, {json, readBody})) return;
   if (req.method === 'GET' && Object.hasOwn(PAGES, pathname)) {
@@ -960,6 +1103,7 @@ server.listen(PORT, '127.0.0.1', () => {
   // A test server leaves the Mac's own watches alone.
   tidyDaily(LAST_TIDY, tidy, scheduled && feature('watchman') ? dropWatches : undefined);
   // More often than the rest of the tidying, as it has to see for how long a daemon has done nothing.
+  if (scheduled) setInterval(clock.watched('After agents', () => clearAfterAgents()), 3_600_000);
   if (scheduled && SETTINGS.workDisk) {
     const lookAtDisk = clock.watched('Work disk', () => lookAtWorkDisk());
     lookAtDisk();
@@ -993,6 +1137,10 @@ server.listen(PORT, '127.0.0.1', () => {
     startWork();
     setInterval(clock.watched('Ideas', () => ideas.tick()), 15_000);
     setInterval(clock.watched('Talks', () => talks.tick()), 15_000);
+    setInterval(clock.watched('Numbers', () => subjects.tick()), 60_000);
+    // What a tap still owes, after a server that ended in between or a step that failed.
+    setInterval(clock.watched('Decide', () => follow()), 60_000);
+    follow();
     setInterval(clock.watched('Night shift', () => night.tick()), 5 * 60_000);
     if (feature('map')) startMapNight();
     const grow = clock.watched('Memory', () => firstRun.memory.tick());

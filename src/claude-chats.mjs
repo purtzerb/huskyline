@@ -2,6 +2,7 @@ import {existsSync} from 'node:fs';
 import {mkdir, open, readdir, readFile, rename, stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
+import {turn} from './follow.mjs';
 import {DATA_DIR, expand, HOME, inBatches, SETTINGS} from './util.mjs';
 
 /**
@@ -19,14 +20,20 @@ const FILE = 'claude-chats.json';
 const IGNORED = (SETTINGS.claude?.ignoreFolders ?? []).map(expand);
 const ignored = folder => IGNORED.some(f => folder === f || folder?.startsWith(`${f}/`));
 
-const lines = text => text.split('\n').flatMap(line => {
-  if (!line.startsWith('{')) return [];
-  try {
-    return [JSON.parse(line)];
-  } catch {
-    return []; // Cut in half where the part that was read begins or ends
+const lines = async text => {
+  const found = [];
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    const wait = turn();
+    if (wait) await wait;
+    try {
+      found.push(JSON.parse(line));
+    } catch {
+      // Cut in half where the part that was read begins or ends
+    }
   }
-});
+  return found;
+};
 
 const promptIn = ({message}) => {
   const said = Array.isArray(message?.content) ? message.content.filter(p => p?.type === 'text').map(p => p.text).join(' ') : message?.content;
@@ -118,6 +125,32 @@ export const claudeChats = async ({root = CLAUDE, folder = DATA_DIR} = {}) => {
     await writePrivate(cache, next);
   }
   return chats.filter(Boolean);
+};
+
+/** The conversations of every chat a running Claude holds open, with its own agents', and where they sit. Unlike the list, this throws at what it cannot read. */
+export const openClaude = async ({root = CLAUDE} = {}) => {
+  const none = error => {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  };
+  const who = {live: [], folders: []};
+  const chats = [];
+  for (const name of (await readdir(join(root, 'sessions')).catch(none)).filter(n => n.endsWith('.json'))) {
+    // One that closed just now has none any more.
+    for (const text of [await readFile(join(root, 'sessions', name), 'utf8').catch(none)].flat()) chats.push(JSON.parse(text));
+  }
+  const open = chats.filter(c => alive(Number(c.pid)));
+  who.folders.push(...open.map(c => c.cwd));
+  const projects = open.length ? (await readdir(join(root, 'projects'), {withFileTypes: true})).filter(e => e.isDirectory()).map(e => join(root, 'projects', e.name)) : [];
+  for (const project of projects) {
+    const names = await readdir(project);
+    for (const {sessionId: id} of open) {
+      if (names.includes(`${id}.jsonl`)) who.live.push(join(project, `${id}.jsonl`));
+      const agents = join(project, id, 'subagents');
+      if (names.includes(id)) who.live.push(...(await readdir(agents).catch(none)).filter(n => n.endsWith('.jsonl')).map(n => join(agents, n)));
+    }
+  }
+  return who;
 };
 
 /** Moves a conversation, and the folder of the same name beside it, out of Claude's list or back into it. */

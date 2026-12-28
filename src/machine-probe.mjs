@@ -8,9 +8,10 @@ import {expectedWork} from './expected.mjs';
 import {FSEVENTS_FILE} from './fsevents.mjs';
 import {limitOf, listQueue, nextIn, RULES} from './heavy.mjs';
 import {diskRoom, listNeeds, parseFree} from './heavy-needs.mjs';
+import {limitLines, limitProblems, MEASURE_EVERY, readShares} from './limits.mjs';
 import {WATCHMAN_STUCK} from './watchman.mjs';
 import {isMounted, WORK_DISK_SEEN, workDiskProblems} from './work-disk.mjs';
-import {describeGroups, emptyMemory, findProblems, groupProcesses, guardKills, kindOf, listeners, roomFor} from './machine.mjs';
+import {describeGroups, emptyMemory, findProblems, groupProcesses, guardKills, IDLE_SERVER, kindOf, listeners, roomFor} from './machine.mjs';
 import {readLimits} from './gemini.mjs';
 import {DATA_DIR, feature, HOME, program, run} from './util.mjs';
 
@@ -369,7 +370,7 @@ const markQueued = (groups, processes, tickets) => {
  * `areas` gives the projects. `onUrgent` is called once when something urgent first shows. Everything is kept in
  * `machine.json`, so that the page and `room` still have it after a restart.
  */
-export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, onUrgent = () => {}, shutdown = run, home = HOME, ncpu = cpus().length, memoryTotal = totalmem()}) => {
+export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, onUrgent = () => {}, shutdown = run, simdeck = readSimdeck, home = HOME, ncpu = cpus().length, memoryTotal = totalmem()}) => {
   const file = join(folder, 'machine.json');
   let state = null;
   let looking = null;
@@ -427,7 +428,9 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
     const workDisk = !diskSeen ? [] : state.memory.diskGone
       ? sample.at - state.memory.diskGone >= 2 * MINUTE ? workDiskProblems({...diskSeen, mounted: false}) : []
       : sample.at - diskSeen.at < 90 * MINUTE && diskSeen.mounted ? workDiskProblems(diskSeen) : [];
-    const findings = [...problems, ...workDisk.map(p => ({key: `machine:work-disk:${p.key}`, urgent: false, ...p.say})), ...work.findings, ...held, ...starved, ...still, ...fsevents, ...watchman, ...guardKills(sample.guardLog ?? '', state.memory, sample.at, critical)].map(f => ({who: 'lead', ...f}));
+    const measured = await readShares(folder);
+    const over = measured && sample.at - measured.at < 2 * MEASURE_EVERY ? limitProblems(measured).map(({key, ...said}) => ({key: `machine:limit:${key}`, urgent: false, ...said})) : [];
+    const findings = [...problems, ...over, ...workDisk.map(p => ({key: `machine:work-disk:${p.key}`, urgent: false, ...p.say})), ...work.findings, ...held, ...starved, ...still, ...fsevents, ...watchman, ...guardKills(sample.guardLog ?? '', state.memory, sample.at, critical)].map(f => ({who: 'lead', ...f}));
     const before = new Set(state.findings.map(f => f.key));
     const fresh = findings.filter(f => !before.has(f.key));
     state.log = [...state.log.filter(f => sample.at - f.at < DAY), ...fresh.map(f => ({at: sample.at, ...f}))].slice(-100);
@@ -444,6 +447,21 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
     await writeFile(`${file}.tmp`, JSON.stringify(state), {mode: 0o600});
     await rename(`${file}.tmp`, file);
     if (fresh.some(f => f.urgent)) await onUrgent();
+  };
+
+  const shut = async id => {
+    const [kind, name] = [id.slice(0, 3), id.slice(4)];
+    const device = (await simdeck(Date.now()))?.devices?.find(d => (kind === 'sim' ? d.id : d.name) === name);
+    if (device?.state === 'in use') throw new Error('It is in use again');
+    if (kind === 'sim') await shutdown('/usr/bin/xcrun', ['simctl', 'shutdown', name]);
+    else {
+      const {pid} = state.groups.find(g => g.id === id) ?? {};
+      const command = pid ? await shutdown('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], {allowFailure: true}) : '';
+      if (kindOf(command) !== 'emulator' || !command.includes(name)) throw new Error('It is not running any more');
+      await shutdown('/bin/kill', ['-TERM', String(pid)]);
+    }
+    state.findings = state.findings.filter(f => f.stop !== id);
+    return {};
   };
 
   const stale = () => !state.at || Date.now() - state.at > 5 * MINUTE;
@@ -476,18 +494,20 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
     stop: async ({id} = {}) => {
       await load();
       if (stale() || !state.findings.some(f => f.who === 'you' && f.stop === id)) throw new Error('That has changed meanwhile');
-      const [kind, name] = [id.slice(0, 3), id.slice(4)];
-      const device = (await readSimdeck(Date.now()))?.devices?.find(d => (kind === 'sim' ? d.id : d.name) === name);
-      if (device?.state === 'in use') throw new Error('It is in use again');
-      if (kind === 'sim') await shutdown('/usr/bin/xcrun', ['simctl', 'shutdown', name]);
-      else {
-        const {pid} = state.groups.find(g => g.id === id) ?? {};
-        const command = pid ? await shutdown('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], {allowFailure: true}) : '';
-        if (kindOf(command) !== 'emulator' || !command.includes(name)) throw new Error('It is not running any more');
-        await shutdown('/bin/kill', ['-TERM', String(pid)]);
-      }
-      state.findings = state.findings.filter(f => f.stop !== id);
-      return {};
+      return shut(id);
+    },
+    /** Shuts down what agents started and nobody has used for a while. Gives what went. */
+    endIdleDevices: async () => {
+      await load();
+      if (stale()) return [];
+      const over = state.groups.filter(g => ['simulator', 'emulator'].includes(g.kind) && g.proven && !g.inUse && !g.queued && Date.now() - g.quietSince >= IDLE_SERVER);
+      if (!over.length) return [];
+      const ended = [];
+      // Asked again: only what simdeck says now counts.
+      const {devices = []} = (await simdeck(Date.now())) ?? {};
+      const resting = g => devices.some(d => (g.kind === 'simulator' ? d.id === g.udid : d.name === g.tool) && d.startedBy === 'agent' && d.state !== 'in use' && d.lastUsedAt && Date.now() - d.lastUsedAt >= IDLE_SERVER);
+      for (const g of over.filter(resting)) await shut(g.id).then(() => ended.push(g), error => console.error(`${g.name}: ${error.message}`));
+      return ended;
     },
     /** `told` has the keys of what the lead has really heard of. */
     view: async ({told = {}} = {}) => {
@@ -507,6 +527,7 @@ export const createMachine = ({areas, probe = createProbe(), folder = DATA_DIR, 
         forYou: forYou.map(({key, text, does, stop}) => ({key, text, does, stop})), handled,
         now: last ?? null, ncpu, memoryTotal,
         limits: limitRates(state.limits, state.at),
+        disk: limitLines(await readShares(folder)),
         rules: {...RULES, fsevents: feature('fsevents')},
         needs: (await listNeeds(folder)).slice(0, 12),
         lately: state.log.toReversed().slice(0, 30),

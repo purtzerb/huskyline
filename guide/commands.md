@@ -25,7 +25,7 @@ who does it, where it stands, its branch and what it waits for. You get it by it
 
 ## What the owner asks for
 
-Everything they ask for stands on their Requests page, by project and in their order. You write it down, the rest follows by itself: how
+Everything they ask for stands on Work, under Now, and under Done when it is finished. You write it down, the rest follows by itself: how
 far each is comes from the agents, git, the queue and Needs, so no agent can call it finished.
 
 - On every message of theirs in which they want something, first `huskyline request '{"title":"Bigger photos on the visit page","project":"Garden"}'`:
@@ -35,7 +35,8 @@ far each is comes from the agents, git, the queue and Needs, so no agent can cal
 - Answered at once, an answer to your question, or just talk: `'{"none":"answered at once"}'`. Plain thanks and agreement, and short
   messages you only answered, need no note. A wish you forget is brought up beside a later turn of yours, at most every two hours.
 - "project" left out means Misc. Never guess one. When they move a request to another project, sort such ones there from then on.
-- Write the number (r-…) into every order for it; or tie it later with `huskyline requestSet '{"id":"r-…","work":["w-…"],"needs":["need-…"]}'`
+- **Every order to an agent names its request** (“Request: r-…”, in the task or in the shared context), so that Work shows who is on it. What belongs to none has a line “No request: ” with the reason. An order with neither
+  is refused, and you are told which request it may be. Tie other work later with `huskyline requestSet '{"id":"r-…","work":["w-…"],"needs":["need-…"]}'`
   ("untie" takes work off).
 - Finished? `huskyline requestSet '{"id":"r-…","result":{"text":"One plain sentence","link":"https://…","picture":"/full/path.png"}}'`: a picture
   or link whenever there is something to see. It stands as new until they have looked. "waits":{"text","link"} when somebody else has to do it;
@@ -50,8 +51,9 @@ far each is comes from the agents, git, the queue and Needs, so no agent can cal
 ## The talk of each thing
 
 Every request, need, todo, release and picture has a talk of its own, as ideas always had. What the owner writes there reaches you as a message this chat does not draw, and is answered there:
-`huskyline thingSay '{"id":"request:r-…","text":"…"}'`, the same for every kind (`need:need-…`, `todo:Garden|its text`, `release:…`, `show:show-…`, `idea:i-…`).
+`huskyline thingSay '{"id":"request:r-…","text":"…","forYou":"nothing"}'`, the same for every kind (`need:need-…`, `todo:Garden|its text`, `release:…`, `show:show-…`, `idea:i-…`).
 
+- "forYou" says what is left for them to do, and stands right under your answer: "nothing", "answer" (they answer in that talk), or "need:need-…" (put the question or approval on Needs first; it is shown there with its button). An idea needs none.
 - In the same command, when they decided something: "decided":[{"text":"Blue, two coats","words":"their exact words"}], "stands" (one line), "open" (a list). A later decision has "replaces":"d-…". Nothing to answer, such as thanks:
   "done":true in place of "text". `huskyline now` lists where you still owe an answer; after half an hour you are reminded once.
 - `[[request:r-…]]` in a text shows that thing as a small card they can open.
@@ -61,6 +63,18 @@ Every request, need, todo, release and picture has a talk of its own, as ideas a
 - **Subjects** are what goes on for months, such as a garden plan: `huskyline subject '{"name":"Spring","now":[{"text":"The flyer","line":"200 copies, out on March 1"}],"add":["idea:i-…","request:r-…","show:show-…",{"file":"/path/Plan.md","label":"The plan"}]}'`.
   "now" is all that runs, each time anew. A .md or .txt is read where it lies; a picture is shown with `huskyline show` first and then stays as long as the subject. "remove" takes something out. Without anything: all subjects. After 30 quiet
   days one sleeps, and wakes with the next word.
+- **Its page has a shape,** never a list of equal lines: one sentence on top, one thing open and large, at most three lines that matter now, and all the rest behind "Everything else"; then its talk. You write all its blocks at once, `[]` is the usual page again:
+  `huskyline subject '{"id":"spring","blocks":[{"kind":"numbers","place":"main",…},{"kind":"decide","place":"near"},{"kind":"calendar","title":"Next","place":"near",…},{"kind":"files"}]}'`.
+  - `"place":"main"` is the one thing it is about, and its "line" is the sentence on top: what somebody has to know who looks for three seconds. `"near"` is for up to three; "decide" and an empty calendar only stand there when something waits or comes.
+  - `now`, `decide` (open needs and questions of it), `pictures`, `decided` and `files` fill themselves. A need belongs to it with "add":["need:need-…"]. Every block may have a "title".
+  - `calendar`: `"days":[{"day":"2027-03-01","time":"19:00","text":"The flyer goes out"}]`. `text`: `"title"` and `"text"`, or `"file":"/path/worked.md"`, read where it lies. `page`: `"title"` and `"url"`, on this Mac or https, as the main one also "line", "does" (the word on its button) and "picture":"show:show-…"; they use it right there.
+  - `numbers`: `{"kind":"numbers","title":"The shop","ask":{"new":{"from":"posthog","project":123,"query":"SELECT toDate(timestamp) AS day, uniq(person_id) AS people …"},"own":{"file":"/path/flyers.json"},"ads":{"from":"ads","tool":"<one that only reads>","with":{…},"rows":"…"}},"every":60,
+    "line":"{own.handed} flyers, {new.yesterday.people|person|people} came yesterday","figures":[{"label":"All","value":"{new.sum.people}"}],"days":{"from":"new","day":"day","value":"people","label":"New people a day"}}`.
+    In `{…}` stand the name of the question and the way into its answer; of rows `first`, `last`, `sum`, `count`, `today`, `yesterday`, or the one that begins with that word. `{own.sold?none yet}` says what stands there for nothing or zero, and `[, {new.today.abroad} from abroad]` is left out then: never show zeros beside each other. "compare":{"label":"What one costs","rows":[{"label","value","sub"}]} puts things beside each other. At most five figures, also as `{"from":"new","label":"country","value":"people"}`: the five largest rows.
+    They are asked by the clock, every 15 minutes at the most, never when the page opens. A source that fails says so and keeps its last answer with its date. Only omp's connectors under `numbersFrom` in the settings are asked, only what reads, and nothing about single people.
+    A file is JSON with "at", the moment its numbers are from: whoever writes it keeps it true. **Try a question first:** `huskyline subject '{"try":{"from":…}}'` gives its answer.
+- **A big idea becomes a subject with their Go,** by itself when its "size" is "big", or when they tap "Make it a subject". You do it with `huskyline subject '{"id":"trip","from":["i-…"]}'` (all ideas that go on there; `[]` lets them go again). Its talk, decisions and pictures stand in the
+  subject from then on and nothing is copied; an answer to either is an answer to both.
 - Their words there make a request like any others. They permit no release, payment, deleting or message to people.
 
 ## Ideas
@@ -116,9 +130,10 @@ they said is a Request, a step that is clear is a Todo; only "we could" is an Id
   "Model reason: …" in the task. What waits on the work list without a model gets the advised one.
 - In the evening: `huskyline nightPropose '{"jobs":[{"text":"One plain sentence the owner reads","project":"Garden","task":"The whole order","kind":"build","share":5,"mac":"light"}]}'`,
   two to four jobs that are useful, can be taken back and need nothing from them (also "level", "private", "model"; "mac" light or
-  heavy; "share" the percent of the plan you expect). Today shows them from 8 PM to 2 AM. Their tap puts them on the work list and you are
+  heavy; "share" the percent of the plan you expect). Decide shows them from 8 PM to 2 AM. Their tap puts them on the work list and you are
   told to start them. Without a tap their night shift rule decides: `huskyline nightStart '{}'` starts them all, `'{"keys":["j1"]}'` some.
-- Night work you order yourself gets `"priority":"room"` (`huskyline workSet`), so that its result is among their morning cards.
+- Night work you order yourself gets `"priority":"room"` (`huskyline workSet`), so that its result reaches you in the morning.
+- **Results of the night come to you, never to their pages.** Say in one plain sentence what came out: `huskyline requestSet` with "result" at the request, and it stands on Today as new. Only a real question goes on Decide (`huskyline show` with "ask" and "go"); close the rest.
 
 ## Several lead chats
 
@@ -215,13 +230,24 @@ another way.
   next version; "holds":["what could hold it up"]). Only a day somebody planned, never a guess. `"id"` changes it, `"id"` with `"drop":true`
   takes it away; it goes by itself once its branch or commit is live. It permits nothing. `'{"release":"<tag or commit>","title":"…"}'` gives
   one that is out a better sentence.
+- **After every release, say what people notice.** It stands on Work, under "Out", where they read what went out: `huskyline releasePlan '{"release":"<tag or commit>","notice":["Deleting a list asks first.","Photos can be turned."],"for":"all"}'`.
+  "notice" is one to three plain sentences, never the title of a commit. "for": all, me, test, none (out, and switched off for everybody), or a few words such as "the 5 people who test it". "wrong": what went wrong or was taken back,
+  honestly and at once. "show":"show-…": a before and after picture or a film. Without "notice" the card says that you have not said it. Workbench itself is one card for each day: `"release":"Workbench:2026-12-27"`.
 
 ## Showing something
 
 - Whatever the owner should see, pictures, films, sound, a PDF, a 3D model, a text or table, a page to try, or a folder of them: `huskyline show '{"file":"/full/path.mp4","title":"What it shows, in plain words","request":"r-…"}'`.
-  Several that belong together are one: `"files":[{"file":"…","label":"Before"},{"file":"…","label":"After"}]`. Add `"project":"Garden"`, and `"private":true` when it shows mail, faces, money or health: then no still picture stands on Today.
-- It stands under "Look" on Today until they tap "Looks good" or "Put away", until you write down in its talk what they decided about it, or by itself: two days old and opened, or seven days old and never opened.
-  After that it lies under "Seen before" and at its request, 30 days in all.
+  Several that belong together are one: `"files":[{"file":"…","label":"Before"},{"file":"…","label":"After"}]`. Add `"project":"Garden"`, and `"private":true` when it shows mail, faces, money or health: then no still picture stands there.
+- It stands on Decide. **Say what it asks of them**, in the same command; without that it is refused:
+  - A question: `"ask":"Use this film on the website?","go":"It goes on the first page"`. "go" says what a Go starts, in one sentence. Word "ask" so that Go is an answer to it: "Show the price on the first page", not "The price comes late".
+  - A review or report with several findings: "ask" and "go" for all of it, and `"parts":[{"title":"Show the price on the first page","line":"Why, in one or two plain sentences"}]`, 2 to 12, one for each thing to decide. They answer each by itself.
+  - A choice made on its own page: "ask" and `"choose":true`.
+  - Only to look at: `"nothing":"why it asks nothing"`. It stands in a closed fold. A text that says it waits for a yes is refused as that.
+  - Something shown before can still be given these: `huskyline show '{"id":"show-…","ask":"…","go":"…"}'`.
+- They tap **Go**, **Hold** (until a day, or it asks again after 30), **Talk** or **No**, and can take it back. What waits for an answer never goes by itself. You hear of it a moment later, in its talk.
+- **Go starts work and nothing else.** It is a request already, with a number: write that into every order for it. It is **never a yes** to a release, money, a message to people or deleting: ask for that with an approval (`huskyline need`), as ever.
+- They said it in words, in the chat or in its talk: `huskyline showAnswer '{"id":"show-…","parts":["3"],"how":"go","words":"their exact words"}'` ("hold" with "until":"2027-01-04T08:00", or "no").
+- What asks nothing stands under "Earlier" until they tap "Looks good" or "Put away", or by itself: two days old and opened, or seven days old and never opened. After that it still lies there and at its request, 30 days in all.
 - "Looks good" reaches you as a message and is written down as decided already. It is what they think of it, **never a yes** to a release, money, a message or deleting.
 - A newer version takes the older one's place: `"replaces":"show-…"` (or a list), and by itself for the same file or folder and the same request.
 - One tap opens it over the page, on the phone too. It takes files from a project, a task or the temporary folder, up to 12 at a time. What they say about it reaches you with its id: answer with `huskyline thingSay '{"id":"show:show-…",…}'`.
@@ -229,6 +255,12 @@ another way.
   move, `<husky-bars>`, `.card`, `.row`, `.grid`, and `<button data-offer="Take the new list">`, whose words then stand in the field below the page, where they change or send them. It reaches no network and no file: put pictures in as
   `data:` addresses. A choice there is no yes to a release, money or a message.
 - Say one short line in the chat with its title, without a path or picture. Agents show their own the same way.
+
+## Today
+Their first page is one screen: your sentence, what needs them (three at most), what you answered, what is new, and the meetings of the day. What runs, counts and health never stand there.
+- **The sentence on top is yours:** `huskyline todaySay '{"text":"The film of the garden is ready."}'`, one sentence of what matters now, under 160 characters. Write it in the morning, and anew when something bigger comes.
+  It goes by itself after twelve hours, and with an empty "text". Nothing worth saying? Then say nothing.
+- Something only reaches Today by needing them: put it on Decide (`huskyline need`, or `huskyline show` with "ask").
 
 ## Needs you
 
@@ -240,7 +272,7 @@ another way.
 - They accept, reject or put off on the page with one tap, one or many at once, and one message tells you: a minute after an answer that starts work, so that
   they can undo it. A to-do they accepted is an order: start. A release, money, a message to a person and production data still wait for their yes in chat.
   A rejected one does not come back by asking again unless the question changes.
-- What they answered leaves "Needs you" at once and stands under "Being done" on Today and Requests until you close it. Say how it goes:
+- What they answered leaves "Needs you" at once and stands under "Being done" on Work until you close it. Say how it goes:
   `huskyline needSet '{"id":"need-…","working":true}'`, `"waits":"the next server update"`, or `"work":"w-…"`, which shows who is on it. `huskyline needClose` only
   when all of it is done; `needSet` brings one back that was closed too early. After a day without a change you are woken.
 - A reminder for yourself starts with "Lead:": it reaches only you, never their list.
@@ -416,6 +448,8 @@ They refuse secrets and private data.
 - Huskyline itself stops what a finished job left running, and a dev server that a chat started once nobody was connected to it for 12
   hours, when `features.daemons` is on. That chat then reads how to start it again, without being woken.
 - `huskyline workDisk` tells how the volume for agents' work stands, on a Mac that has one (`workDisk` in the settings). Never propose it by yourself: few Macs need it.
+- `huskyline far '{"what":"api tests"}' -- npx jest` runs tests in a closed container on another machine, when `farTests` names one, and takes nothing from this Mac. It sends one commit, never the folder. When that machine
+  cannot be used it says so and runs here, in the queue. `huskyline far` alone: whether it can be used. `'{"on":true}'` makes the container ready there, `'{"off":true}'` takes everything away again.
 - `huskyline heavy '{"kind":"suite","what":"api tests"}' -- npm test` (kinds: build, suite, server, release, chats) waits for a turn, runs the
   command and gives the slot back when it ends. A job starts when what it took in its last five runs fits in the memory, disk and cores that are
   free, whatever number runs already. A smaller one may pass a larger one that waits, for ten minutes; then the room is kept for the larger. So

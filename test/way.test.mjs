@@ -253,10 +253,10 @@ test('the oldest version let in: what raising it would do is counted, and nothin
 });
 
 test('switches, people and the oldest version as their sources give them', async () => {
-  const area = {switches: {repo: 'api', file: 'f.ts', onWithout: ['v2_dark']}, branches: [{repo: '/w/api', live: 'main'}], people: {versions: {collection: 'users', platform: 'c.p', version: 'c.v', active: 'at', not: {'c.test': true}}}};
-  const code = async () => 'export const S = {\n  v2_a: "A \\"quoted\\" one",\n  v2_b:\n    "B",\n  v2_dark: "Dark",\n  v2_c: \'C\',\n};\n';
+  const area = {switches: {repo: 'api', file: 'f.ts', onWithout: ['v2_night']}, branches: [{repo: '/w/api', live: 'main'}], people: {versions: {collection: 'users', platform: 'c.p', version: 'c.v', active: 'at', not: {'c.test': true}}}};
+  const code = async () => 'export const S = {\n  v2_a: "A \\"quoted\\" one",\n  v2_b:\n    "B",\n  v2_night: "Dark",\n  v2_c: \'C\',\n};\n';
   const found = await readSwitches(area, {code, rows: async () => [{key: 'v2_a', enabled: true, updatedAt: new Date(5)}, {key: 'v2_b', enabled: false, userOverrides: [{value: true}, {value: false}]}, {key: 'v2_c', enabled: true, audience: 'admins'}, {key: 'gone', enabled: true}]});
-  assert.deepEqual(Object.entries(found).map(([k, s]) => [k, s.on, s.only, s.team]), [['gone', true, undefined, undefined], ['v2_a', true, undefined, undefined], ['v2_b', false, 1, undefined], ['v2_dark', true, undefined, undefined], ['v2_c', false, undefined, true]]);
+  assert.deepEqual(Object.entries(found).map(([k, s]) => [k, s.on, s.only, s.team]), [['gone', true, undefined, undefined], ['v2_a', true, undefined, undefined], ['v2_b', false, 1, undefined], ['v2_night', true, undefined, undefined], ['v2_c', false, undefined, true]]);
   let steps;
   assert.deepEqual(await readPeople(area, {count: async (_, s) => ((steps = s), [{_id: {platform: 'ios', version: '1.0'}, n: 2}, {_id: {platform: 'android', version: null}, n: 1}])}), {ios: {'1.0': 2}, android: {'': 1}});
   assert.deepEqual(steps[0].$match['c.test'], {$ne: true});

@@ -1,7 +1,7 @@
 import './setup.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -11,7 +11,7 @@ import {appStore, playStore} from '../src/stores.mjs';
 import {createSentences} from '../src/release-sentences.mjs';
 import {gist, numbersIn, sorted, unnumbered} from '../src/release-words.mjs';
 import {createTimeline} from '../src/timeline.mjs';
-import {createTrain, stepOf} from '../src/train.mjs';
+import {createTrain, stepOf, yoursOf} from '../src/train.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2027-01-20T12:00:00Z');
@@ -84,6 +84,17 @@ test('a running release has its step and its usual time, counted over a script t
   const {running} = await w.train.view();
   assert.deepEqual(running, [{project: 'Walnut', what: 'Website', where: 'production', step: 'Asking every address of the server', minutes: 12, usual: 30}]);
   assert.equal(stepOf('10 1 1:00 bash scripts/release/deploy.sh prod\n11 10 1:00 sleep 5', 10, 'deploy'), 'Waiting for Vercel to build it');
+});
+
+test('one release is kept once, however often it is looked at', async t => {
+  const w = world(t);
+  w.commit(900, 'start');
+  w.git(25, 'tag', '-a', 'api/prod/a', '-m', 'x');
+  // A production deploy is kept as a promotion, under which it has to be found again.
+  w.ended = [{key: 'deploy:7:1', kind: 'deploy', what: 'prod', since: NOW - 30 * MINUTE, at: NOW - 20 * MINUTE}];
+  w.releases = [{pid: 10, kind: 'deploy', what: 'prod', minutes: 1}];
+  for (let i = 0; i < 3; i++, w.time += MINUTE) await w.train.view({fresh: true});
+  assert.equal(JSON.parse(readFileSync(join(w.dir, '.git/data/train.json'), 'utf8')).runs.length, 1);
 });
 
 test('production is watched for an hour, then asked seldom until a day is over', async t => {
@@ -384,4 +395,44 @@ test('while Vercel cannot be read, its part is named and all else stays', async 
   assert.ok(coming.some(c => c.need === 'need-1'));
   assert.ok(missing.some(m => m.name === 'Admin'));
   assert.match(projects[0].parts[0].problem, /Vercel is down/);
+});
+
+test('what people notice is in the lead\'s words, never in the code\'s, and what is new counts from when he last looked', async t => {
+  const w = world(t);
+  w.commit(900, 'start');
+  w.git(890, 'tag', '-a', 'ota/production/1/a', '-m', 'ota publish\n\nmessage: The first one');
+  w.commit(100, 'fix(map): the map opens again');
+  w.git(50, 'tag', '-a', 'ota/production/1/b', '-m', 'ota publish\n\nmessage: The map opens again');
+  const release = 'ota/production/1/b';
+  const newest = async () => (await w.train.view({fresh: true})).entries.find(e => !e.test);
+  assert.equal((await newest()).notice, undefined);
+  await w.train.plan({release, notice: ['The map opens again.', 'It is faster.'], for: 'none', wrong: 'It was white for an hour.', show: 'show-0a1b2c3d'});
+  // What he sees next has the words, also when nothing asks for a new reading.
+  assert.equal((await w.train.view()).entries.find(e => !e.test).notice[0], 'The map opens again.');
+  const {notice, for: whom, wrong, show} = await newest();
+  assert.deepEqual([notice, whom, wrong, show], [['The map opens again.', 'It is faster.'], 'Switched off: nobody sees it yet', 'It was white for an hour.', 'show-0a1b2c3d']);
+  for (const code of ['fix(map): the map opens again', 'Sets v2_map to on', 'Reverts 0a1b2c3d4e']) await assert.rejects(w.train.plan({release, notice: code}), /plain sentence/, code);
+  await assert.rejects(w.train.plan({release, notice: ['a', 'b', 'c', 'd']}), /one to three/);
+  await w.train.plan({release, wrong: ''});
+  assert.equal((await newest()).wrong, undefined, 'and can be taken away again');
+  assert.equal(await w.train.news(), 0, 'before he ever looked nothing is called new');
+  await w.train.looked({at: NOW - 60 * MINUTE});
+  assert.equal(await w.train.news(), 1);
+  await w.train.looked({at: NOW});
+  assert.equal(await w.train.news(), 0);
+});
+
+test('of an update over the air it is never said that it is on his phone, only that the phone takes it', () => {
+  const app = {name: 'App'};
+  const area = {name: 'Walnut', stores: {apple: '1', play: 'x'}, branches: [app]};
+  const air = [{part: app, state: 'live', body: 'runtime: 1.6.1'}];
+  const shop = (state, version = '1.6.2') => [{part: {store: 'ios'}, state, version}];
+  assert.match(yoursOf(air, area, {platform: 'ios', version: '1.6.1'}), /^Your iPhone has version 1\.6\.1, so it loads this by itself\. To see it now, close Walnut/);
+  assert.match(yoursOf(air, area, {platform: 'ios', version: '1.5.0'}), /still has version 1\.5\.0\. Update Walnut in the App Store first/);
+  assert.match(yoursOf(air, area, null), /^It loads by itself on version 1\.6\.1\./);
+  assert.equal(yoursOf(shop('live'), area, {platform: 'ios', version: '1.6.2'}), 'It is on your iPhone already.');
+  assert.equal(yoursOf(shop('live'), area, {platform: 'ios', version: '1.6.1'}), 'Your iPhone has version 1.6.1: update it in the App Store.');
+  assert.match(yoursOf(shop('store'), area, {platform: 'ios', version: '1.6.1'}), /^Not in the App Store yet/);
+  assert.equal(yoursOf([{part: {name: 'Website'}, state: 'live'}], area, null), 'It is there already. Nothing to do.');
+  assert.equal(yoursOf([{part: {name: 'Website'}, state: 'failed'}], area, null), null);
 });

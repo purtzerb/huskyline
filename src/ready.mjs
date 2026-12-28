@@ -19,6 +19,8 @@ const FILE = 'ready.json';
 const BEFORE = 60 * MINUTE;
 const UNDER_WAY = 10 * MINUTE;
 const CALENDAR_FRESH = 10 * MINUTE;
+/** The lead's sentence for Today holds for so long; an older one speaks of a morning that is over. */
+const SAID_FOR = 12 * 60 * MINUTE;
 const CRASHES_FRESH = 2 * MINUTE;
 /** So many things of a kind seen in a month without one opened, and the kind steps back. */
 const UNOPENED = 8;
@@ -126,6 +128,15 @@ export const createReady = ({folder = DATA_DIR, meetings, store, crashes, naming
     return found.filter(Boolean);
   };
 
+  /** All meetings of today that are not over, prepared or not. */
+  const today = async () => {
+    const day = new Date(now()).toDateString();
+    return (await kept('meetings', CALENDAR_FRESH, meetings)).list
+      .filter(m => !m.allDay && m.what && m.start && new Date(m.start).toDateString() === day && (m.end ? Date.parse(m.end) > now() : now() - Date.parse(m.start) < BEFORE))
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+      .map(m => ({key: callKey(m), at: Date.parse(m.start), title: flat(m.what, 120), ...(/^https:\/\//.test(m.join ?? '') && {join: m.join})}));
+  };
+
   const broken = async () => {
     const items = (await kept('crashes', CRASHES_FRESH, crashes)).list.filter(i => !i.quiet && i.tone === 'bad' && /^sentry(?:-first)?:/.test(i.key));
     const seen = new Set();
@@ -171,9 +182,9 @@ export const createReady = ({folder = DATA_DIR, meetings, store, crashes, naming
         return {kind, items: [], failed: flat(error.message, 160)};
       }
     }));
-    const back = await change(book => KINDS.filter(kind => unopened(book[kind])));
+    const [{back, said}, day] = await Promise.all([change(book => ({back: KINDS.filter(kind => unopened(book[kind])), said: book.said})), today().catch(() => [])]);
     const items = parts.flatMap(p => p.items);
-    return {items: items.filter(i => !back.includes(i.kind)), less: items.filter(i => back.includes(i.kind)), notChecked: parts.filter(p => p.failed).map(p => ({kind: p.kind, why: p.failed}))};
+    return {...(said && now() - said.at < SAID_FOR && {said}), day, items: items.filter(i => !back.includes(i.kind)), less: items.filter(i => back.includes(i.kind)), notChecked: parts.filter(p => p.failed).map(p => ({kind: p.kind, why: p.failed}))};
   };
 
   let keyRead = null;
@@ -207,6 +218,16 @@ export const createReady = ({folder = DATA_DIR, meetings, store, crashes, naming
 
   return {
     list,
+    /** The one sentence on top of Today: what matters now, in the lead's words. An empty one takes it away. */
+    say: ({text}) => {
+      const line = String(text ?? '').replace(/\s+/g, ' ').trim();
+      if (line.length > 160) throw new Error('Keep it to one sentence, under 160 characters: what matters to them now');
+      return change(book => {
+        if (line) book.said = {text: line, at: now()};
+        else delete book.said;
+        return {said: line || 'nothing'};
+      });
+    },
     /** Only for the owner's own panes, which hold the key. The request's host and origin were already checked. */
     handle: async (req, res, pathname, {json, readBody}) => {
       const action = req.method === 'POST' && pathname.startsWith('/ready/') && pathname.slice('/ready/'.length);

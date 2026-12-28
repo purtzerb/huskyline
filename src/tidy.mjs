@@ -25,7 +25,7 @@ export const planTidy = async ({areas, chats, copies}, now = Date.now()) => {
   const before = now - IDLE_DAYS * DAY;
   const runs = await Promise.all(areas.flatMap(a => a.tidy?.testRuns ?? []).map(folder => oldRuns(folder, before)));
   const turnedOn = (area, what) => Boolean(areas.find(a => a.name === area)?.tidy?.[what]);
-  const byItself = c => c.verdict === 'done' && c.onLive === true && c.at < before && turnedOn(c.area, 'copies');
+  const byItself = c => c.verdict === 'done' && c.onLive === true && !c.result && c.at < before && turnedOn(c.area, 'copies');
   const gone = chats.filter(c => c.agent === 'Claude' && c.folderGone && !c.live && c.at < before);
   return {
     copies: copies.filter(byItself).map(c => c.path),
@@ -42,7 +42,7 @@ export const planTidy = async ({areas, chats, copies}, now = Date.now()) => {
         tasks: c.tasks?.map(t => `${t.number ? `${t.number}. ` : ''}${t.text}`) ?? [],
         // Uncommitted or ignored work would be lost, so those cannot be removed until it is dealt with.
         removable: c.verdict === 'done' || c.verdict === 'unfinished',
-        reasons: c.reasons ?? [],
+        reasons: [...(c.reasons ?? []), ...(c.result ? [`${c.result} is or may hold a finished app or a result`] : [])],
         backedUpFirst: c.settings ?? [],
         liveBranch: c.live ?? null,
         onLive: c.onLive ?? null,

@@ -9,7 +9,7 @@ local KEPT = 200
 local STEPS = 4
 local RECENT_FAILED_MS = 4 * 3_600_000
 
-local agents = { id = "agents", label = "Agents", title = "Agents", every = 4_000 }
+local agents = { id = "agents", behind = "requests", label = "Agents", title = "Agents", every = 4_000 }
 
 --- Only what needs the owner has a color: the rest the lead sees to.
 local STATES = {

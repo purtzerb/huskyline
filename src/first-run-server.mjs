@@ -115,7 +115,7 @@ const areaOf = async ({name, about, details: {folders = [], branches = []} = {}}
 
 /** `setQuiet`, `setTrust` and `remember` are the server's own ways to do these; without one the answer is only kept. */
 export const firstRunService = ({
-  config = CONFIG, folder = DATA_DIR, lists = join(PRIVATE, 'todos'), backups = join(folder, 'todo-backups'), mail = {}, calendar = {}, look = lookAround, setQuiet, setTrust, remember, memory, plan, isLead = async () => false, saidYes = async () => false, now = Date.now,
+  config = CONFIG, folder = DATA_DIR, lists = join(PRIVATE, 'todos'), backups = join(folder, 'todo-backups'), mail = {}, calendar = {}, look = lookAround, setQuiet, setTrust, proofOf, remember, memory, plan, isLead = async () => false, saidYes = async () => false, now = Date.now,
 } = {}) => {
   const settings = async () => JSON.parse(await readFile(config, 'utf8'));
   const save = {
@@ -142,12 +142,12 @@ export const firstRunService = ({
       await writePrivate(config, all);
       return {names};
     },
-    trust: async (value, before = {}, {tap = false} = {}) => {
+    trust: async (value, before = {}, {tap = false, proof} = {}) => {
       const loose = Object.entries(value).find(([, level]) => !['ask', 'prepare'].includes(level));
       if (loose) throw new Error(`Give ${loose[0]} more freedom in Permissions, or by telling the lead`);
       // Back to "ask" only where an answer here had made it stricter.
       const strict = Object.keys(value).filter(p => value[p] === 'prepare');
-      for (const project of (before.strict ?? []).filter(p => value[p] === 'ask')) await setTrust?.({project, level: 'ask'}, {tap});
+      for (const project of (before.strict ?? []).filter(p => value[p] === 'ask')) await setTrust?.({project, level: 'ask'}, {tap, proof});
       for (const project of strict) await setTrust?.({project, level: 'prepare'}, {tap});
       return {strict};
     },
@@ -217,7 +217,7 @@ export const firstRunService = ({
     if (needed(given) && typeof given.version !== 'string') throw new Error('Say which "version" was seen');
     return work(given, ...more);
   };
-  const PAGE = {view, look: firstLook, allow: seen(allow, g => g.on === true), prepare, answer: seen(given => answer(given, {tap: true}), () => true), leave, ...(grow && {memory: memoryDoes})};
+  const PAGE = {view, look: firstLook, allow: seen(allow, g => g.on === true), prepare, answer: seen(({client, ...given}, req) => answer(given, {tap: true, proof: proofOf?.(req, {client})}), () => true), leave, ...(grow && {memory: memoryDoes})};
   offered('/first/', PAGE);
   const listed = names => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
   /** A chat's id can be anybody's, so what opens something needs the yes that was typed in that chat to exactly this question. */
@@ -267,7 +267,7 @@ export const firstRunService = ({
       try {
         if (!req.headers.origin || !sameKey(req.headers['x-needs-key'], await (key ??= pageKey(folder)))) json(403, {error: 'Only the pane can do this'});
         else if (req.headers['content-type'] !== 'application/json') json(415, {error: 'Send JSON'});
-        else json(200, await PAGE[action](await readBody(req)));
+        else json(200, await PAGE[action](await readBody(req), req));
       } catch (error) {
         json(error instanceof Stale ? 409 : 400, {error: error.message});
       }

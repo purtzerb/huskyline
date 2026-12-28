@@ -2,15 +2,15 @@
   "views": {
     "today": {
       "line": "What matters now. If nothing is here, nothing needs you.",
-      "what": "The first question for you, what is new since you last looked, and one line for all the rest.",
-      "can": "Answer right here, or tap the gray line to see what is being handled.",
-      "example": "A question about the printer is at the top. You tap “500”, and it is gone."
+      "what": "One screen: what your lead says matters, what waits for your word, what it answered, and what is new.",
+      "can": "Tap a thing to go to it. Seen takes the new ones away. Everything else is on Work.",
+      "example": "“The film of the garden is ready.” You tap it, look, and answer on Decide."
     },
     "needs": {
-      "line": "Questions only you can answer.",
-      "what": "Everything that waits for your word, the most important first.",
-      "can": "Tap an answer, write one, put it off, or say it is not needed. What starts work can be undone for a minute, under “Being done” on Today.",
-      "example": "“Print 100 or 500 cards?” You tap 500, and the lead goes on with it."
+      "line": "Go starts a thing, Hold keeps it for later.",
+      "what": "Questions, reviews, films and approvals, each with what your answer starts.",
+      "can": "Go moves it to Work, Hold keeps it until a day, No ends it, and Undo takes that back. Only an approval lets something go live.",
+      "example": "A review found seven faults. You tap Go at five, and hold two."
     },
     "ideas": {
       "line": "What we could do one day. Nothing starts before you say “Go”.",
@@ -38,14 +38,20 @@
     },
     "subjects": {
       "line": "What goes on for months, each with a talk of its own.",
-      "what": "A place for each big thing: what runs now, what was decided, and what belongs to it.",
-      "can": "Write in one, and it stays there. The main chat hears a sentence when it matters. A name makes a new one.",
+      "what": "A place for each big thing: how it stands, what matters now, and its talk. The rest is behind “Everything else”.",
+      "can": "Write in one, and it stays there. A name makes a new one, and so does your Go to a big idea.",
       "example": "You ask in Marketing which ad does best, and find the answer there next month."
     },
+    "done": {
+      "line": "What is finished, the new things first.",
+      "what": "Everything you asked for that is done, with what came of it.",
+      "can": "Tap one to see it, or say what is missing, and it is taken up again.",
+      "example": "“Bigger photos” is finished. You open it, and write that one photo is still too small."
+    },
     "requests": {
-      "line": "What you asked for, and how far along it is. What is undecided is on Ideas.",
-      "what": "Everything you asked the lead for, by project, in your words and in your order.",
-      "can": "Tap one to see what was done. Move it to the top, put it off, make it urgent, or say it is not what you meant.",
+      "line": "What is under way, and how far it is. A tap on one only opens it.",
+      "what": "All you asked for, each once: how far it is and who is on it.",
+      "can": "Tap one to see what was done, move it to the top, put it off, or make it urgent.",
       "example": "“Bigger photos” is number 3. You move it to the top, and the next free agent takes it.",
       "states": [
         "Being built: somebody works on it.",
@@ -78,10 +84,10 @@
       "example": "“Fast map” is measuring the map on an iPhone. You read its latest words here."
     },
     "releases": {
-      "line": "What people already have, and what is on its way to them.",
-      "what": "One timeline across all projects: what comes next, what is going out now, and what went out before.",
-      "can": "Tap one to see what changed, how it was tested, how it has done since, and how to go back.",
-      "example": "The app has had the new map since yesterday, with no trouble so far. The next version waits for Apple.",
+      "line": "What went out, newest first, and what you notice of it.",
+      "what": "One card for each release, day by day: what changed for people, who gets it, and what went wrong.",
+      "can": "Tap one for the technical part: tests, how it did since, and the way back.",
+      "example": "“Deleting a list asks first.” Your iPhone loads it by itself; you close the app and open it again.",
       "states": [
         "Being built: somebody works on it.",
         "Built, not out yet: finished, and nobody can get it.",

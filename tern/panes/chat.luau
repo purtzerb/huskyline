@@ -1,6 +1,8 @@
 -- The Chat page: the lead chat as it stands, inside the pane. What it shows comes from omp's own file, and what they write goes to the
 -- chat that runs in Tern. Nothing here answers by itself.
 
+local along = require("./along")
+local needs = require("./needs")
 local ui = tern.ui
 local words = require("./words")
 
@@ -16,6 +18,8 @@ local HIDDEN_MS = 5_000
 local AGAIN_MS = 1_000
 --- One that got lost is given up after this.
 local LOST_MS = 30_000
+--- So many approvals stand below a yes at most.
+local MOST_CARDS = 3
 --- An empty talk where one stood is hardly true, and believed only after this.
 local BLANK_MS = 20_000
 --- Restarting takes no longer than this. After that they may start it themselves.
@@ -23,13 +27,15 @@ local START_MS = 20_000
 --- What was said last is kept, so that a pane that begins anew never stands empty.
 local KEEP_MS, KEEP_MOST = 60_000, 12
 local PAGE = 40
+--- So many at most while the page stays open.
+local MOST = 400
 --- Tern takes no larger picture from a pane.
 local MOST_PICTURE = 15 * 1024 * 1024
 local FIELD = "chat-say"
 --- What a file without words says, as in `chat-file.mjs`.
 local ONLY_PICTURE = "See what I sent."
 
-local chat = { id = "chat", label = "Chat", title = "Chat", every = 10_000, talk = true }
+local chat = { id = "chat", label = "Chat", title = "Chat", every = 10_000, talk = true, holds = "needs" }
 
 --- The server and this page are renewed one after the other, so an answer may be of the version before or after: what it does not
 --- have is empty here. Nil when it is no answer at all.
@@ -109,6 +115,12 @@ local function follow(vs, h, first)
 		if answer then
 			if #answer.waits ~= (if vs.data then #vs.data.waits else 0) then
 				h.moved("chat")
+			end
+			if answer.yes and not (vs.data and vs.data.yes) then
+				h.reload("needs")
+			end
+			if vs.data and vs.data.there == answer.there then
+				vs.most += words.kept(vs.data.items, answer.items, MOST)
 			end
 			vs.data, vs.kept, vs.lost, vs.lost_at, vs.blank_at, vs.tries = answer, false, nil, nil, nil, 0
 			vs.earlier = false
@@ -333,34 +345,13 @@ function chat.view(vs, h): { any }
 	if mine then
 		table.insert(nodes, mine)
 	end
+	-- Words are no yes. What waits for one stands below them, with its button.
+	if vs.data.yes then
+		for _, node in needs.approvals(h.state("needs"), h, MOST_CARDS) do
+			table.insert(nodes, node)
+		end
+	end
 	return nodes
-end
-
---- What will go along: small pictures, each with a way to leave it out.
-local function chosen_pictures(vs, h): any?
-	if #vs.data.draft == 0 then
-		return nil
-	end
-	local nodes = {}
-	for i, picture in vs.data.draft do
-		local still = if picture.mime then blob(vs, h, { path = picture.file, mime = picture.mime }) else nil
-		nodes[i] = ui.node("row", { key = picture.id, gap = "none", align = "start" }, {
-			if still then ui.node("image", { key = "still", blob = still, alt = picture.name, max = { h = "4lines" } }) else ui.node("attachment", { key = "file", name = picture.name }),
-			ui.button("", { key = "away", icon = "x", size = "sm", variant = "quiet", title = "Leave it out", aria = `Leave out {picture.name}`, busy = vs.busy[picture.id], actions = { click = h.tap("unpicture", picture.id) } }),
-		})
-	end
-	return ui.node("row", { key = "draft", gap = "sm", wrap = true }, nodes)
-end
-
---- On the phone the + is a page as small as a button: only a page can bring up the phone's own camera, photos and files. The first tap
---- gives it the keyboard, so that Tern leaves it alone while they look for a photo, and it shows its three ways; the next one takes
---- one of them. `pane.css` shows the + for the screen it is on.
-local function plus(vs, h): any
-	local page = vs.data.plus
-	return ui.node("row", { key = "add", role = if page and page.open then "huskyline.ways.open" else nil, gap = "none", align = "end" }, words.nodes(
-		if page then ui.node("web", { key = "phone", role = "huskyline.plus.phone", hidden = true, url = page.at, title = "Add photos and files", w = if page.open then 230 else 44, h = if page.open then 150 else 44 }) else nil,
-		ui.button("", { key = "plus", role = "huskyline.plus", icon = "plus", variant = "quiet", title = "Add photos and files", aria = "Add photos and files", busy = vs.busy.pick, actions = { click = h.tap("pick") } })
-	))
 end
 
 --- What it does and how to end that; while it does nothing, which model it is. A tap on that changes it.
@@ -429,8 +420,10 @@ function chat.dock(vs, h): { any }
 			words.muted("The lead chat is closed. You can read it."),
 			ui.button("Open in omp", { key = "omp", size = "sm", icon = "terminal", busy = vs.busy.omp, actions = { click = h.tap("omp") } }),
 		}) else nil,
-		chosen_pictures(vs, h),
-		h.write(FIELD, { key = "write", ready = #data.draft > 0, first = plus(vs, h), verb = "say", placeholder = "Say something", title = "Send", talk = true, lines = 8, off = not data.open })
+		along.chosen(h, data.draft, vs.busy, function(id)
+			return h.tap("unpicture", id)
+		end),
+		h.write(FIELD, { key = "write", ready = #data.draft > 0, first = along.plus(data.plus, vs.busy.pick, h.tap("pick")), verb = "say", placeholder = "Say something", title = "Send", talk = true, lines = 8, off = not data.open })
 	)
 end
 
@@ -517,24 +510,14 @@ function chat.tap(vs, h, verb: string, arg: string)
 			end
 			h.render()
 		end, 60_000)
+	elseif verb ~= "omp" then
+		needs.tap(h.state("needs"), h, verb, arg)
 	end
 end
 
 --- Files of this Mac that are dropped on the page or pasted come as their paths. They go along like those of the phone.
 function chat.paste(vs, h, name: string?, text: string): boolean
-	if (name and name ~= FIELD) or #text > 8000 or not string.match(text, "^%s*['\"]?[~/]") then
-		return false
-	end
-	h.as_owner("/chat-window/attach", { text = text }, function(answer, problem)
-		if problem then
-			h.toast("error", problem)
-		end
-		if problem or answer.added == 0 then
-			h.insert(FIELD, text)
-		end
-		h.render()
-	end, 60_000)
-	return true
+	return (not name or name == FIELD) and along.paste(h, "/chat-window/attach", FIELD, text, {})
 end
 
 local function look(vs, h)
@@ -614,6 +597,8 @@ function chat.act(vs, h, act: string, value: string)
 				h.sheet({ id = `chat:{id}`, title = "Pictures", files = all, at = tonumber(at) })
 			end
 		end
+	else
+		needs.act(h.state("needs"), h, act, value)
 	end
 end
 

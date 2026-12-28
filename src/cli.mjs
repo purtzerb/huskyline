@@ -216,13 +216,15 @@ const HERE = {
       if (!ok) throw new Error(`Not restarted: the server that runs is kept, as the new one failed its check (\`huskyline smoke\`).\n- ${problems.join('\n- ')}\nPut that right, or \`huskyline restart '{"force":true}'\`.`);
       ({slow} = found);
     }
-    // Whoever set it up with install.sh gets what an update brought for omp and Claude Code.
-    if (existsSync(join(PRIVATE, 'installed.json'))) await run(process.execPath, [join(ROOT, 'src/setup.mjs'), 'refresh']);
     await stopServer();
     forgetCrashes();
     await startServer();
+    // Whoever set it up with install.sh gets what an update brought for omp, Claude Code and Tern. It makes every pane anew, and those
+    // would show nothing while no server answers: so it comes after that.
+    if (existsSync(join(PRIVATE, 'installed.json'))) await run(process.execPath, [join(ROOT, 'src/setup.mjs'), 'refresh']);
     return {restarted: true, ...(slow && {slow})};
   },
+  sample: async ({off} = {}) => (await import('./sample.mjs')).sample({off}),
   backups: async () => (await import('./backup.mjs')).listBackups(),
   restore: async ({name, file}) => {
     // Only ever adds what is missing, so nothing has to stand still for it.
@@ -268,6 +270,14 @@ try {
       const {kind, what, chats, forOwner} = JSON.parse(rest[0]);
       process.exitCode = await runHeavy({kind, what, chats, forOwner: forOwner === true, command: cut < 0 ? [] : rest.slice(cut + 1)});
     }
+  } else if (method === 'far') {
+    // As above. Alone it says whether tests can run on the other machine.
+    const {farOff, farOn, farState, runFar} = await import('./far.mjs');
+    const cut = process.argv.indexOf('--', 3);
+    const {what, commit, on, off} = JSON.parse(given);
+    if (on) await forLead(from);
+    if (on || off || (cut < 0 && !what)) console.log(JSON.stringify(await (on ? farOn : off ? farOff : farState)(), null, 2));
+    else process.exitCode = await runFar({what, commit, command: cut < 0 ? [] : process.argv.slice(cut + 1)});
   } else if (method === 'agy' || method === 'gemini') {
     // Also here: it can run for many minutes, and its answer is text.
     needsFeature('gemini');

@@ -1,7 +1,10 @@
--- "Releases": one line of time, from what goes out next down to what went out weeks ago. An entry is one release, whatever
--- parts of a project went with it, and folds open in its place with all there is to know of it.
+-- "Out": what went out, newest first and day by day. A card is one release, whatever parts of a project went with it: what people notice in the
+-- lead's words, who gets it, whether the owner has it on their phone, and what went wrong. All there is to know of it folds open in its place.
+-- What comes next lies above, folded. Its id is "releases", as links and talks lead there by that.
 
 local ui = tern.ui
+local look = require("./look")
+local naming = require("./name")
 local rows = require("./rows")
 local words = require("./words")
 
@@ -11,12 +14,11 @@ local HOUR = 60 * MINUTE
 local OLD_S = 420
 --- So much more than usual is worth a word.
 local LONGER = 1.25
---- After it went out, a release stands under "Now" for so long.
-local WATCHED = HOUR
-local JUST = 2 * HOUR
 local DAY = 24 * HOUR
---- What wrong a release did stays on top for a day.
-local WRONG = DAY
+--- Days of so many days back stand open, the ones before them lie in a fold. The newest one is open however old.
+local DAYS = 4
+--- So many changes of the huskyline itself are named for one day.
+local TITLES = 4
 --- The colour of a project's name, by its place in the list. Yellow and red are for what is wrong.
 local TONES = { "accent", "info", "muted", "success" }
 
@@ -24,10 +26,20 @@ local STATES = {
 	live = { "Out", "" }, store = { "Waiting for the store", "info" }, refused = { "Refused by the store", "error" }, back = { "Pulled back", "warning" }, failed = { "Did not go out", "warning" }, going = { "Going out", "accent" }, unknown = { "Not known whether it is live", "" }, merged = { "Live after the next restart", "" },
 }
 
-local releases = { id = "releases", label = "Releases", title = "Releases", slow = true }
+local releases = { id = "releases", label = "Out", title = "Out", slow = true }
 
 function releases.new(saved)
 	return { open = saved and saved.open, project = saved and saved.project or "", tests = saved and saved.tests or false, detail = {}, busy = {} }
+end
+
+--- What was new is no longer so when they come back.
+function releases.leave(vs)
+	vs.since = nil
+end
+
+--- Whether something went out that they have not seen, for the word on top of the tab.
+function releases.news(vs, asked: any): boolean
+	return asked ~= nil and (asked.out or 0) > 0 and not vs.told
 end
 
 function releases.save(vs)
@@ -295,24 +307,72 @@ local function standing(e): string
 	return if #list > 0 and #list < #e.parts then `{table.concat(list, ", ")}: {string.lower(string.sub(said, 1, 1))}{string.sub(said, 2)}` else said
 end
 
---- What went out. `now`: it still stands on top, watched or in trouble.
-local function past(vs, h, data, e, time: string, now: boolean?): (any, any?)
-	local state = STATES[e.state]
-	local bad = e.watch and e.watch.state == "bad" and now
-	local fresh = os.time() * 1000 - e.at < JUST
-	local small = about(vs, data, e.project, { { if names(e) == e.project then nil else names(e) }, { if e.state == "live" and now then nil else standing(e), state[2] }, { if (e.more or 0) > 0 then `{e.more} more` else nil } }, if fresh then `{time}, {words.ago(e.at)}` else time)
-	local nodes = {}
-	if now then
-		local w = e.watch
-		if bad then
-			nodes = { words.plain(w.text, "error"), ui.node("row", { key = "do", gap = "sm", wrap = true }, words.nodes(ui.button("Lead chat", { key = "lead", size = "sm", variant = "primary", icon = "sparkle", busy = vs.busy.lead, actions = { click = h.tap("lead") } }), rows.link(w.url, "Look at it"))) }
-		elseif w and w.state == "watching" then
-			nodes = { words.plain("Being watched, no trouble so far.", "info") }
-		elseif w then
-			nodes = { words.muted(w.text) }
+--- Which day it was, in words.
+local function day_of(ms: number): string
+	local at, now = os.date("*t", ms // 1000), os.date("*t")
+	if at.yday == now.yday and at.year == now.year then
+		return "Today"
+	end
+	local before = os.date("*t", os.time({ year = now.year, month = now.month, day = now.day - 1, hour = 12 }))
+	return if at.yday == before.yday and at.year == before.year then "Yesterday" else `{os.date("%A, %b", ms // 1000)} {at.day}`
+end
+
+--- What the lead showed of it, with its still picture.
+local function shown(h, id: string?): any?
+	for _, show in if id then h.look().shows else {} do
+		if show.id == id then
+			return look.small(h.look(), h, show)
 		end
 	end
-	return place(vs, h, e, e.title, small, { nodes = nodes, tone = if bad then "error" elseif now then "info" elseif e.state == "live" then "neutral" else state[2], icon = if bad or e.state == "refused" or e.state == "failed" then "warn" elseif e.state == "store" then "clock" elseif e.state == "back" then "undo" elseif e.state == "going" then "rocket" elseif e.state == "unknown" then "help" elseif e.state == "merged" then "clock" else "check" })
+	return nil
+end
+
+--- What went out, as people meet it. `e.titles`: several of Huskyline itself on one day, in one card.
+local function past(vs, h, data, e): any
+	local open = vs.open == e.id
+	local act = { click = `open={e.id}` }
+	local state = STATES[e.state]
+	local bad = e.watch and e.watch.state == "bad"
+	local own = e.project == data.own
+	local head = { ui.span(if own then naming.app else e.project, `{TONES[(table.find(data.names, e.project) or 1)] or "info"} strong`) }
+	local about_it = words.dots({ if own or names(e) == e.project then nil else names(e), if e.titles then nil else words.clock(e.at) }, 2)
+	if about_it ~= "" then
+		table.insert(head, ui.span(` · {about_it}`, "muted"))
+	end
+	local told = {}
+	for i, line in e.notice or {} do
+		told[i] = ui.node("text", { key = `n{i}`, spans = { ui.span(line, if i == 1 then "strong" else "") } })
+	end
+	if #told == 0 then
+		for i, title in e.titles or { e.title } do
+			told[i] = ui.node("text", { key = `n{i}`, spans = { ui.span(if e.titles then `· {title}` else title, if e.titles then "" else "strong") } })
+		end
+		table.insert(told, words.muted("Your lead has not said yet what people notice."))
+	end
+	local more = {}
+	if open then
+		-- What one says wrong costs only its own details, never the page.
+		local fine, inside = pcall(opened, vs, h, e)
+		more = if fine then inside else { words.muted("The details could not be read.") }
+	end
+	return ui.node("card", { key = `e-{key(e.id)}`, selected = open, min = { w = 1 }, tone = if bad or e.wrong or e.state == "failed" or e.state == "refused" then "warning" else nil }, { ui.node("col", { key = "in", gap = "sm" }, words.nodes(
+		ui.node("row", { key = "top", gap = "sm", align = "center", justify = "between" }, words.nodes(
+			ui.text(head),
+			if vs.since and e.at > vs.since then ui.node("text", { key = "new", spans = { ui.span("● New", "accent") }, aria = "New" }) else nil
+		)),
+		ui.node("col", { key = "told", gap = "xs" }, told),
+		if e["for"] then words.muted(e["for"]) else nil,
+		if e.state ~= "live" then ui.text({ ui.span(standing(e), if state[2] ~= "" then state[2] else "muted") }) else nil,
+		if e.wrong then words.plain(`What went wrong: {e.wrong}`, "warning") else nil,
+		if bad then words.plain(e.watch.text, "error") else nil,
+		if e.yours then words.plain(e.yours) else nil,
+		shown(h, e.show),
+		ui.node("row", { key = "do", gap = "sm", wrap = true }, words.nodes(
+			if bad then ui.button("Lead chat", { key = "lead", size = "sm", variant = "primary", icon = "sparkle", busy = vs.busy.lead, actions = { click = h.tap("lead") } }) else nil,
+			if e.titles then nil else ui.button(if open then "Less" else "More, and the technical part", { key = "more", size = "sm", variant = "quiet", icon = if open then "arrow-up" else "arrow-down", actions = act })
+		)),
+		table.unpack(more)
+	)) })
 end
 
 --- What changes nothing for anybody: small and gray, all of a group in one line.
@@ -327,53 +387,6 @@ local function quiet(h, name: string, list): any
 	end
 	local said = words.dots({ if tests > 0 then words.count(tests, "test version") else nil, if #list > tests then words.count(#list - tests, "release") .. " behind the scenes" else nil }, 2)
 	return h.fold(`quiet-{name}`, said, { ui.node("col", { key = "list", gap = "xs" }, nodes) })
-end
-
---- Among all projects the huskyline itself takes one line for each day, so that it pushes nobody down.
-local function own_line(vs, day: string, data, list, time): any
-	if #list == 0 then
-		return nil
-	end
-	local things, first = 0, nil
-	for _, e in list do
-		if not e.quiet then
-			things += (e.more or 0) + 1
-			first = first or e.title
-		end
-	end
-	if not first then
-		return nil
-	end
-	return spot(`own-{day}`, nil, "wrench", { ui.node("col", { key = "head", gap = "xs", actions = { click = `project={data.own}` } }, { about(vs, data, data.own, { { `{words.count(things, "thing")}, for example: {first}` } }, time(list[1].at)) }) })
-end
-
---- Midnight of the day, so many days before it.
-local function midnight(days: number): number
-	local d = os.date("*t")
-	return os.time({ year = d.year, month = d.month, day = d.day - days, hour = 0 }) * 1000
-end
-
---- The groups of the past, each with its first moment and how a time is written in it. Weeks begin on Monday.
-local function spans_of(now: number): { any }
-	local weekday = (os.date("*t").wday + 5) % 7
-	local day = function(ms)
-		return `{os.date("%a", ms // 1000)} {words.clock(ms)}`
-	end
-	local date = function(ms)
-		return `{os.date("%b", ms // 1000)} {os.date("*t", ms // 1000).day}`
-	end
-	local dated = function(ms)
-		return `{date(ms)} {words.clock(ms)}`
-	end
-	local list = { { id = "just", title = "Just went out", from = now - JUST, time = words.clock }, { id = "today", title = "Today", from = midnight(0), time = words.clock }, { id = "yesterday", title = "Yesterday", from = midnight(1), time = words.clock } }
-	if weekday > 1 then
-		table.insert(list, { id = "week", title = "Earlier this week", from = midnight(weekday), time = day })
-	end
-	for i = 1, 6 do
-		local from = midnight(weekday + 7 * i)
-		table.insert(list, { id = `w{i}`, title = if i == 1 then "Last week" else `Week of {date(from)}`, from = from, time = dated, closed = true })
-	end
-	return list
 end
 
 local function group(name: string, title: string, nodes: { any }): any
@@ -435,7 +448,7 @@ function releases.view(vs, h): { any }
 	for i, name in data.names do
 		table.insert(filter, ui.button(name, { key = `f{i}`, size = "sm", on = vs.project == name, actions = { click = `project={name}` } }))
 	end
-	local nodes = { h.head("Releases"), ui.node("row", { key = "filter", gap = "xs", wrap = true }, filter) }
+	local nodes = { h.head("Out"), ui.node("row", { key = "filter", gap = "xs", wrap = true }, filter) }
 	if now - (data.readAt or now) > OLD_S * 1000 then
 		table.insert(nodes, words.muted(`Read at {words.clock(data.readAt)}, and not again since then.`))
 	end
@@ -447,82 +460,86 @@ function releases.view(vs, h): { any }
 		table.insert(nodes, words.muted(`Could not be read just now: {table.concat(list, ", ")}.`))
 	end
 
-	local soon = {}
-	for _, c in data.coming do
-		if mine(c) then
-			draw(soon, coming, vs, h, data, c)
-		end
-	end
-	if #soon > 0 then
-		table.insert(nodes, group("coming", "Coming up", soon))
-	end
-
-	local top, rest = {}, {}
+	local top = {}
 	for i, r in data.running do
 		if (vs.project == "" or not r.project or r.project == vs.project) and (vs.tests or r.where == "production") then
 			draw(top, going, vs, data, r, i)
 		end
 	end
-	for _, e in data.entries do
-		if mine(e) then
-			-- It is watched from when the last part of it was out.
-			local out = e.at
-			for _, p in e.parts do
-				out = math.max(out, p.at or 0)
-			end
-			local age = now - out
-			local bad = e.watch and e.watch.state == "bad"
-			if not e.quiet and not e.test and (e.state == "going" or (e.watch and ((age < WATCHED and e.watch.state ~= "unseen") or (bad and age < WRONG)))) then
-				draw(top, past, vs, h, data, e, words.clock(e.at), true)
-			elseif not e.test or vs.tests then
-				table.insert(rest, e)
-			end
+	if #top > 0 then
+		table.insert(nodes, group("now", "Going out now", top))
+	end
+	local soon, asks = {}, false
+	for _, c in data.coming do
+		if mine(c) then
+			asks = asks or c.need ~= nil or c.id == vs.open
+			draw(soon, coming, vs, h, data, c)
 		end
 	end
-	if #top > 0 then
-		table.insert(nodes, group("now", "Now", top))
+	if #soon > 0 then
+		table.insert(nodes, if asks then group("coming", "Coming up", soon) else h.fold("coming", `Coming up · {#soon}`, { ui.node("col", { key = "list", gap = "sm" }, soon) }))
 	end
 
-	local at = 1
-	local any = false
-	local own = {}
-	for _, span in spans_of(now) do
-		local list, small = {}, {}
-		local folded = span.closed
-		for i = at, #rest do
-			if rest[i].at < span.from then
-				break
+	-- What was new when they came stays marked until they leave, on every pane it is seen from then on.
+	local newest = 0
+	for _, e in data.entries do
+		newest = math.max(newest, if e.test or e.quiet then 0 else e.at)
+	end
+	vs.since = vs.since or (if (data.seenAt or 0) > 0 then data.seenAt else newest)
+	if newest > math.max(data.seenAt or 0, vs.told or 0) and h.visible() then
+		vs.told = newest
+		h.as_owner("/owner/out-seen", { at = newest }, function() end)
+	end
+
+	local days, by = {}, {}
+	for _, e in data.entries do
+		if mine(e) and (not e.test or vs.tests) then
+			local name = os.date("%Y-%m-%d", e.at // 1000) :: string
+			if not by[name] then
+				by[name] = { name = name, at = e.at, list = {}, small = {}, own = {} }
+				table.insert(days, by[name])
 			end
-			folded = folded and rest[i].id ~= vs.open
-		end
-		while rest[at] and rest[at].at >= span.from do
-			local e = rest[at]
-			if vs.project == "" and e.project == data.own and e.id ~= vs.open then
-				table.insert(own, e)
-			elseif e.quiet or e.test then
-				table.insert(small, e)
-			else
-				draw(list, past, vs, h, data, e, span.time(e.at))
-			end
-			at += 1
-		end
-		local n = #list
-		-- What just went out of it stands with its day.
-		if span.id ~= "just" then
-			local of_day, later = {}, {}
-			for _, e in own do
-				table.insert(if e.at >= span.from then of_day else later, e)
-			end
-			own = later
-			draw(list, own_line, vs, span.id, data, of_day, span.time)
-		end
-		draw(list, quiet, h, span.id, small)
-		if #list > 0 then
-			any = true
-			table.insert(nodes, if folded then h.fold(`span-{span.id}`, `{span.title} · {words.count(n, "release")}`, { ui.node("col", { key = span.id, gap = "sm" }, list) }) else group(span.id, span.title, list))
+			table.insert(if e.quiet or e.test then by[name].small elseif e.project == data.own and e.id ~= vs.open and vs.project ~= data.own then by[name].own else by[name].list, e)
 		end
 	end
-	if not any and #top == 0 then
+	local older, holds = {}, false
+	for i, day in days do
+		-- What changed in the huskyline itself is one card for each day.
+		local first = day.own[1]
+		if first then
+			local note = (data.days or {})[day.name] or {}
+			local titles = {}
+			for n = 1, math.min(#day.own, TITLES) do
+				titles[n] = day.own[n].title
+			end
+			if #day.own > TITLES then
+				table.insert(titles, `and {#day.own - TITLES} more`)
+			end
+			local at = 1
+			while day.list[at] and day.list[at].at > first.at do
+				at += 1
+			end
+			table.insert(day.list, at, { id = `{data.own}:{day.name}`, project = data.own, at = first.at, titles = titles, parts = {}, state = first.state, yours = if first.state == "live" then "It runs already. Nothing to do." else nil, notice = note.notice, ["for"] = note["for"], wrong = note.wrong, show = note.show })
+		end
+		local long_ago = i > 1 and day.at < (os.time() * 1000) - DAYS * DAY
+		local list = {}
+		for _, e in day.list do
+			draw(list, past, vs, h, data, e)
+		end
+		draw(list, quiet, h, day.name, day.small)
+		for _, e in day.list do
+			holds = holds or (long_ago and e.id == vs.open)
+		end
+		if #list > 0 then
+			table.insert(if long_ago then older else nodes, group(`day-{day.name}`, day_of(day.at), list))
+		end
+	end
+	if #older > 0 then
+		-- It stays open while what they look at is in it.
+		local all = ui.node("col", { key = "earlier", gap = "lg" }, older)
+		table.insert(nodes, if holds then all else h.fold("older", `Earlier · {words.count(#older, "day")}`, { all }))
+	end
+	if #days == 0 and #top == 0 then
 		table.insert(nodes, words.muted("Nothing went out in the last few weeks."))
 	end
 	table.insert(nodes, ui.node("row", { key = "tests", gap = "sm", align = "center" }, { ui.button("Show test versions", { key = "switch", size = "sm", variant = "quiet", on = vs.tests, icon = if vs.tests then "check" else "plus", actions = { click = "tests=" } }) }))
@@ -532,23 +549,6 @@ function releases.view(vs, h): { any }
 	end
 	table.insert(nodes, h.links({}))
 	return { ui.node("col", { key = "page", gap = "lg", max = { w = "110ch" } }, nodes) }
-end
-
---- For Today: the first few that come, and the last ones that went out. Nil when there is none.
-function releases.lines(data, h): (any, any)
-	local soon, went = {}, {}
-	for _, c in data.coming do
-		-- Only what has a day or stands in line: what waits for him is in Needs: a next version without a day is always coming.
-		if #soon < 2 and not c.need and (c.when or string.find(c.id, "^queue:") or string.find(c.id, "^[^:]+:%a+:")) then
-			table.insert(soon, rows.row(`c{#soon}`, c.title, "", words.dots({ c.project, c.when, c.waits }, 3), { ui.button("Show", { key = "show", size = "sm", variant = "quiet", actions = { click = `go=releases:{c.id}` } }) }))
-		end
-	end
-	for _, e in data.entries do
-		if #went < 3 and not e.test and not e.quiet and os.time() * 1000 - e.at < DAY and (e.state == "live" or e.state == "store") and e.project ~= data.own then
-			table.insert(went, rows.row(`w{#went}`, e.title, "", words.dots({ words.when(e.at), e.project, names(e) }, 3), { ui.button("Show", { key = "show", size = "sm", variant = "quiet", actions = { click = `go=releases:{e.id}` } }) }))
-		end
-	end
-	return rows.group(h, "coming", "Coming up next", soon), rows.group(h, "live", "Went out", went)
 end
 
 function releases.known(vs, id: string)
@@ -566,7 +566,6 @@ function releases.known(vs, id: string)
 end
 
 function releases.pick(vs, h, id: string)
-	-- An older week stays open while what he looks at is in it.
 	vs.open, vs.project = id, ""
 	read(vs, h, id)
 end

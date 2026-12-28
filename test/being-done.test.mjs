@@ -108,13 +108,13 @@ test('undone within the minute it leaves no trace with the lead; afterwards he c
 
 test('one of several accepted at once can be undone alone', async t => {
   const {needs, sent, pass, stands} = setup(t);
-  const [a, b] = [await needs.add(GUIDE), await needs.add(TODO)];
+  const [a, b] = [await needs.add({...TODO, question: 'Sweep the yard'}), await needs.add(TODO)];
   const {hold} = await needs.batch({items: [a, b].map(({id}) => ({id, version: 1})), action: 'accept', submission: 'b1'}, TERN);
   assert.equal(hold, START_HOLD);
   await needs.undo({submission: 'b1', id: b.id});
   await pass(START_HOLD);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /^Kim's yes, given on the Needs page, undo time over/);
+  assert.match(sent[0], /Sweep the yard/);
   assert.doesNotMatch(sent[0], /old script/);
   assert.equal((await stands()).count, 1);
 });

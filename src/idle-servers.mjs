@@ -1,13 +1,15 @@
+import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {readJsonFile} from './files.mjs';
-import {groupProcesses, IDLE_SERVER, kindOf, sessionAbove, toolOf} from './machine.mjs';
+import {groupProcesses, IDLE_SERVER, kindOf, sessionAbove, SMALL_SERVER, toolOf} from './machine.mjs';
 import {parseProcesses, sessionsOf} from './machine-probe.mjs';
 import {leaveNote} from './talk.mjs';
-import {ROOT, run} from './util.mjs';
+import {git, OWNER, ROOT, run} from './util.mjs';
 
 /**
- * A dev server that a chat or its agent started ends by itself once nobody has used it for half a day, and its chat reads
- * how to start it again. Only a server with the chat that started it on itself or above it counts, so none of the owner's own is touched.
+ * A dev server that a chat or its agent started ends by itself once nobody has used it for 20 minutes, and its chat reads
+ * how to start it again. One that takes little and whose link the owner was given stays: they may open it hours later. Only a server with the chat that started it on itself or above it counts, so none of the owner's own is touched.
+ * Besides, our own servers that a test or a finished worktree left running end after two hours.
  */
 
 const listProcesses = async () => parseProcesses(await run('/bin/ps', ['-Aww', '-o', 'pid=,ppid=,state=,rss=,time=,etime=,command='], {env: {LC_ALL: 'C'}}));
@@ -42,32 +44,86 @@ const chatAbove = async (head, processes, sessions) => {
   return chat ? chat.command.match(/--resume[= ](\S+)/)?.[1] : sessionAbove(head, byPid, await sessions(chain.map(p => p.pid)))?.chat;
 };
 
-/** Gives a look, to be called every few minutes; it gives what it ended. `groups` are the monitor's, or null when it is not looking. */
-export const createIdleServers = ({groups, list = listProcesses, sessions = sessionsOf, ports = readPorts, note = leaveNote, kill = process.kill, wait = 5000, now = Date.now}) => async () => {
-  const idle = (await groups() ?? []).filter(g => g.kind === 'dev' && g.proven && g.chat && !g.queued && g.folder && g.listening && !g.connected && now() - g.quietSince >= IDLE_SERVER);
-  if (!idle.length) return [];
-  const processes = await list();
-  const running = groupProcesses(processes);
-  const ended = [];
-  for (const seen of idle) {
-    // The number may be another program's by now.
-    const group = running.find(g => g.kind === 'dev' && g.head.pid === seen.pid && toolOf(g.head.command) === seen.tool && g.head.age >= IDLE_SERVER);
-    if (!group) continue;
-    const [chat, use] = await Promise.all([chatAbove(group.head, processes, sessions), ports(group.pids)]);
-    if (chat !== seen.chat || use.connected) continue;
-    const end = (pid, signal) => {
-      try {
-        kill(pid, signal);
-      } catch {} // gone by itself
-    };
-    for (const pid of group.pids) end(pid, 'SIGTERM');
-    await new Promise(done => setTimeout(done, wait));
-    const commands = new Map((await list()).map(p => [p.pid, p]));
-    for (const pid of group.pids) if (commands.get(pid)?.age >= wait && toolOf(commands.get(pid).command) === seen.tool) end(pid, 'SIGKILL');
-    const where = use.ports.length ? `, port ${use.ports.join(' and ')}` : '';
-    const text = `Huskyline ended the dev server this chat had started (${seen.name}${where}): nobody was connected to it for ${IDLE_SERVER / 3_600_000} hours. Nothing to do. To start it again:\n${await startAgain(seen.folder, seen.tool)}`;
-    await note(chat, text);
-    ended.push({...seen, text: `${seen.name} was ended after ${IDLE_SERVER / 3_600_000} idle hours (${seen.owner})`});
+/** One that stays for its link is asked about again after this long. */
+const STAYS_FOR = 6 * 3_600_000;
+
+/** So long a server of a test, or of a copy of the code that is over, may stay before it is ended. */
+export const LEFT = 2 * 60 * 60_000;
+/** Our own long-running programs: the script node was started with. */
+const OURS = /^\S*node\S*(?: --?\S+(?:=\S+)?)*? (\S+)\/src\/(?:server|chat-keeper|starter)\.mjs(?: |$)/;
+/** A folder that a test made in the temporary folder of the Mac. */
+const OF_A_TEST = /(?:^| )(?:\/private)?\/var\/folders\/[^/ ]+\/[^/ ]+\/T\//;
+
+/** Whether this copy of the code is over: gone, or a worktree whose work is all in the main branch. */
+export const finished = async folder => {
+  if (!existsSync(folder)) return true;
+  try {
+    if (!(await git(folder, ['rev-parse', '--path-format=absolute', '--git-dir'])).includes('/worktrees/')) return false;
+    if ((await git(folder, ['status', '--porcelain'])).trim()) return false;
+    await git(folder, ['merge-base', '--is-ancestor', 'HEAD', 'origin/HEAD']);
+    return true;
+  } catch {
+    return false;
   }
-  return ended;
+};
+
+/**
+ * Gives a look, to be called every few minutes; it gives what it ended. `groups` are the monitor's, or null when it is not looking. `told`
+ * gives the ports the owner has a link to, or null when nobody can say, and then nothing ends.
+ */
+export const createIdleServers = ({groups, told, list = listProcesses, sessions = sessionsOf, ports = readPorts, note = leaveNote, kill = process.kill, wait = 5000, now = Date.now, over = finished}, stays = new Map()) => {
+  const end = (pid, signal) => {
+    try {
+      kill(pid, signal);
+    } catch {} // gone by itself
+  };
+
+  /** What tests and finished copies of the code left running: nobody started it from a chat that could be told. */
+  const endLeft = async () => {
+    const left = [];
+    for (const p of await list()) {
+      const folder = p.ppid === 1 && p.age >= LEFT && p.command.match(OURS)?.[1];
+      if (folder && (OF_A_TEST.test(p.command) || await over(folder))) left.push({...p, folder});
+    }
+    if (!left.length) return [];
+    for (const {pid} of left) end(pid, 'SIGTERM');
+    await new Promise(done => setTimeout(done, wait));
+    const commands = new Map((await list()).map(p => [p.pid, p.command]));
+    for (const {pid, command} of left) if (commands.get(pid) === command) end(pid, 'SIGKILL');
+    return left.map(({pid, folder}) => ({pid, text: `A server left by ${folder} was ended after ${LEFT / 3_600_000} hours`}));
+  };
+
+  const endIdle = async () => {
+    const idle = (await groups() ?? []).filter(g => g.kind === 'dev' && g.proven && g.chat && !g.queued && g.folder && g.listening && !g.connected && now() - g.quietSince >= IDLE_SERVER && !(g.memory < SMALL_SERVER && now() - stays.get(`${g.pid}:${g.signature}`) < STAYS_FOR));
+    if (!idle.length) return [];
+    const links = await told();
+    if (!links) return [];
+    const processes = await list();
+    const running = groupProcesses(processes);
+    const ended = [];
+    for (const seen of idle) {
+      // The number may be another program's by now.
+      const group = running.find(g => g.kind === 'dev' && g.head.pid === seen.pid && toolOf(g.head.command) === seen.tool && g.head.age >= IDLE_SERVER);
+      if (!group) continue;
+      const [chat, use] = await Promise.all([chatAbove(group.head, processes, sessions), ports(group.pids)]);
+      // It listened a moment ago, so no port at all means that this could not be read.
+      if (chat !== seen.chat || use.connected || !use.ports.length) continue;
+      const linked = use.ports.some(port => links.has(port));
+      if (linked && seen.memory < SMALL_SERVER) {
+        stays.set(`${seen.pid}:${seen.signature}`, now());
+        continue;
+      }
+      for (const pid of group.pids) end(pid, 'SIGTERM');
+      await new Promise(done => setTimeout(done, wait));
+      const commands = new Map((await list()).map(p => [p.pid, p]));
+      for (const pid of group.pids) if (commands.get(pid)?.age >= wait && toolOf(commands.get(pid).command) === seen.tool) end(pid, 'SIGKILL');
+      const where = use.ports.length ? `, port ${use.ports.join(' and ')}` : '';
+      const text = `Huskyline ended the dev server this chat had started (${seen.name}${where}): nobody was connected to it for ${IDLE_SERVER / 60_000} minutes.${linked ? ` ${OWNER} was given its link: start it again, or show it in another way.` : ' Nothing to do.'} To start it again:\n${await startAgain(seen.folder, seen.tool)}`;
+      await note(chat, text);
+      ended.push({...seen, text: `${seen.name} was ended after ${IDLE_SERVER / 60_000} idle minutes (${seen.owner})`});
+    }
+    return ended;
+  };
+
+  return async () => [...(await endLeft()), ...(await endIdle())];
 };

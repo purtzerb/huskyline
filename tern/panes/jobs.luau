@@ -10,7 +10,7 @@ local FIRST = 8
 --- What waits is not their to look after, so only the next ones are in sight.
 local FIRST_WAITING = 3
 
-local jobs = { id = "jobs", behind = "requests", label = "Running", title = "Work" }
+local jobs = { id = "jobs", behind = "requests", label = "Running", title = "Running" }
 
 function jobs.new(saved)
 	return { part = saved and saved.part or "", open = saved and saved.open }
@@ -164,7 +164,7 @@ function jobs.view(vs, h): { any }
 			table.insert(if row.need then asked else yours, row)
 		end
 		nodes = words.nodes(
-			h.head("Work", `{#data.now} running{if #data.waiting > 0 then `, {#data.waiting} waiting` else ""}`),
+			h.head("Running", `{#data.now} running{if #data.waiting > 0 then `, {#data.waiting} waiting` else ""}`),
 			if #asked > 0 then ui.node("card", { key = "needs", tone = "warning", icon = "bell", head = `{words.count(#asked, "question waits", "questions wait")} for you`, min = { w = 1 }, actions = { click = "need=" } }, { ui.button("Answer", { key = "answer", size = "sm", variant = "primary", actions = { click = "need=" } }) }) else nil,
 			part(vs, h, "you", "Needs you", yours),
 			part(vs, h, "now", "Now", data.now, if (data.more.now or 0) == 0 then "Nobody is working on anything." else nil),

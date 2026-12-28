@@ -252,7 +252,7 @@ const bigHome = (t, {agents = 500, todos = 2000, branches = 100} = {}) => {
   writeFileSync(join(data, 'views/agents.json'), JSON.stringify({at: Date.now() - 3_600_000, value: {agents: Array.from({length: agents}, (_, i) => ({id: `a${i}`, name: `Agent ${i}`, goal: 'x'.repeat(300), state: 'working'}))}}));
   writeFileSync(join(data, 'last-tidy.json'), JSON.stringify({at: Date.now(), copies: [], testRuns: 0, chats: [], problems: []}));
   const env = {
-    PATH: process.env.PATH, HOME: home, USER: 'test', TMPDIR: process.env.TMPDIR, HUSKYLINE_DATA: data, HUSKYLINE_CONFIG: join(home, 'config.json'), HUSKYLINE_TASKS: join(home, 'tasks'), HUSKYLINE_LEAD: lead,
+    PATH: process.env.PATH, HOME: home, USER: 'test', TMPDIR: process.env.TMPDIR, HUSKYLINE_ENDS_WITH: process.env.HUSKYLINE_ENDS_WITH, HUSKYLINE_DATA: data, HUSKYLINE_CONFIG: join(home, 'config.json'), HUSKYLINE_TASKS: join(home, 'tasks'), HUSKYLINE_LEAD: lead,
     HUSKYLINE_TERN: '/usr/bin/false', TERN_CONFIG_DIR: join(home, 'tern'),
   };
   return {home, data, env};

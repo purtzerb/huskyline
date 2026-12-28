@@ -1,12 +1,14 @@
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdir, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {constants, cpus, uptime} from 'node:os';
 import {join, resolve} from 'node:path';
+import {readJsonFile} from './files.mjs';
 import {diskRoom, followJob, jobKey, KEEP_DISK, keepRun, LEAST_DISK, nameKey, needOf, parseFree, share, USUAL} from './heavy-needs.mjs';
 import {heavyIn, onlySomeTests} from './heavy-words.mjs';
 import {endLeftovers, SLOT} from './leftovers.mjs';
 import {NAMES, releaseIn, runningReleases} from './release.mjs';
-import {DATA_DIR, expand, run as execute, SETTINGS} from './util.mjs';
+import {DATA_DIR, expand, git, run as execute, SETTINGS} from './util.mjs';
 import {workTemp} from './work-disk.mjs';
 
 /**
@@ -270,11 +272,11 @@ export const turnFor = (mine, tickets, room, now = Date.now(), releasing = []) =
 
 const endsOf = folder => join(folder, 'heavy-ended');
 /** How a release ended, for the work list: one that left no word was cut off. */
-const keepEnd = async (folder, name, code) => {
+const keepEnd = async (folder, name, code, run) => {
   const ends = endsOf(folder);
   await mkdir(ends, {recursive: true, mode: 0o700});
   for (const old of await readdir(ends)) if (Date.now() - Number(old.split('-')[0]) > 30 * 24 * 60 * MINUTE) await rm(join(ends, old), {force: true});
-  await writeFile(join(ends, `${name}.json`), JSON.stringify({code, at: Date.now()}), {mode: 0o600});
+  await writeFile(join(ends, `${name}.json`), JSON.stringify({code, at: Date.now(), ...(run && {run})}), {mode: 0o600});
 };
 export const endOf = (folder, ticket) => readFile(join(endsOf(folder), ticket), 'utf8').then(JSON.parse).catch(() => null);
 
@@ -286,6 +288,24 @@ const turnNow = async (...given) => {
   const now = await changedAt();
   const rules = now === loaded ? null : await import(`${HERE}?v=${now}`).catch(() => null);
   return (rules?.turnFor ?? turnFor)(...given);
+};
+
+/** What differs between two runs of the same release or gate: what is said about it, and which commit it names. */
+const OWN_WORDS = /(^|\s)(?:--message|-m|--sha|--ref)(?:=|\s+)(?:'[^']*'|"[^"]*"|[^\s'";&|<>]+)/g;
+const COMMIT = /\b(?=[a-f]*\d)[0-9a-f]{7,40}\b/g;
+/**
+ * What a release or gate was, so that the work list can tell that a later one made up for a failed one: {same, repo, commit}. `same` stands for
+ * what it does, to where and for which version. Commands may hold passwords, so only a hash is kept. Null outside git.
+ */
+const releaseRun = async (command, line, cwd) => {
+  const [repo, head] = (await git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir', 'HEAD']).catch(() => '')).split('\n');
+  if (!head) return null;
+  const script = line.match(/scripts\/release\/\w+\.sh\b[^;&|<>\n'"]*(?:(?:'[^']*'|"[^"]*")[^;&|<>\n'"]*)*/)?.[0];
+  const what = (script ?? command.join(' ').replaceAll(cwd, '.')).replace(OWN_WORDS, '$1').replace(COMMIT, '#').replace(/\s+/g, ' ').trim();
+  const named = line.match(COMMIT)?.[0];
+  const commit = named && (await git(cwd, ['rev-parse', '--verify', '-q', `${named}^{commit}`]).then(t => t.trim(), () => ''));
+  const {version = ''} = await readJsonFile(join(cwd, 'package.json'), {}).catch(() => ({}));
+  return {same: createHash('sha256').update(JSON.stringify([what, version])).digest('hex').slice(0, 16), repo, commit: commit || head};
 };
 
 /**
@@ -365,6 +385,8 @@ export const runHeavy = async ({kind, what, forOwner = false, chats, command, fo
       const turn = await turnNow(mine, await listQueue(folder, {isAlive}), await room(), Date.now(), await releases());
       if (turn.go) {
         mine.startedAt = Date.now();
+        // Read as it starts, as the checkout may have moved while it waited.
+        if (kind === 'release') mine.run = await releaseRun([program, ...args], line, cwd) ?? undefined;
         if (turn.beside) mine.beside = true;
         delete mine.waiting;
         delete mine.short;
@@ -410,7 +432,7 @@ export const runHeavy = async ({kind, what, forOwner = false, chats, command, fo
       watch = setInterval(look, measureEvery);
       const code = await done;
       clearInterval(watch);
-      if (kind === 'release') await keepEnd(folder, name, code).catch(error => say(`How this ended could not be kept: ${error.message}`));
+      if (kind === 'release') await keepEnd(folder, name, code, mine.run).catch(error => say(`How this ended could not be kept: ${error.message}`));
       const taken = job.taken();
       // One too short to be seen says nothing about the next, nor does one that failed early.
       if (mine.now && (code === 0 || taken.memory > mine.need.memory)) await Promise.all([key, byName].map(k => keepRun(folder, k, {...mine, usual}, taken))).catch(error => say(`What this took could not be kept: ${error.message}`));

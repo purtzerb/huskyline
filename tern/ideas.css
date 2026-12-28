@@ -73,10 +73,10 @@
 	overflow: hidden;
 }
 
-/* The wall: one column on a phone with the drawing beside the words, two or three where there is room, and the drawing above them. */
+/* The wall: one column on a phone, two or three where there is room. The drawing stands beside the words, so that all cards are alike. */
 [data-role='huskyline.wall'] {
 	display: grid !important;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
 	gap: 12px !important;
 	max-width: 1240px;
 }
@@ -89,31 +89,26 @@
 }
 [data-role='huskyline.thumb'] {
 	flex: none !important;
-	width: 112px;
+	position: relative;
+	align-self: stretch !important;
+	width: 84px;
 	max-width: none !important;
-	height: 96px;
+	min-height: 0 !important;
 	overflow: hidden;
 	border-radius: 9px;
 	background: var(--bg-4);
 	/* A tap on the drawing opens the idea like one beside it. */
 	pointer-events: none;
 }
-html:not(.tn-phone) [data-role='huskyline.tile.in'] {
-	flex-direction: column;
-	flex-wrap: nowrap !important;
-	align-items: stretch !important;
-}
-html:not(.tn-phone) [data-role='huskyline.thumb'] {
-	width: 100%;
-	height: 170px;
-}
-html:not(.tn-phone) [data-role='huskyline.tile.in'] > .sf-col:not([data-role='huskyline.thumb']) {
-	flex: none !important;
+/* As high as the words beside it, whatever its own size: it lies in the room they make. */
+[data-role='huskyline.thumb'] > * {
+	position: absolute !important;
+	inset: 0;
 }
 [data-role='huskyline.thumb'] :is(.sf-md, .md, .mfig, .mfig-body) {
 	width: 100%;
 	height: 100%;
-	margin: 0;
+	margin: 0 !important;
 	overflow: hidden;
 }
 [data-role='huskyline.thumb'] .mfig-body {
@@ -126,10 +121,7 @@ html:not(.tn-phone) [data-role='huskyline.tile.in'] > .sf-col:not([data-role='hu
 	width: auto !important;
 	height: auto !important;
 	max-width: 100% !important;
-	max-height: 92px !important;
-}
-html:not(.tn-phone) [data-role='huskyline.thumb'] .mfig svg {
-	max-height: 164px !important;
+	max-height: 100% !important;
 }
 [data-role='huskyline.thumb'] img {
 	width: 100% !important;
@@ -137,29 +129,35 @@ html:not(.tn-phone) [data-role='huskyline.thumb'] .mfig svg {
 	max-height: none !important;
 	object-fit: cover;
 }
-/* What takes no decision, always at the same place: quiet, with a line above it. */
-[data-role='huskyline.light'] {
-	margin: auto -4px 0;
-	padding-top: 4px;
-	border-top: 1px solid var(--l1);
+/* The states in one row, which a finger or the wheel moves sideways where they do not all fit. */
+[data-role='huskyline.states'] {
+	overflow-x: auto;
+	overflow-y: hidden;
+	flex-wrap: nowrap !important;
+	scrollbar-width: none;
 }
-[data-role='huskyline.light']:last-child {
-	margin-bottom: -8px;
+[data-role='huskyline.states'] > .sf-button {
+	flex: none !important;
+	border-radius: 16px !important;
 }
-[data-role='huskyline.light'] > .sf-col {
-	flex: 1 1 auto !important;
+html.tn-phone [data-role='huskyline.states'] > .sf-button {
+	min-height: 40px;
+	padding: 0 14px !important;
 }
-[data-role='huskyline.light'] .sf-button {
-	flex: 1 1 auto;
-	min-height: 32px;
-	justify-content: center;
+[data-role='huskyline.tile.text'] {
+	flex: 1 1 0 !important;
+	width: 0;
+	min-width: 0 !important;
 }
-html.tn-phone [data-role='huskyline.light'] .sf-button {
-	min-height: 44px;
-	padding: 0 6px !important;
+/* The three dots on a card: easy to hit, and they take no room from the title. */
+[data-role='huskyline.tile.more'] {
+	flex: none !important;
+	margin: -6px -6px -6px 0;
 }
-[data-role='huskyline.tile.all'] {
-	height: 100%;
+html.tn-phone [data-role='huskyline.tile.more'] {
+	min-width: 44px;
+	min-height: 40px;
+	margin-bottom: -14px;
 }
 
 /* By the thumb, over the wall, and it takes no room from it. */
@@ -257,6 +255,15 @@ html.tn-phone [data-role='huskyline.light'] .sf-button {
 	border-left-color: var(--accent);
 }
 
+/* Where an idea can go: one, two or four places, so that no row is left with one. */
+[data-role='huskyline.goes'] {
+	display: grid !important;
+	grid-template-columns: repeat(auto-fit, minmax(38%, 1fr));
+}
+[data-role='huskyline.goes'] .sf-button {
+	min-height: 44px;
+	justify-content: center;
+}
 html.tn-phone [data-role='huskyline.taps'] {
 	gap: 6px !important;
 }

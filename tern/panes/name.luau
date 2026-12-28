@@ -64,6 +64,11 @@ function name.view(node: any): any
 	if type(node) ~= "table" then
 		return node
 	end
+	-- What a yes covers is drawn letter for letter.
+	if node.p and node.p.exact then
+		node.p.exact = nil
+		return node
+	end
 	if node.p then
 		local typed = (node.k == "input" or node.k == "editor") and node.p.text
 		props(node.p)

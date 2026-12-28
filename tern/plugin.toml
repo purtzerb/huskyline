@@ -27,7 +27,7 @@ icon = "sparkle"
 
 [[blocks]]
 id = "needs"
-title = "Needs you"
+title = "Decide"
 icon = "bell"
 palette = false
 

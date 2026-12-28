@@ -128,6 +128,11 @@ test('a choice on a page is only offered: nothing is sent, it is cut short, and 
   assert.ok((await w.shows.list()).shows[0].seenAt, 'opened is seen');
   const post = async (path, text, type = 'application/json') => (await fetch(`${at}${path}`, {method: 'POST', headers: {'content-type': type, connection: 'close'}, body: JSON.stringify({text})})).status;
   assert.deepEqual([await post('/1/offer', ` A\n${'b'.repeat(300)}`), await post('/1/offer', 'x', 'text/plain'), await post('/2/offer', 'x'), await post('/1/say', 'x'), await post('/1/page', 'x')], [204, 404, 404, 404, 404]);
+  // The step by which an open page stays awake is told beside it, and forgotten when the page is loaded anew.
+  assert.equal((await fetch(`${at}/1/offer`, {method: 'POST', headers: {'content-type': 'application/json', connection: 'close'}, body: '{"turn":3}'})).status, 204);
+  assert.deepEqual((await w.shows.offer({id})).turn, {part: 1, n: 3});
+  assert.match(await (await fetch(`${at}/1/page`, {headers: {connection: 'close'}})).text(), /replaceState/);
+  assert.equal((await w.shows.offer({id})).turn, undefined);
   assert.deepEqual(await w.shows.offer({id}), {text: `A ${'b'.repeat(198)}`});
   await w.shows.look({id}, base);
   assert.deepEqual(await w.shows.offer({id}), {text: ''});
@@ -249,7 +254,7 @@ test('a newer one takes the place of the older: by name, and by itself for the s
 
 test('those from before there was anything to tap: opened ones stay gone, unopened ones stand, and what was decided takes one away', async t => {
   const w = world(t);
-  const decided = new Set();
+  const decided = new Map();
   const shows = createShows({folder: join(w.dir, 'data'), folders: () => [], now: () => w.time, decided: () => decided});
   const old = (n, more) => {
     const id = `show-0000000${n}`;
@@ -261,7 +266,7 @@ test('those from before there was anything to tap: opened ones stay gone, unopen
   old(2);
   const three = old(3);
   assert.deepEqual(await under(shows), {'Old 1': 'opened', 'Old 2': 'stands', 'Old 3': 'stands'});
-  decided.add(`show:${three}`);
+  decided.set(`show:${three}`, w.time);
   assert.equal((await under(shows))['Old 3'], 'decided');
   await shows.look({id: 'show-00000001'}, '');
   assert.equal((await under(shows))['Old 1'], 'opened', 'looking again does not bring it back');

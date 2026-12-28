@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readJsonFile, writePrivate} from './files.mjs';
 import {covers as leadCovers, leadById} from './lead.mjs';
-import {askQuestion, givesLeave, goQuestion, isCard, leaveQuestion, leaveTakenBack, letsRun, readGo, readTurns, runQuestion, tookBack, turnOf, turnWith, undoes} from './own-words.mjs';
+import {askQuestion, givesLeave, goQuestion, isCard, leaveQuestion, leaveTakenBack, letsRun, goesTo, PLAIN, readGo, readTurns, runQuestion, tookBack, turnOf, turnWith, undoes} from './own-words.mjs';
 import {shipsIn} from './ship-words.mjs';
 import {createShips} from './ships.mjs';
 import {DATA_DIR, git, loadConfig, ROOT} from './util.mjs';
@@ -21,6 +21,9 @@ import {DATA_DIR, git, loadConfig, ROOT} from './util.mjs';
 const WB = `node ${ROOT}/src/cli.mjs`;
 const LEVELS = ['prepare', 'ask', 'trust'];
 const DAY = 86_400_000;
+/** One yes is one run of a command, or one release of a commit to one place. Several checks look at each, a release script for longer. */
+const ONE_RUN = 2 * 60_000;
+const ONE_RELEASE = 3 * 60 * 60_000;
 /** A yes for a command that names no commit counts this long. */
 const COMMAND_LASTS = 60 * 60_000;
 export const ALWAYS = 'spending money, messages to people, changing or deleting user data, passwords and keys, and making something public';
@@ -33,11 +36,14 @@ const TOUCHY = /migrat|schema|auth|login|password|session|payment|billing|invoic
 const BACK_FOR = 7 * DAY;
 
 const flat = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
-const marked = command => createHash('sha256').update(flat(command)).digest('hex');
+/** Letter for letter: a line break can make a command of what was a remark. */
+const marked = command => createHash('sha256').update(String(command ?? '').trim()).digest('hex');
 const looser = (a, b) => LEVELS.indexOf(a.level) > LEVELS.indexOf(b.level) || (a.staging === 'free' && b.staging !== 'free') || a.alone.some(k => !b.alone.includes(k));
 const short = commit => commit?.slice(0, 8);
 /** A yes for a command is only for what takes no commit along, or the next commit would go out with it. */
 const takesCommit = ship => ship.act === 'push' || (ship.act !== 'always' && Boolean(ship.ref || ship.tree));
+/** Whether something could go out from now on that could not before, or not without a yes for it. That takes as much as a yes does. */
+const frees = (a, b) => b.level !== 'trust' && (a.level === 'trust' || (b.level === 'prepare' && a.level !== 'prepare') || (a.staging === 'free' && b.staging !== 'free') || a.alone.some(k => !b.alone.includes(k)));
 /** Which chat runs this, from what both harnesses give their commands. An agent belongs to the chat that started it. */
 export const whoRuns = (env = process.env) => {
   if (env.CLAUDE_CODE_SESSION_ID) return {agent: 'Claude', id: env.CLAUDE_CODE_SESSION_ID, main: true};
@@ -77,7 +83,7 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
     const lead = who && (await leadBy(who.id));
     return lead && leadCovers(lead, project) ? lead : undefined;
   };
-  const read = async () => ({projects: {}, history: [], yeses: [], alone: [], bad: [], asked: [], key: null, ...(await readJsonFile(file, {}))});
+  const read = async () => ({projects: {}, history: [], yeses: [], alone: [], bad: [], asked: [], stopped: 0, key: null, ...(await readJsonFile(file, {}))});
   let last = Promise.resolve();
   /** One change at a time, also between the server and the programs that chats run. */
   const change = work => {
@@ -134,15 +140,16 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
       throw new Error(`This chat's own file could not be read (${error.message}), so nobody can tell what was typed here`);
     });
     const turn = (whole ? turnOf : turnWith)(all.filter(t => t.at > after), words);
-    if (!turn) throw new Error('These words were not typed in this chat, or not since the last change. Give the whole message, word for word. What was pasted, quoted, or came from another chat, a routine or a mail does not count.');
+    if (!turn) throw new Error('These words were not typed in this chat, or not since the last change. Give the whole message, word for word. What was pasted, quoted, or came from another chat, a routine or a mail does not count. A yes on the Chat page is a tap on its card, which you use with "need".');
     return {...turn, back: whole ? tookBack(all, turn.at) : leaveTakenBack(all, turn.at, project)};
   };
 
   /**
    * Sets a project: {project, level, staging, alone, words}. Tighter works at once and from anywhere. Looser needs the words
-   * that were typed for it in the lead's own chat after the last change; `tap` is a tap in the pane, which only its own key sends.
+   * that were typed for it in the lead's own chat after the last change; `tap` is a tap in the pane, which any program with its key could
+   * send. So where something could then go out without a yes, `proof(sentence)` has to find that it was their phone or their finger.
    */
-  const set = async ({project: given, level, staging, alone, words}, {who, tap = false, by, undoing = false} = {}) => {
+  const set = async ({project: given, level, staging, alone, words}, {who, tap = false, proof, by, undoing = false} = {}) => {
     const project = named(given);
     if (level !== undefined && !LEVELS.includes(level)) throw new Error(`"level" is one of: ${LEVELS.join(', ')}`);
     if (staging !== undefined && !['ask', 'free'].includes(staging)) throw new Error('"staging" is "ask" or "free"');
@@ -167,6 +174,10 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
       }
       if (turn.back) throw new Error('A message since then sounds as if that was taken back. Ask again.');
       record = {...record, words: flat(words), chat: who.id, saidAt: turn.at};
+    } else if (tap && frees(wanted, before)) {
+      const by_ = await proof?.(sentence(project, wanted));
+      if (!by_) throw new Error('This lets something go out without asking you. Tap it on your phone, or confirm it with your finger on the Mac.');
+      record = {...record, proof: by_};
     } else if (words) record = {...record, words: flat(words).slice(0, 500), chat: who?.id};
     // Nothing new is no step that could be undone.
     if (JSON.stringify(wanted) === JSON.stringify({level: l, staging: s, alone: a}) && !before.until) return {project, ...wanted, at: before.at, says: sentence(project, wanted)};
@@ -191,19 +202,25 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
     return result;
   };
 
+  /** Refuses where a card does not let its commit go. */
+  const cardGoes = (covers, to) => {
+    const target = covers.command ? null : goesTo(covers);
+    if (!target?.includes(to === 'live' ? 'production' : 'staging')) throw new Error(target ? `That card is for ${target} only` : 'That card does not say clearly where it goes. Make a new one, with "target":"production", "staging" or "staging and production"');
+  };
   /** Whether a yes holds for what is to go out. One from a card is worth only what its item still says. */
-  const covers = async (yes, ship, project, who, command, chat) => {
-    if (yes.void || yes.project !== project) return false;
+  const covers = async (yes, ship, project, who, command, chat, stopped = 0) => {
+    // What they said yes to before they wrote "stop" on the Chat page needs a new one.
+    if (yes.void || yes.project !== project || (yes.saidAt ?? yes.at) <= stopped) return false;
     const mine = yes.by === 'chat' ? yes.chat === who?.id : Boolean(await leadFor(who, project));
     if (!mine) return false;
     if ((ship.rewrites || ship.behind) && !yes.rewrites) return false;
     if (yes.command) {
-      if (!command || yes.command !== marked(command) || now() - yes.at >= COMMAND_LASTS) return false;
+      if (!command || yes.command !== marked(command) || now() - yes.at >= COMMAND_LASTS || now() - (yes.usedAt ?? now()) > ONE_RUN) return false;
       if (yes.by === 'page') return pageHolds(yes, await leadFor(who, project));
       return yes.by === 'touch' ? yes.command === marked(yes.runs) && cardHolds(yes, await leadFor(who, project)) : stillMeant(yes, chat);
     }
     if (!yes.commit || yes.commit !== ship.commit || ship.deletes || ship.act === 'always') return false;
-    if (yes.to !== 'live' && ship.to !== 'staging') return false;
+    if ((yes.to !== 'live' && ship.to !== 'staging') || now() - ((yes.uses ? yes.uses[ship.to] : yes.usedAt) ?? now()) > ONE_RELEASE) return false;
     if (yes.by === 'page') return pageHolds(yes, await leadFor(who, project));
     return yes.by === 'touch' ? cardHolds(yes, await leadFor(who, project)) : stillMeant(yes, chat);
   };
@@ -272,9 +289,14 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
       let read_;
       const chat = () => (read_ ??= turns(who));
       for (const yes of state.yeses) {
-        if (!(await covers(yes, ship, project, who, command, chat))) continue;
+        if (!(await covers(yes, ship, project, who, command, chat, state.stopped))) continue;
         // Until it went where it was meant for, any doubt still ends it.
-        if (!yes.usedAt && (yes.to !== 'live' || ship.to === 'live')) await change(fresh => void Object.assign(fresh.yeses.find(y => y.id === yes.id) ?? {}, {usedAt: now()}));
+        await change(fresh => {
+          const used = fresh.yeses.find(y => y.id === yes.id);
+          if (!used) return;
+          if (yes.to !== 'live' || ship.to === 'live') used.usedAt ??= now();
+          used.uses = {[ship.to]: now(), ...used.uses};
+        });
         return null;
       }
     }
@@ -316,10 +338,17 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
     if (!about) throw new Error('Say in "what" what it is, in a few plain words');
     const held = commit && (await ships().holding(project, commit.toLowerCase(), dir));
     if (commit && !held) throw new Error(`No repo of ${project} has a commit ${commit}`);
+    // What is asked stands on one line, where a break would read like a space.
+    if (command && !no && !PLAIN.test(command.trim())) throw new Error('Put the command on one line, with plain letters and signs (ASCII) and single spaces, and ask for that one');
     const state = await read();
     const setting = standing(state, project);
     const base = {id: `yes-${randomUUID().slice(0, 8)}`, project, what: about, ...(kind && {kind}), at: now()};
-    const keep = yes => change(fresh => {
+    /** Looked up and kept in one go, so that one answer gives one yes, also when it is used twice at the same moment. */
+    const keep = (yes, same = () => false) => change(fresh => {
+      const before = fresh.yeses.find(y => same(y) && y.to === yes.to && y.commit === yes.commit && y.command === yes.command);
+      if (before?.void || before?.usedAt) throw new Error('This yes was used already, or taken back: one yes is for one time. Ask again.');
+      if ((yes.saidAt ?? Infinity) <= fresh.stopped) throw new Error('They wrote "stop" since. Ask again.');
+      if (before) return before;
       fresh.yeses.push(yes);
       return yes;
     });
@@ -334,12 +363,12 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
       if (commit) {
         const commits = about_.commit?.toLowerCase().match(/\b[\da-f]{7,40}\b/g) ?? [];
         if (!commits.some(n => held.commit.startsWith(n))) throw new Error(`That card is not about the commit ${short(held.commit)}`);
-        if (to === 'live' && /staging/i.test(about_.target ?? '')) throw new Error('That card is for staging only');
+        cardGoes(about_, to);
       } else {
-        if (flat(about_.command) !== flat(command) || shipsIn(command, {cwd: dir}).some(takesCommit)) throw new Error('That card does not name exactly this command, or it takes a commit out: then the card has to name the commit');
+        if (about_.commit || about_.command !== command.trim() || shipsIn(command, {cwd: dir}).some(takesCommit)) throw new Error('That card does not name exactly this command, or it takes a commit out: then the card has to name the commit');
         if (now() - answer.at > COMMAND_LASTS) throw new Error('That was said more than an hour ago. Ask again.');
       }
-      const yes = await keep({...base, by: 'page', need, version, submission: answer.submission, ...(commit ? {commit: held.commit, to} : {command: marked(command)})});
+      const yes = await keep({...base, by: 'page', saidAt: answer.at, need, version, submission: answer.submission, ...(commit ? {commit: held.commit, to} : {command: marked(command)})}, y => y.by === 'page' && y.need === need && y.submission === answer.submission);
       return {approved: yes.id, project, ...(commit ? {commit: held.commit, to} : {for: 'exactly this command, within the hour'})};
     }
     if (!words) {
@@ -357,11 +386,12 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
         return {project, no: true};
       });
     }
-    if (turn.back) throw new Error('Something was typed after that answer, so it is not clear that it still holds. Ask again.');
-    // The card gives the sentence to write here, "Yes: <its question>".
-    const asked = (await needs()).items.find(i => i.kind === 'approval' && i.status !== 'closed' && i.updatedAt < turn.at && flat(i.project).toLowerCase() === project.toLowerCase() && isCard(turn, i.question) && (!need || i.id === need));
+    if (turn.back || turn.at <= state.stopped) throw new Error('Something was typed after that answer, so it is not clear that it still holds. Ask again.');
+    // The card gives the sentence to write here, "Yes: " and what it covers.
+    const asked = (await needs()).items.find(i => i.kind === 'approval' && i.status !== 'closed' && i.updatedAt < turn.at && flat(i.project).toLowerCase() === project.toLowerCase() && isCard(turn, i) && (!need || i.id === need));
     if (commit) {
-      const go = asked ? {commits: asked.covers?.commit?.toLowerCase().match(/\b[\da-f]{7,40}\b/g) ?? [], live: !/staging/i.test(asked.covers?.target ?? ''), rewrites: false} : readGo(turn);
+      if (asked) cardGoes(asked.covers, to);
+      const go = asked ? {commits: asked.covers?.commit?.toLowerCase().match(/\b[\da-f]{7,40}\b/g) ?? [], live: /production/.test(goesTo(asked.covers)), rewrites: false} : readGo(turn);
       const question = goQuestion({commits: [short(held.commit)], to: to === 'staging' ? 'staging' : 'production', rewrites});
       if (!go) throw new Error(`This is no plain yes to the question that has to stand before it. Say what changes, end your message with exactly this, and use the answer:\n${question}`);
       if (!go.commits.some(n => held.commit.startsWith(n))) throw new Error(`That was not about the commit ${short(held.commit)}. End your message with exactly this, and use the answer:\n${question}`);
@@ -369,11 +399,11 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
       if (rewrites && !go.rewrites) throw new Error(`Nobody said that it replaces what is there now. End your message with exactly this:\n${question}`);
     } else {
       if (now() - turn.at > COMMAND_LASTS) throw new Error('That was said more than an hour ago. Ask again.');
-      if (!(asked ? flat(asked.covers?.command) === flat(command) : letsRun(turn, command, project))) throw new Error(`The question has to be about exactly this command. End your message with this, and use the answer:\n${runQuestion(command, project)}`);
+      if (!(asked ? asked.covers.command === command.trim() : letsRun(turn, command, project))) throw new Error(`The question has to be about exactly this command. End your message with this, and use the answer:\n${runQuestion(command, project)}`);
       if (shipsIn(command, {cwd: dir}).some(takesCommit)) throw new Error('This takes a commit out, so ask for that and give "commit" in place of "command".');
     }
     const live = commit && (held.repo.live ? (await git(held.repo.path, ['log', '--format=%h %s', '--max-count=30', `${held.repo.live}..${held.commit}`], {allowFailure: true})).trim().split('\n').filter(Boolean) : []);
-    const yes = await keep({...base, by: 'chat', words: flat(words), chat: who.id, saidAt: turn.at, ...(commit ? {commit: held.commit, to, ...(rewrites && {rewrites})} : {command: marked(command)}), ...(asked && {need: asked.id})});
+    const yes = await keep({...base, by: 'chat', words: flat(words), chat: who.id, saidAt: turn.at, ...(commit ? {commit: held.commit, to, ...(rewrites && {rewrites})} : {command: marked(command)}), ...(asked && {need: asked.id})}, y => y.by === 'chat' && !y.no && y.chat === who.id && y.saidAt === turn.at);
     return {approved: yes.id, project, ...(commit ? {commit: held.commit, to} : {for: 'exactly this command, within the hour'}), ...(live?.length && {takesLive: live})};
   };
 
@@ -394,13 +424,13 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
   const cardFor = async item => {
     const commit = /\b[\da-f]{7,40}\b/i.exec(item.covers?.commit ?? '')?.[0];
     const project = areas().map(a => a.name).find(n => n.toLowerCase() === flat(item.project).toLowerCase());
-    if (!project) return null;
+    if (!project || !goesTo(item.covers ?? {}) || (item.covers?.commit && item.covers.command)) return null;
     const held = commit && (await ships().holding(project, commit.toLowerCase(), undefined));
     if (item.covers?.commit && !held) return null;
     const runs = !held && flat(item.covers?.command);
     // The sheet has to show all of it.
     if (runs && (runs.length > 200 || shipsIn(runs).some(takesCommit))) return null;
-    return {need: item.id, version: item.version, submission: item.answer?.submission, project, what: flat(item.question), ...(runs && {runs, command: marked(runs)}), ...(held && {commit: held.commit, to: /^\W*staging\W*$/i.test(item.covers.target ?? '') ? 'staging' : 'live'})};
+    return {need: item.id, version: item.version, submission: item.answer?.submission, project, what: flat(item.question), ...(runs && {runs, command: marked(runs)}), ...(held && {commit: held.commit, to: goesTo(item.covers) === 'staging' ? 'staging' : 'live'})};
   };
   const useKey = async make => {
     const {key} = await read();
@@ -449,14 +479,14 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
   };
   const proposed = key => change(state => void state.asked.push({key, at: now()}));
   /** What was tapped under such a question. Only the first choice changes something. */
-  const answered = async ({key, choice}) => {
+  const answered = async ({key, choice}, {proof} = {}) => {
     const {asked} = await read();
     if (!asked.some(a => a.key === key && !a.done)) return;
     const [kind, project, what] = key.split(':');
     if (/^Yes/.test(choice)) {
       const state = await read();
       const {until, then, ...is} = standing(state, project);
-      if (kind === 'alone') await set({project, alone: [...new Set([...is.alone, what])]}, {tap: true, by: 'question'});
+      if (kind === 'alone') await set({project, alone: [...new Set([...is.alone, what])]}, {tap: true, proof, by: 'question'}).catch(error => console.error(`Permissions: ${error.message}`));
       else if (is.level === 'trust') {
         await set({project, level: 'ask', staging: 'free'}, {tap: true, by: 'question'});
         await change(fresh => Object.assign(fresh.projects[project], {until: now() + BACK_FOR, then: is}));
@@ -464,6 +494,8 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
     }
     await change(state => void (state.asked.find(a => a.key === key).done = now()));
   };
+  /** They wrote "stop" on the Chat page: no yes from before that lets anything go. */
+  const stop = at => change(state => void (state.stopped = at));
   const wentWrong = async ({project: given, bad}, {who} = {}) => {
     const project = named(given);
     if (!(await leadFor(who, project))) throw new Error('Only the lead of a project says that its release went wrong. Tell it.');
@@ -500,7 +532,7 @@ export const createTrust = ({folder = DATA_DIR, areas = loadConfig, now = Date.n
   };
   const history = async ({project: given}) => ({history: (await read()).history.filter(h => h.project === named(given)).reverse()});
 
-  return {set, undo, approve, check, ships, cardFor, useKey, keepTouched, proposals, proposed, answered, wentWrong, view, history, read, tellGuard, hooks: join(folder, 'guard/hooks'), standing: async project => standing(await read(), project)};
+  return {set, undo, approve, check, ships, cardFor, useKey, keepTouched, proposals, proposed, answered, wentWrong, stop, view, history, read, tellGuard, hooks: join(folder, 'guard/hooks'), standing: async project => standing(await read(), project)};
 };
 
 /** The text the Mac's key signs. The number makes each one good for a single time. */

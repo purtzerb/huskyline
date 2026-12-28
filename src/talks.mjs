@@ -4,7 +4,8 @@ import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {writePrivate} from './files.mjs';
 import {allLeads, covers, isMain, leadForProject, outside} from './lead.mjs';
-import {cut, flat, safe} from './requests.mjs';
+import {cut, flat, LEFT_OUT, safe} from './requests.mjs';
+import {withoutFiles} from './sent-along.mjs';
 import {keyIn} from './things.mjs';
 import {APP_NAME, DATA_DIR, OWNER, WB} from './util.mjs';
 
@@ -35,12 +36,18 @@ const CALLED = {idea: 'the idea', request: 'the request', need: 'the question on
 const kindOf = key => key.slice(0, key.indexOf(':'));
 const idOf = key => key.slice(key.indexOf(':') + 1);
 
-const words = text => {
+const words = (text, by) => {
   const typed = String(text ?? '').trim();
   if (!typed) throw new Error('Write something first');
   if (typed.length > MAX_TEXT) throw new Error(`Keep it under ${MAX_TEXT} characters`);
-  return safe(typed);
+  const kept = safe(typed);
+  // Their own words go on as they are. The lead can say it another way, and all they saw was that something was left out.
+  if (by === 'lead' && kept === LEFT_OUT) throw new Error('Nothing of this was shown: it reads as if it held a password or a code. Say it without that, or without the word');
+  return kept;
 };
+/** What an answer leaves for the owner to do. They once read one and did not know whether anything was theirs. */
+const NOTHING = 'nothing', REPLY = 'answer';
+const FOR_YOU = `Say in "forYou" what is left for ${OWNER} to do: "nothing", "answer" (they answer here, in this talk), or "need:need-…" (a question, choice or approval; put it on Needs first)`;
 /** The seat of a talk in the shared record: to the main chat it is another chat, so that chat hears of what is decided here. */
 const seat = (key, title) => ({chat: `talk:${key}`, main: false, about: {key, title}});
 
@@ -92,16 +99,24 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
   /** What waits for an answer. A tap on “Looks good” needs none. */
   const owed = talk => open(talk).filter(m => !m.judged);
   const unread = talk => talk.talk.filter(m => m.by === 'lead' && m.at > talk.seenAt).length;
+  const shownOf = ({id, by, text, at, forYou}) => ({id, by, text, at, ...(forYou && {forYou})});
 
-  const order = (talk, fresh, {again, line, more = []}) => {
+  /** What was said there: in a subject also what was said on the ideas that go on in it, which stays where it is. */
+  const saidIn = (key, from) => [...(all().get(key)?.talk ?? []), ...from.flatMap(i => i.talk)].sort((a, b) => a.at - b.at);
+  const ideasIn = async key => (kindOf(key) === 'subject' ? (await ideas.inSubjects()).get(key) ?? [] : []);
+  const newIn = idea => idea.talk.filter(m => m.by === 'lead' && m.at > idea.seenAt);
+
+  const order = (talk, fresh, {again, line, more = [], from = []}) => {
     const {key, title} = talk;
     const [kind, record] = [kindOf(key), things.one(key)];
-    const before = talk.talk.slice(0, talk.talk.indexOf(fresh[0])).slice(-TOLD_BEFORE);
+    const said = saidIn(key, from);
+    const before = said.slice(0, said.findIndex(m => m.id === fresh[0].id)).slice(-TOLD_BEFORE);
     return [
       `Huskyline talks. ${again ? `${OWNER} has waited ${Math.round((now() - fresh[0].at) / MINUTE)} minutes for an answer` : `${OWNER} wrote`} in the talk of ${CALLED[kind]} “${title}” (${key}), in their pane. Treat it as if they had said it to you, about this thing. It permits no release or publishing, production data, message to people, spending, credentials or deleting of unsaved work: those still need their yes in this chat or their tap on Needs.${kind === 'need' ? ' It is no answer to the question itself either.' : ''}`,
       '',
       ...fresh.map(m => `- ${m.id}: “${m.text}”${m.judged ? ' (a tap)' : ''}`),
-      ...(fresh.some(m => m.judged) ? [`“${GOOD}” was one tap under what you showed them (${key}). It is what they think of it and never a yes: not to a release, money, a message to people or deleting anything. It is written down as decided and off their Look already${fresh.every(m => m.judged) ? ', and needs no answer there' : ''}.`] : []),
+      ...fresh.flatMap(m => m.tells ?? []),
+      ...(fresh.some(m => m.judged && !m.tells) ? [`“${GOOD}” was one tap under what you showed them (${key}). It is what they think of it and never a yes: not to a release, money, a message to people or deleting anything. It is written down as decided and off their Look already${fresh.every(m => m.judged) ? ', and needs no answer there' : ''}.`] : []),
       '',
       ...(line ? [`How it stands on its page: ${line}`] : []),
       ...(record.stands ? [`How it stands in your record: ${record.stands}`] : []),
@@ -110,7 +125,7 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
       ...more,
       ...(before.length ? ['The talk before that:', ...before.map(m => `- ${m.by === 'owner' ? OWNER : 'You'}: ${cut(flat(m.text), 400)}`)] : []),
       '',
-      `Answer there within minutes, short and in plain words: \`${WB} thingSay '{"id":${JSON.stringify(key)},"text":"…"}'\`. Did they decide something? In the same command "decided":[{"text":"Blue, two coats","words":"their exact words"}], and "stands" (one line) and "open" (a list) when they changed. Needs no answer? "done":true in place of "text". It takes longer? Say so there first. [[kind:id]] in your text shows another thing as a small card. A wish of theirs is a request as ever, with "message" as above. Leave private facts out: it is a plain file.`,
+      `Answer there within minutes, short and in plain words: \`${WB} thingSay '{"id":${JSON.stringify(key)},"text":"…","forYou":"nothing"}'\`. ${FOR_YOU}. Did they decide something? In the same command "decided":[{"text":"Blue, two coats","words":"their exact words"}], and "stands" (one line) and "open" (a list) when they changed. Needs no answer? "done":true in place of "text". It takes longer? Say so there first. [[kind:id]] in your text shows another thing as a small card. A wish of theirs is a request as ever, with "message" as above. Leave private facts out: it is a plain file.`,
       `They do not see this message in this chat, and the answer does not belong here. Write here one sentence at most, and only when something was decided, needs them, is finished to look at, was missed, or changes something else.`,
     ].join('\n');
   };
@@ -133,12 +148,12 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
     await settle(key);
     const talk = all().get(key);
     const waiting = open(talk).filter(m => !m.taken && !m.sent && !(m.after > now()));
-    for (const m of waiting) if (m.judged) judgedIn(talk, m);
+    for (const m of waiting) if (m.judged && !m.passing) judgedIn(talk, m);
     const late = !waiting.length && !talk.reminded && owed(talk).every(m => m.taken) && owed(talk)[0] && now() - owed(talk)[0].at > ANSWER_WITHIN;
     if (!late && (!waiting.length || now() - waiting.at(-1).at < SETTLES)) return;
     const fresh = late ? owed(talk) : waiting;
     const {line, more} = await named(key).catch(() => ({}));
-    const sent = await lead.send(order(talk, fresh, {again: late, line, more}), {lead: leadForProject(talk.project, leads()), quiet: true});
+    const sent = await lead.send(order(talk, fresh, {again: late, line, more, from: await ideasIn(key)}), {lead: leadForProject(talk.project, leads()), quiet: true});
     if (!sent) return;
     await change(key, now_ => {
       if (late) now_.reminded = now();
@@ -156,20 +171,32 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
     return {stands: stands ?? '', decided: decided.map(({id, text, words: his, at}) => ({id, text, words: his, at})), open: points};
   };
 
+  /** Until when they have read all of it. Of several talks in one, what is new in either is new. */
+  const seenIn = (talk, from, fresh) => {
+    const firstNew = Math.min(...fresh.map(m => m.at), ...(talk?.talk ?? []).filter(m => m.by === 'lead' && m.at > talk.seenAt).map(m => m.at));
+    return from.length ? (firstNew === Infinity ? saidIn(talk?.key ?? '', from).at(-1)?.at ?? 0 : firstNew - 1) : talk?.seenAt ?? 0;
+  };
+
   /** What only the owner's own pane may ask for. */
   const taps = {
     /** Every talk with something in it: what is new in each, for the pages that show or name it. */
-    'talk-list': async () => ({talks: [...all().values()].filter(t => t.talk.length).map(t => {
-      const m = t.talk.at(-1);
-      return {id: t.key, title: t.title, unread: unread(t), waits: owed(t).length > 0, last: {by: m.by, text: cut(flat(m.text), 200), at: m.at}};
-    }).sort((a, b) => b.last.at - a.last.at)}),
+    'talk-list': async () => {
+      const grown = await ideas.inSubjects();
+      const own = [...all().values()].filter(t => t.talk.length && !grown.has(t.key)).map(t => ({id: t.key, title: t.title, unread: unread(t), waits: owed(t).length > 0, m: t.talk.at(-1)}));
+      const inside = new Set([...grown.values()].flat().map(i => `idea:${i.id}`));
+      for (const [key, from] of grown) {
+        const [talk, m] = [all().get(key), saidIn(key, from).at(-1)];
+        if (m) own.push({id: key, title: (await named(key)).title, unread: (talk ? unread(talk) : 0) + from.flatMap(newIn).length, waits: Boolean((talk && owed(talk).length) || from.some(i => i.waits)), m});
+      }
+      return {talks: [...own, ...(await ideas.unheard()).filter(i => !inside.has(i.id))].map(({m, ...t}) => ({...t, last: {by: m.by, text: cut(flat(withoutFiles(m.text)), 200), at: m.at, ...(m.forYou && {forYou: m.forYou})}})).sort((a, b) => b.last.at - a.last.at)};
+    },
     /** One of them, its last messages. `most` more of them when they go back. */
     talk: async ({id, most = PAGE}) => {
       const key = keyIn(id);
       if (kindOf(key) === 'idea') {
         const idea = await ideas.one({id: idOf(key)});
         const mine = idea.talk.slice(-most);
-        return {id: key, title: idea.title, line: idea.line, talk: mine.map(({id: n, by, text, at}) => ({id: n, by, text, at})), earlier: idea.talk.length - mine.length, waits: Boolean(idea.waits), seenAt: idea.seenAt, ...decisions(key)};
+        return {id: key, title: idea.title, line: idea.line, talk: mine.map(({id: n, by, text, at}) => ({id: n, by, text, at})), earlier: idea.talk.length - mine.length, waits: Boolean(idea.waits), seenAt: idea.seenAt, ...(idea.subject && {goesOn: idea.subject}), ...decisions(key)};
       }
       if (all().damaged?.has(fileOf(key))) throw new Error(DAMAGED);
       const talk = all().get(key);
@@ -178,10 +205,13 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
         if (!talk) throw error;
         return {title: talk.title};
       });
-      const mine = (talk?.talk ?? []).slice(-most);
+      const from = await ideasIn(key);
+      const said = saidIn(key, from);
+      const mine = said.slice(-most);
+      const fresh = from.flatMap(newIn);
       return {
-        id: key, title: thing.title, line: thing.line ?? '', talk: mine.map(({id: n, by, text, at}) => ({id: n, by, text, at})), earlier: (talk?.talk.length ?? 0) - mine.length,
-        waits: talk ? owed(talk).length > 0 : false, held: talk ? open(talk).some(m => !m.sent && !m.taken && now() - m.at > MINUTE) : false, seenAt: talk?.seenAt ?? 0, ...decisions(key),
+        id: key, title: thing.title, line: thing.line ?? '', talk: mine.map(shownOf), earlier: said.length - mine.length,
+        waits: Boolean((talk && owed(talk).length) || from.some(i => i.waits)), held: talk ? open(talk).some(m => !m.sent && !m.taken && now() - m.at > MINUTE) : false, seenAt: seenIn(talk, from, fresh), ...decisions(key),
       };
     },
     /** `message` is a number the pane makes, so that the same words sent twice are one message. */
@@ -203,12 +233,14 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
       });
       heard(key, title, typed);
       soon();
+      if (kindOf(key) === 'subject') await ideas.redraw(key);
       return {id: key};
     },
     /** `at` is the newest that was on their screen: what came after it they have not seen. */
     'talk-seen': async ({id, at}) => {
       const key = keyIn(id);
       if (kindOf(key) === 'idea') return ideas.taps.seen({id: idOf(key)});
+      for (const i of await ideasIn(key)) if (newIn(i).length && newIn(i).every(m => m.at <= at)) await ideas.taps.seen({id: i.id});
       if (all().has(key)) await change(key, talk => void (talk.seenAt = Math.max(talk.seenAt, Math.min(Number(at) || 0, now()))));
       return {id: key};
     },
@@ -222,14 +254,23 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
       console.error(`What was said about ${key} could not be kept in the record: ${error.message}`);
     }
   };
+  /** The lead has answered what it had read. What they wrote meanwhile, and it has not read, still waits for an answer. */
+  const answered = async (key, work = () => {}) => {
+    await settle(key);
+    await change(key, talk => {
+      for (const m of talk.talk) if (m.taken) m.over = true;
+      delete talk.reminded;
+      work(talk);
+    });
+  };
   const noted = (key, title, given, turns) => things.note({id: key, title: cut(flat(title), 120), ...given}, {...seat(key, title), turns});
 
   /** Their tap, written down as decided in those words. Once, also when the lead chat was closed and it is tried again. */
   const judgedIn = ({key, title}, m) => {
     try {
-      if ((things.one(key).decided ?? []).some(d => d.text === GOOD && d.at >= m.at)) return;
+      if ((things.one(key).decided ?? []).some(d => d.text === m.text && d.at >= m.at)) return;
       heard(key, title, m.text);
-      noted(key, title, {decided: [{text: GOOD, words: GOOD}]}, [{text: m.text, at: m.at}]);
+      noted(key, title, {decided: [{text: m.text, words: m.text}]}, [{text: m.text, at: m.at}]);
     } catch (error) {
       console.error(`That ${key} looks good could not be kept in the record: ${error.message}`);
     }
@@ -237,17 +278,25 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
 
   return {
     taps, tick, heard,
-    /** “Looks good”, tapped at something shown. `message` is the pane's number for the tap, by which it is taken back. */
-    judge: async (key, message) => {
+    /**
+     * “Looks good”, or an answer to what it asks, tapped at something shown. `message` is the pane's number for the tap, by which it is taken
+     * back, and `tells` what the lead has to know beside those words. Without `decision` it is not written down as one.
+     */
+    judge: async (key, message, {text = GOOD, tells, decision = true} = {}) => {
       if (!ID.test(message ?? '')) throw new Error('That is no id');
       const {title, project} = await named(key);
       await change(key, talk => {
         if (talk.talk.some(m => m.id === message)) return;
         Object.assign(talk, {title: cut(flat(title), 120), project});
-        talk.talk.push({id: message, by: 'owner', text: GOOD, at: now(), judged: true, after: now() + HOLDS});
+        talk.talk.push({id: message, by: 'owner', text, at: now(), judged: true, ...(!decision && {passing: true}), ...(tells && {tells}), after: now() + HOLDS});
         talk.seenAt = now();
       });
       soon(HOLDS);
+    },
+    /** Whether a tap can still be taken back without the lead having read it. */
+    mayUnjudge: (key, message) => {
+      const m = all().get(key)?.talk.find(one => one.id === message && one.judged);
+      return !m || !(m.sent || m.taken || m.after <= now());
     },
     unjudge: (key, message) => change(key, talk => {
       const m = talk.talk.find(one => one.id === message && one.judged);
@@ -261,31 +310,43 @@ export const createTalks = ({folder = DATA_DIR, named, things, lead, ideas, lead
         const record = Object.fromEntries(Object.entries({stands, decided, open: points, drop}).filter(([, v]) => v !== undefined));
         if (text === undefined && !done && !Object.keys(record).length) throw new Error('Write the "text", or "done":true when it needs no answer');
         if (kindOf(key) === 'idea') {
+          delete more.forYou;
           const idea = await ideas.one({id: idOf(key)}, asker);
           const turns = idea.talk.filter(t => t.by === 'owner').map(({text: said, at}) => ({text: said, at}));
           // First the record, as it refuses words that are not theirs.
           if (Object.keys(record).length) noted(key, idea.title, record, turns);
           return text === undefined && !Object.keys(more).length ? {id: key, written: true} : ideas.methods.ideaSay({from, id: idOf(key), text, ...more, ...(decided && {decided})}, asker);
         }
-        if (Object.keys(more).length) throw new Error(`Not known here: ${Object.keys(more).map(k => `"${k}"`).join(', ')}. There are "text", "stands", "decided", "open", "drop" and "done"`);
-        const answer = text === undefined ? undefined : words(text);
+        const {forYou} = more;
+        delete more.forYou;
+        if (Object.keys(more).length) throw new Error(`Not known here: ${Object.keys(more).map(k => `"${k}"`).join(', ')}. There are "text", "forYou", "stands", "decided", "open", "drop" and "done"`);
+        const answer = text === undefined ? undefined : words(text, 'lead');
+        if (answer !== undefined && ![NOTHING, REPLY].includes(forYou)) {
+          if (!/^need:/.test(forYou ?? '')) throw new Error(FOR_YOU);
+          await named(forYou);
+        }
         const before = all().get(key);
         const {title, project} = await named(key).catch(error => {
           if (!before) throw error;
           return before;
         });
         if (!isMain(asker) && !covers(asker, project)) throw new Error(outside(asker, `“${title}”`));
-        if (Object.keys(record).length) noted(key, title, record, (before?.talk ?? []).filter(m => m.by === 'owner'));
-        // What they wrote meanwhile, and the lead has not read, still waits for an answer.
-        await settle(key);
-        if (answer !== undefined || done) await change(key, talk => {
+        if (Object.keys(record).length) noted(key, title, record, saidIn(key, await ideasIn(key)).filter(m => m.by === 'owner'));
+        if (answer !== undefined || done) await answered(key, talk => {
           Object.assign(talk, {title: cut(flat(title), 120), project});
-          for (const m of talk.talk) if (m.taken) m.over = true;
-          delete talk.reminded;
-          if (answer !== undefined && talk.talk.at(-1)?.text !== answer) talk.talk.push({id: randomUUID().replaceAll('-', '').slice(0, 12), by: 'lead', text: answer, at: now()});
+          if (answer !== undefined && talk.talk.at(-1)?.text !== answer) talk.talk.push({id: randomUUID().replaceAll('-', '').slice(0, 12), by: 'lead', text: answer, at: now(), forYou});
         });
+        if (kindOf(key) === 'subject') await (answer !== undefined || done ? ideas.answeredIn(key) : ideas.redraw(key));
         return {id: key, ...(answer !== undefined && {shown: `It stands in its talk in ${APP_NAME}`})};
       },
+    },
+    /** All that was said on things, or null when a talk is damaged and so what it holds is not known. */
+    messages: () => (all().damaged?.size ? null : [...all().values()].flatMap(t => t.talk)),
+    /** What was said in one alone, in order. */
+    said: key => all().get(key)?.talk ?? [],
+    /** The lead answered elsewhere what was asked here: at an idea that goes on in this subject. */
+    settled: async key => {
+      if (all().has(key)) await answered(key);
     },
     /** When something was last said there. */
     lastAt: key => all().get(key)?.talk.at(-1)?.at ?? 0,

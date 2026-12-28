@@ -134,7 +134,7 @@ test('a yes makes exactly one request in each project, each lead hears of its ow
   assert.deepEqual([card.stage, card.requests.map(r => r.project).sort()], ['trying', ['Cards', 'Pets']]);
   for (const r of wishes) await s.w.work.requestSet({id: r.id, untie: (await s.w.work.items()).map(i => i.id), result: {text: 'People found 12 quiet paths'}});
   await s.later(1);
-  assert.deepEqual([(await s.cards())[0].stage, (await s.cards())[0].label], ['live', 'Finished']);
+  assert.deepEqual([(await s.cards())[0].stage, (await s.cards())[0].label], ['live', 'Done']);
   // Two weeks later the numbers are asked for, once, and praise without a number is none.
   s.out.length = 0;
   await s.later(15 * 1440);
@@ -143,6 +143,20 @@ test('a yes makes exactly one request in each project, each lead hears of its ow
   await assert.rejects(s.idea({id, outcome: {text: 'It went well', kept: 'yes'}}), /in numbers/);
   await s.idea({id, outcome: {text: '40 of 200 people used it', kept: 'partly'}});
   assert.equal((await s.i.one({id})).outcome.says, 'It did part of it');
+});
+
+test('an answer that comes while they leave an idea stays new, what was drawn does not', async t => {
+  const s = await start(t);
+  const {id} = await s.i.taps.add({text: 'A bench under the oak'});
+  const last = async () => (await s.i.one({id})).talk.at(-1)?.id ?? '';
+  const before = await last();
+  s.w.minute += 1;
+  await s.say({id, text: 'There is some wood behind the barn.', position: STAND});
+  s.w.minute += 1;
+  await s.i.taps.seen({id, last: before});
+  assert.equal((await s.cards())[0].unread, 1);
+  await s.i.taps.seen({id, last: await last()});
+  assert.equal((await s.cards())[0].unread, 0);
 });
 
 test('undo takes a choice back before anybody heard of it; later comes back by itself, and nothing is ever gone', async t => {

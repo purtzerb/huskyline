@@ -70,7 +70,8 @@ const AFTER = [
   [/^sync$/, ['todos']],
   [/^lead(?:New|Set|Remove|Hand|Open)$/, ['leads']],
   [/^owner\/seen$/, ['workView']],
-  [/^(?:idea(?:Say|Move|sFill|sLearned)?|ideas\/\w+)$/, ['ideas']],
+  [/^(?:owner\/show-(?:un)?answer|showAnswer)$/, ['requests']],
+  [/^(?:idea(?:Say|Move|sFill|sLearned)?|ideas\/\w+|subject)$/, ['ideas']],
   [/^(?:request(?:Set)?|requests\/\w+|workAdd|workSet)$/, ['requests', 'ideas']],
   [/^(?:workAdd|workSet|leadHand)$/, ['workView', 'nightView']],
   [/^(?:night(?:Propose|Start)|night\/\w+)$/, ['nightView', 'workView']],
@@ -80,6 +81,7 @@ const AFTER = [
   [/^releasePlan$/, ['train']],
   [/^machine\/stop$/, ['machine']],
   [/^trust\/[\w-]+$/, ['trustView']],
+  [/^todos\/add$/, ['todos']],
   [/^(?:projectAdd|taskStart)$/, ['todos', 'tasks', 'projects', 'requests']],
 ];
 export const changedBy = command => [...new Set(AFTER.flatMap(([test, views]) => (test.test(command) ? views : [])))];

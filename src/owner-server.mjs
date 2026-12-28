@@ -113,6 +113,10 @@ export const ownerService = ({todos, needs, work, chats, memory, decisions, send
     /** “Looks good” or “Put away” at something shown, and the way back. */
     'show-judge': request => shows.judge(request),
     'show-back': request => shows.back(request),
+    /** Go, Hold or No to what it asks, the way back, and what is held brought back. None of it is a yes to an approval. */
+    'show-answer': request => shows.answer(request),
+    'show-unanswer': request => shows.unanswer(request),
+    'show-wake': request => shows.wake(request),
     'show-offer': request => shows.offer(request),
     /** The browser beside the pane, for whoever wants the page of it there. */
     'show-open': request => shows.open(request),

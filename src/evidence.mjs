@@ -18,7 +18,7 @@ const DAY = 24 * 60 * MINUTE;
 const FILE = 'evidence.json';
 /** Older than this, nobody may call it the state. */
 export const COUNTS_FOR = 60 * MINUTE;
-const EVERY = {switches: 5 * MINUTE, apple: 10 * MINUTE, play: 10 * MINUTE, people: 30 * MINUTE, minimum: 30 * MINUTE};
+const EVERY = {switches: 5 * MINUTE, apple: 10 * MINUTE, play: 10 * MINUTE, people: 30 * MINUTE, minimum: 30 * MINUTE, mine: 30 * MINUTE};
 /** The database itself ends a question after this long. */
 const MOST_IN_DATABASE = 8_000;
 /** Whoever has not answered by then counts as not readable, and holds up nobody. */
@@ -65,6 +65,13 @@ export const readPeople = async ({people: {versions}}, {now = Date.now, count = 
   return all;
 };
 
+/** The version on the owner's own phone, when the settings say which account is theirs: {platform, version}. */
+export const readMine = async ({people: {versions}}, {count = (collection, steps) => production(db => db.collection(collection).aggregate(steps, {maxTimeMS: MOST_IN_DATABASE}).toArray())} = {}) => {
+  const {collection, platform, version, active, mine} = versions;
+  const [row] = await count(collection, [{$match: mine}, {$sort: {[active]: -1}}, {$limit: 1}, {$project: {_id: 0, platform: `$${platform}`, version: `$${version}`}}]);
+  return {platform: row?.platform ?? null, version: row?.version ?? null};
+};
+
 /** The oldest versions the live server lets in: {ios, android, js}. Only a program that may ask the server knows. */
 export const readMinimum = async ({minimum}, {ask = askProgram} = {}) => {
   const text = await ask(minimum);
@@ -75,7 +82,7 @@ export const readMinimum = async ({minimum}, {ask = askProgram} = {}) => {
 
 const READERS = {
   switches: {has: a => a.switches, read: readSwitches}, apple: {has: a => a.stores?.apple, read: a => appStore(a.stores.apple)}, play: {has: a => a.stores?.play, read: a => playStore(a.stores.play)},
-  people: {has: a => a.people?.versions, read: readPeople}, minimum: {has: a => a.minimum, read: readMinimum},
+  people: {has: a => a.people?.versions, read: readPeople}, mine: {has: a => a.people?.versions?.mine, read: readMine}, minimum: {has: a => a.minimum, read: readMinimum},
 };
 
 /** The kinds of things that are read. */
@@ -107,8 +114,10 @@ export const createEvidence = ({folder = DATA_DIR, areas = loadConfig, readers =
       known[key] = {value, at: triedAt, triedAt, took: Math.round(performance.now() - began)};
     } catch (error) {
       // What was read before stays, for "not checked since"; it no longer counts.
-      known[key] = {...known[key], triedAt, problem: clean(error.message)};
-      console.error(`States: ${key.replace(':', ', ')} could not be read: ${clean(error.message)}`);
+      const problem = clean(error.message);
+      // Said when it begins or changes, not at every reading for as long as it lasts.
+      if (known[key]?.problem !== problem) console.error(`States: ${key.replace(':', ', ')} could not be read: ${problem}`);
+      known[key] = {...known[key], triedAt, problem};
     } finally {
       clearTimeout(late);
     }

@@ -4,7 +4,9 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, utimesSync
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import test from 'node:test';
-import {clearTemp} from '../src/tidy-temp.mjs';
+import {connectedTo} from '../src/leftovers.mjs';
+import {clearTemp, openNow} from '../src/tidy-temp.mjs';
+import {runWhole} from '../src/util.mjs';
 
 const DAY = 86_400_000;
 
@@ -35,4 +37,23 @@ test('of the temporary folder only what is known, old and open nowhere goes, and
   assert.ok(!existsSync(join(folder, 'letter-abc123')));
   await clearTemp({folder, open, now: Date.now() + 9 * DAY});
   assert.ok(existsSync(join(kept, 'mine.txt')), 'a link goes, not what it leads to');
+});
+
+test('a listing of what is open counts only when whole', async () => {
+  const mine = `p1\nn/a\np${process.pid}\nn/b\n`;
+  assert.equal(await openNow(async () => ({code: 1, out: mine})), mine, 'it answers 1 over a single thing it may not see');
+  assert.equal(await openNow(async () => ({code: 0, out: 'p1\nn/a\n'})), null, 'this very process is missing');
+  assert.equal(await openNow(async () => ({code: 2, out: mine})), null);
+  assert.equal(await openNow(async () => Promise.reject(new Error('cut short'))), null);
+  await assert.rejects(runWhole('/bin/sh', ['-c', 'echo a; kill -9 $$']), /cut short/);
+  await assert.rejects(runWhole('/bin/sh', ['-c', 'echo a; sh -c "kill -9 \\$\\$"']), /cut short/, 'also when a shell in between tells of it');
+  await assert.rejects(runWhole('/bin/sleep', ['5'], {timeout: 50}), /cut short/);
+});
+
+test('whether somebody is connected: only lsof\'s own "none" is a no', async () => {
+  const answer = given => connectedTo(1, async () => given);
+  assert.equal(await answer({code: 1, out: '', err: ''}), false);
+  assert.equal(await answer({code: 0, out: '1\n', err: ''}), true);
+  assert.equal(await answer({code: 1, out: '', err: 'lsof: no memory'}), true);
+  assert.equal(await connectedTo(1, async () => Promise.reject(new Error('cut short'))), true);
 });

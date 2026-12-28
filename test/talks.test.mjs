@@ -26,7 +26,7 @@ const world = t => {
   const now = () => w.time;
   const ideas = {
     one: async ({id}) => ({id, title: 'A map', line: 'Being talked about', waits: false, seenAt: 0, talk: [{id: 't-1', by: 'owner', text: 'at night, please', at: w.time - 1000}]}),
-    taps: {say: async given => (w.idea = given), seen: async given => given}, methods: {ideaSay: async given => (w.ideaSaid = given)},
+    taps: {say: async given => (w.idea = given), seen: async given => given}, unheard: async () => [], inSubjects: async () => new Map(), methods: {ideaSay: async given => (w.ideaSaid = given)},
   };
   w.start = () => {
     w.things = createThings({folder, now});
@@ -50,7 +50,7 @@ test('what is said on a thing stays there in order, with its time, for every kin
   for (const id of Object.keys(THINGS)) {
     await w.says('  How far is it?\nI am curious.  ', id);
     await w.later();
-    await w.answers({id, text: 'Nearly done.'});
+    await w.answers({id, text: 'Nearly done.', forYou: 'nothing'});
   }
   w.start();
   for (const id of Object.keys(THINGS)) {
@@ -75,7 +75,7 @@ test('the lead hears it once and quietly, with what was said and decided before,
   assert.equal(how.quiet, true);
   assert.match(text, /in the talk of the request “Larger photos” \(request:r-0000a1\).*permits no release/);
   assert.match(text, /“Blue it is, two coats”\n- \w+: “and hurry”/);
-  await w.answers({text: 'Done.', decided: [{text: 'Blue', words: 'blue it is'}], stands: 'The color is chosen'});
+  await w.answers({text: 'Done.', forYou: 'nothing', decided: [{text: 'Blue', words: 'blue it is'}], stands: 'The color is chosen'});
   await w.says('when?');
   await w.later();
   assert.match(w.sent[1].text, /The color is chosen[\s\S]*Blue “blue it is”[\s\S]*talk before that:[\s\S]*You: Done\./);
@@ -95,7 +95,7 @@ test('what is decided in the talk of a thing reaches the main chat, and the othe
   await w.says('which color now?');
   await w.later();
   assert.match(w.sent.at(-1).text, /Decided \(d-\w+\): Green/);
-  await assert.rejects(w.answers({text: 'Red then', decided: [{text: 'Red', words: 'red please'}]}), new RegExp(`${OWNER} did not write`));
+  await assert.rejects(w.answers({text: 'Red then', forYou: 'nothing', decided: [{text: 'Red', words: 'red please'}]}), new RegExp(`${OWNER} did not write`));
   assert.equal((await w.talk()).talk.at(-1).text, 'which color now?', 'nothing is said of what was not kept');
 });
 
@@ -128,7 +128,7 @@ test('an answer does not count for what came after it was begun', async t => {
   await w.later();
   await w.later();
   await w.says('Second');
-  await w.answers({text: 'To the first'});
+  await w.answers({text: 'To the first', forYou: 'nothing'});
   assert.equal((await w.talk()).waits, true);
   assert.deepEqual(w.talks.waiting().map(x => x.title), ['Larger photos']);
   await w.later();
@@ -139,10 +139,10 @@ test('an answer is new until it was on the screen', async t => {
   const w = world(t);
   await w.says('Hi');
   await w.later();
-  await w.answers({text: 'Hello'});
+  await w.answers({text: 'Hello', forYou: 'nothing'});
   const at = w.time;
   w.time += 1000;
-  await w.answers({text: 'And one more thing'});
+  await w.answers({text: 'And one more thing', forYou: 'nothing'});
   const unread = async () => (await w.talks.taps['talk-list']()).talks[0].unread;
   assert.equal(await unread(), 2);
   await w.talks.taps['talk-seen']({id: KEY, at});
@@ -185,7 +185,7 @@ test('through the lead chat\'s own inbox a talk arrives as a message the chat do
   await sendToLead('Something else', {chat, inbox});
   const got = await takeMessages('lead-1', inbox);
   assert.deepEqual(got.map(m => m.quiet).sort(), [false, true]);
-  await w.answers({text: 'Hi'});
+  await w.answers({text: 'Hi', forYou: 'nothing'});
   assert.equal((await w.talk()).waits, false);
 });
 
@@ -213,4 +213,19 @@ test('“Looks good” is written down as decided and told once as a judgement a
   await assert.rejects(w.talks.unjudge(id, kept), /has it already/);
   await w.later(31 * 60_000);
   assert.deepEqual([w.sent.length, w.talks.waiting(), (await w.talk(id)).waits], [1, [], false], 'it needs no answer');
+});
+
+test('an answer says what is left for them to do, and one that would be hidden is refused', async t => {
+  const w = world(t);
+  await w.says('Do whatever you think is best');
+  await w.later();
+  assert.match(w.sent[0].text, /"forYou":"nothing"/);
+  await assert.rejects(w.answers({text: 'Done.'}), /Say in "forYou" what is left/);
+  await assert.rejects(w.answers({text: 'Done.', forYou: 'nothing much'}), /Say in "forYou"/);
+  await assert.rejects(w.answers({text: 'Yes or no?', forYou: 'need:need-ffffffff'}), /There is no need:need-ffffffff/);
+  await assert.rejects(w.answers({text: '4829 1376', forYou: 'nothing'}), /Nothing of this was shown/);
+  assert.equal((await w.talk()).talk.length, 1);
+  await w.answers({text: 'It waits for your yes.', forYou: 'need:need-0000000a'});
+  assert.equal((await w.talk()).talk.at(-1).forYou, 'need:need-0000000a');
+  assert.equal((await w.talks.taps['talk-list']()).talks[0].last.forYou, 'need:need-0000000a');
 });

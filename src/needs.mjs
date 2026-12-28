@@ -6,6 +6,7 @@ import {LOOK_COUNTS} from './inbox.mjs';
 import {MAIN} from './lead.mjs';
 import {awayUntil, belongs, dayBack, holdOf, nextWeek, realChange, sameMatter, whenBack} from './put-off.mjs';
 import {OWNER, OWNER_WORDS} from './util.mjs';
+import {cardQuestion, goesTo, PLAIN} from './own-words.mjs';
 import {asksInChat} from './yes-in-chat.mjs';
 
 /**
@@ -93,10 +94,15 @@ const checked = (input, existing, source, inChat) => {
     for (const part of COVERS) {
       const value = flat(input.covers?.[part]);
       if (value.length > LIMITS.covers) throw new Error(`Keep "${part}" under ${LIMITS.covers} characters`);
+      // It is drawn letter for letter, and run so.
+      if (value && MAY_LACK.includes(part) && !PLAIN.test(String(input.covers[part]).trim())) throw new Error(`"${part}" is plain letters and signs (ASCII) on one line, with single spaces`);
       if (value) covers[part] = value;
       else if (!MAY_LACK.includes(part)) throw new Error('An approval says exactly what it covers: "covers" with "changes", "risk", "tested", and "commit" for code');
     }
   }
+  if (covers?.commit && covers.command) throw new Error('An approval covers a "commit" or a "command", not both: make a card for each');
+  if (covers?.target && !goesTo(covers)) throw new Error('"target" is "production", "staging" or "staging and production"');
+  if (covers?.commit) covers.target = goesTo(covers);
   if (input.confirm !== undefined && (input.confirm !== 'chat' || kind !== 'approval')) throw new Error('"confirm" is "chat", and only for an approval: a yes to it then needs the word in the chat as well');
   const confirm = kind === 'approval' && (input.confirm === 'chat' || inChat({project, question, covers})) ? 'chat' : undefined;
   const blocks = (source ? flat(input.blocks) : line(input.blocks, 'blocks')) || existing?.blocks;
@@ -341,7 +347,7 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
   };
   const inChat = item => !yesCounts() || asksInChat(item, projects().find(p => belongs(item, p.name)));
   /** For the lead that asks: what a yes on the page will be. */
-  const yesMeans = item => item.kind === 'approval' && {yes: item.confirm ? `A Yes on the page only says that ${OWNER} is ready. Ask for the word in the chat.` : 'A Yes tapped in Tern counts, a minute after the tap.'};
+  const yesMeans = item => item.kind === 'approval' && {yes: item.confirm ? `A Yes on the page only says that ${OWNER} is ready. Ask for the word in the chat.` : 'A Yes tapped on their phone counts, a minute after the tap. On the Mac it asks for their finger or for the word in the chat.'};
   /** Another item about the same matter goes away with it. What asks for a yes, is urgent or was brought back by them never goes by a likeness. */
   const mayJoin = item => item.status === 'open' && !item.woken && item.kind !== 'approval' && item.urgency !== 'urgent';
   const goWith = (data, item) => {
@@ -421,10 +427,10 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
     delete item.voided;
   };
   /**
-   * What the server knows of a tap: `from`, the device, and `sure`, that it came out of Tern itself (tap-check.mjs). Only then is a
-   * Yes theirs: any program on this Mac could have sent the same words.
+   * What the server knows of a tap: `from`, the device, and `sure`, that it was made on their own phone (tap-check.mjs). Only then is a
+   * Yes theirs: any program on this Mac could have sent the same words, or pressed the button.
    */
-  const tapped = (item, {from, sure}, choice) => ({...(from && {from}), ...(sure && item.kind === 'approval' && choice === 'Yes' && !item.confirm && yesCounts() && {counts: true})});
+  const tapped = (item, {from, sure, phone}, choice) => ({...(from && {from}), ...(phone && {phone: true}), ...(sure && item.kind === 'approval' && choice === 'Yes' && !item.confirm && yesCounts() && {counts: true})});
   const answered = (item, answer) => {
     item.status = 'answered';
     item.answer = {...answer, at: now(), question: item.question, version: item.version, ...(answer.doIt && {background: item.background, blocks: item.blocks}), ...(item.covers && {covers: item.covers})};
@@ -571,8 +577,25 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
       ...(voided && {back: voided}),
       ...(!until && back?.until > at && {back: `You put this off until ${dayBack(back.until, at)}. ${back.why}.`}),
       ...(project && {work: project}),
-      ...(item.kind === 'approval' && {yesOnPage: yesOnPage(item)}),
+      ...(item.kind === 'approval' && {yesOnPage: yesOnPage(item), say: `Yes: ${cardQuestion(item) ?? item.question}`}),
     };
+  };
+
+  /** Their answer no longer counts: it goes to history, the item is open again, and nothing unsent about it goes out. */
+  const takeBack = (data, item) => {
+    const {id} = item;
+    const heard = item.closed ? !data.outbox.some(e => !e.sent && e.action === 'reject' && e.batch.some(l => l.need === id)) || Boolean(item.answer?.deliveredAt) : !data.outbox.some(e => !e.sent && (e.need === id || e.batch?.some(l => l.need === id)));
+    if (item.answer) item.earlier.push(item.answer);
+    delete item.answer;
+    if (item.said) item.said = item.said.filter(s => s.version !== item.version);
+    reopen(item, 'open');
+    data.outbox = data.outbox.flatMap(e => {
+      if (e.sent) return [e];
+      if (!e.batch) return e.need === id ? [] : [e];
+      const batch = e.batch.filter(l => l.need !== id);
+      return batch.length ? [{...e, batch}] : [];
+    });
+    if (heard) tell(data, {submission: `back-${randomUUID()}`, action: 'back', batch: [{need: id, version: item.version, question: item.question}]});
   };
 
   let delivering = null;
@@ -702,6 +725,7 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
     answer: ({id, version, choice, words: typed, submission, reject}, tap = {}) => change(data => {
       const item = find(data, id);
       if (!submission) throw new Error('This answer has no submission id');
+      if (item.kind === 'approval' && choice === 'Yes' && tap.at <= data.stoppedAt) throw new Stale('You wrote “stop” since. Tap again if it may go after all.');
       if (inHistory(item, a => a.submission === submission) || item.undo?.submission === submission) return {id, already: true};
       const said = words(typed);
       if (reject) {
@@ -736,6 +760,7 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
       for (const {id, version} of items) {
         try {
           const item = find(data, id);
+          if (action === 'accept' && item.kind === 'approval') throw new Stale('A yes to an approval is given on its own card, where it says what it covers');
           lines.push(perform(item, {action, version, words: said, submission, tap}));
           if (at) later(data, item, {until: at, by: 'owner', submission, apart: items.map(i => i.id)});
         } catch (error) {
@@ -751,13 +776,23 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
       return {done: lines.map(l => l.need), failed, hold, ...(at && {said: `Until ${dayBack(at, now())}`})};
     }),
 
+    /** They wrote "stop" on the Chat page: every yes from before is open again. A tap that is still on its way is refused. */
+    stop: at => change(data => {
+      data.stoppedAt = at;
+      for (const item of data.items.filter(i => i.kind === 'approval' && (saidYes(i) || (i.status === 'open' && heardInChat(i))))) {
+        takeBack(data, item);
+        item.voided = 'You wrote “stop” since, so your yes no longer counts.';
+      }
+    }),
+
     /** Undo what one tap did (`submission`, with `id` for one of several), or at any time open one again that they rejected or said Yes to (`id`). */
     undo: ({submission, id}) => change(data => {
       if (submission) {
         const items = data.items.filter(i => i.undo?.submission === submission && held(i, now()) && (!id || i.id === id));
         const whole = !id && data.putOffUndo?.submission === submission && now() - data.putOffUndo.at < UNDO_HOLD;
         if (!items.length && !whole) throw new Stale('It is too late to undo this');
-        for (const item of items) reopen(item, item.undo.status, item.undo.before);
+        // A yes they had rejected is no yes again: it takes a new tap.
+        for (const item of items) item.closed?.rejected && item.answer ? takeBack(data, item) : reopen(item, item.undo.status, item.undo.before);
         if (whole) {
           data.putOff = data.putOffUndo.before;
           delete data.putOffUndo;
@@ -772,19 +807,7 @@ export const createNeeds = ({folder, lead, notify, ownerOf = () => MAIN, project
       }
       const item = find(data, id);
       if (!item.closed?.rejected && !saidYes(item)) throw new Stale('This was not rejected, and holds no Yes of yours');
-      const heard = item.closed ? !data.outbox.some(e => !e.sent && e.action === 'reject' && e.batch.some(l => l.need === id)) || Boolean(item.answer?.deliveredAt) : !data.outbox.some(e => !e.sent && (e.need === id || e.batch?.some(l => l.need === id)));
-      // An answer from before no longer counts, so it goes to history and nothing unsent about this item goes out.
-      if (item.answer) item.earlier.push(item.answer);
-      delete item.answer;
-      if (item.said) item.said = item.said.filter(s => s.version !== item.version);
-      reopen(item, 'open');
-      data.outbox = data.outbox.flatMap(e => {
-        if (e.sent) return [e];
-        if (!e.batch) return e.need === id ? [] : [e];
-        const batch = e.batch.filter(l => l.need !== id);
-        return batch.length ? [{...e, batch}] : [];
-      });
-      if (heard) tell(data, {submission: `back-${randomUUID()}`, action: 'back', batch: [{need: id, version: item.version, question: item.question}]});
+      takeBack(data, item);
       return {back: [id]};
     }),
 

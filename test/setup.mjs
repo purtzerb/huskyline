@@ -31,6 +31,8 @@ try {
 } catch {} // Settings kept elsewhere, or without a database
 process.env.HUSKYLINE_HOME = new URL('fixtures/home', import.meta.url).pathname;
 delete process.env.HUSKYLINE_CONFIG;
+// A server a test starts ends with the test file, also when that is killed before its own clean-up.
+process.env.HUSKYLINE_ENDS_WITH = String(process.pid);
 // The numbers in the tests are those of the Mac the queue was made on.
 process.env.HUSKYLINE_MAC = '128x18';
 // No test reaches the Tern of whoever runs it: over a dozen tabs of tests once stood in the owner's. Whoever needs an answer of

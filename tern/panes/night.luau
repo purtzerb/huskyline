@@ -1,25 +1,21 @@
--- The night shift in Today: in the evening the jobs to switch on, in the morning what came out, to keep or drop.
+-- The night shift, on Decide in the evening: may these jobs run tonight? What came out of them is the lead's to say.
 
 local ui = tern.ui
-local pictures = require("./pictures")
 local words = require("./words")
 
-local night = { id = "night", label = "Night shift", title = "Night shift" }
+local night = { id = "night" }
 
 function night.new()
-	return { off = {}, open = {}, pictures = {}, busy = {} }
+	return { off = {}, busy = {} }
 end
 
 function night.load(vs, h, done)
 	h.ask("nightView", {}, function(data, problem)
 		if data then
-			-- The keys are the same in every proposal, and a result that went moves the others under their finger.
+			-- The keys are the same in every proposal.
 			local shape = tostring(data.tonight and data.tonight.proposed)
-			for _, r in data.results do
-				shape ..= ` {r.id}`
-			end
 			if vs.shape and vs.shape ~= shape then
-				h.moved("today")
+				h.moved()
 			end
 			if vs.data and vs.data.tonight and data.tonight and vs.data.tonight.proposed ~= data.tonight.proposed then
 				vs.off = {}
@@ -48,51 +44,8 @@ local function tonight(vs, h, t): any
 	table.insert(list, ui.node("row", { key = "do", gap = "sm" }, {
 		ui.button(if on == 0 then "All switched off" else `Start {words.count(on, "job")}`, { key = "start", variant = "primary", disabled = on == 0, busy = vs.busy.start, actions = { click = h.tap("start") } }),
 	}))
-	return ui.node("card", { key = "tonight", icon = "sparkle", head = t.title or "Tonight, if you like" }, list)
-end
-
-local function result(vs, h, r): any
-	local open = vs.open[r.id]
-	local buttons = {
-		ui.button("Keep", { key = "keep", size = "sm", busy = vs.busy[r.id], actions = { click = h.tap("keep", r.id) } }),
-		if r.landed then nil else ui.button("Drop", { key = "drop", size = "sm", variant = "quiet", busy = vs.busy[r.id], actions = { click = h.tap("drop", r.id) } }),
-	}
-	if r.link then
-		table.insert(buttons, ui.button("Open", { key = "link", size = "sm", icon = "open", actions = { click = h.act("open", r.link) } }))
-	end
-	table.insert(buttons, ui.button(if open then "Less" else "Tell me more", { key = "more", size = "sm", variant = "quiet", actions = { click = h.act("more", r.id) } }))
-	return ui.node("col", { key = r.id, gap = "xs" }, words.nodes(
-		words.plain(r.came),
-		words.muted(words.dots({ r.project, r.what, r.landed }, 3)),
-		if r.picture then pictures.show(vs.pictures, h, r.picture) else nil,
-		if open then words.plain(r.details) else nil,
-		if open and r.branch then words.muted(`Branch {r.branch}`) else nil,
-		ui.node("row", { key = "do", gap = "sm", wrap = true }, words.nodes(table.unpack(buttons, 1, table.maxn(buttons))))
-	))
-end
-
-local function morning(vs, h, results, running: number): any
-	local list = {}
-	for i, r in results do
-		list[i] = result(vs, h, r)
-	end
-	if (running or 0) > 0 then
-		table.insert(list, words.muted(`{words.count(running, "job is", "jobs are")} still being worked on.`))
-	end
-	return ui.node("card", { key = "results", icon = "check", head = `Night shift: {words.count(#results, "result")}`, gap = "lg" }, list)
-end
-
-function night.card(vs, h): any?
-	local data = vs.data
-	if not data then
-		return nil
-	end
-	local t = data.tonight
-	local nodes = words.nodes(
-		if #data.results > 0 then morning(vs, h, data.results, data.running) else nil,
-		if t then tonight(vs, h, t) else nil
-	)
-	return if #nodes == 0 then nil else ui.node("col", { key = "night", gap = "lg" }, nodes)
+	table.insert(list, words.muted("Without your tap the lead decides. Nothing goes live, and nothing is sent or spent."))
+	return ui.node("card", { key = "tonight", icon = "sparkle", head = t.title or `May {if #t.jobs == 1 then "this" else "these"} run tonight?` }, list)
 end
 
 --- A tap that only the owner may make, with their key.
@@ -108,7 +61,7 @@ local function decide(vs, h, name: string, path: string, body, after)
 		else
 			after(value)
 		end
-		h.reload("today")
+		h.reload()
 		h.render()
 	end, 60_000)
 end
@@ -125,30 +78,17 @@ function night.tap(vs, h, verb: string, arg: string)
 			vs.data.tonight = nil
 			h.toast("success", `Started {words.count(done.started, "job")}. Good night.`)
 		end)
-	elseif verb == "keep" or verb == "drop" then
-		for i, r in vs.data.results do
-			if r.id == arg then
-				decide(vs, h, arg, `/night/{verb}`, { id = arg }, function(done)
-					table.remove(vs.data.results, i)
-					h.moved("today")
-					h.offer_undo(if verb == "keep" then "Kept" elseif done.drawer then `Dropped; kept in {done.drawer}` else "Dropped", function()
-						decide(vs, h, arg, "/night/back", { id = arg }, function() end)
-					end)
-				end)
-				break
-			end
-		end
 	end
 end
 
 function night.act(vs, h, verb: string, arg: string)
 	if verb == "switch" then
 		vs.off[arg] = not vs.off[arg] or nil
-	elseif verb == "more" then
-		vs.open[arg] = not vs.open[arg] or nil
-	elseif verb == "open" then
-		h.open(arg)
 	end
+end
+
+function night.card(vs, h): any
+	return if vs.data and vs.data.tonight then tonight(vs, h, vs.data.tonight) else nil
 end
 
 return night

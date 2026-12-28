@@ -115,6 +115,6 @@ Agents need keys now and then. They get **one vault of their own**, never the pe
 ## phone
 
 - **Do:** the person installs Tern on the phone (the page has the links; for iPhone it is a TestFlight beta) and pairs it: in Tern on the Mac, **Connect from mobile…** shows a code, and the phone scans it.
-  On the Mac, ⌘K, type Huskyline and press Return: that opens the pane. The phone shows the Mac's tabs, so it is there too, with Today, Needs, Chat, Ideas and Work at the bottom. Without the pane, a browser block at `127.0.0.1:4737/needs` shows the Needs page.
+  On the Mac, ⌘K, type Huskyline and press Return: that opens the pane. The phone shows the Mac's tabs, so it is there too, with Today, Decide, Chat, Ideas and Work at the bottom. Without the pane, a browser block at `127.0.0.1:4737/needs` shows your questions.
 - **Prove:** put one question on the list (`huskyline need '{"project":"Garden","question":"Blue or green gate?","background":"A try.","choices":["Blue","Green"]}'`, with a project of theirs), and they answer it on the phone.
 - **Undo:** remove the Mac in the phone's Tern, then the app.

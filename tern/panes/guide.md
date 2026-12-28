@@ -1,11 +1,11 @@
 # Changing a Huskyline pane
 
-Say what you want in any chat about Huskyline, for example "in the Needs pane, put Snooze before Reject" or "add a
+Say what you want in any chat about Huskyline, for example "on the Decide page, put Snooze before Reject" or "add a
 tab that shows my print". Nothing of Tern has to be changed or built for it. The rest is for the chat that does it.
 
 ## Where things are
 
-One pane holds everything. Its bar has five tabs: Today, Needs, Chat in the middle, Ideas and Work. System is the gear on top of every
+One pane holds everything. Its bar has five tabs: Today, Decide, Chat in the middle, Ideas and Work. System is the gear on top of every
 page, with a dot when something there needs the owner; it begins with a plain list of its pages (`system.luau`). The three dots beside
 it say what a page is for and read it anew, so `h.head` has no buttons for that. The views of a tab stand in one row on top of it, four at most on a phone; its
 parts, like the lists of the todos, in a row below. What is `behind` a view has no word there: that view leads to it. Files are in
@@ -14,12 +14,15 @@ parts, like the lists of the todos, in a row below. What is `behind` a view has 
 | You want to change | File |
 | --- | --- |
 | Which tabs there are, what is below them, their order | `views.luau` |
-| Today, and the cards on it: what is already ready | `today.luau`, `cards.luau`, `ready.luau` |
-| "Look": pictures and films made for you, on Today and at a request | `look.luau`, `src/shows.mjs` |
-| What waits for you, and "Being done" on Today and Requests | `needs.luau` |
+| Today: one screen, and the meetings of the day | `today.luau`, `ready.luau`, `src/ready.mjs` |
+| Decide: what stands on it and in which order | `decide.luau` |
+| Reviews, films and pictures made for you, on Decide and at a request | `look.luau`, `src/asks.mjs`, `src/shows.mjs` |
+| Questions and approvals, and "Being done" on Work | `needs.luau` |
 | Ideas: what nobody has decided yet, with its drawings and its talk | `ideas.luau`, `../ideas.css` |
-| Requests: what you asked for, by project and in your order | `requests.luau` |
-| Work: what runs and was done today, agents, releases, chats | `jobs.luau`, `agents.luau`, `releases.luau`, `chats.luau` |
+| Work, Now: what is under way and what comes next, by project and in your order | `requests.luau` |
+| Work, Done: what is finished | `done.luau` |
+| Work, Out: what went out, day by day | `releases.luau`, `src/train.mjs`, `src/release-plans.mjs` |
+| What lies behind them: what runs and was done today, agents, chats | `jobs.luau`, `agents.luau`, `chats.luau` |
 | Todos, the next batch, a new project | `todos.luau`, `project.luau` |
 | Memory: people, goals, topics, decisions | `memory.luau`, `decisions.luau` |
 | The magnifying glass: finding, telling the lead, and what came back | `line.luau` |
@@ -29,6 +32,7 @@ parts, like the lists of the todos, in a row below. What is `behind` a view has 
 | What lists have in common: a line, a heading, finding, "All fine" | `rows.luau` |
 | Tabs, Undo, fields, how often panes read | `shell.luau` |
 | What each page is for: its sentence and what "?" says | `../about.json`, drawn by `about.luau` |
+| Subjects, and the blocks above the talk of one | `subjects.luau`, `blocks.luau`, `src/subject-blocks.mjs`; which blocks one has is written with `huskyline subject`, not here |
 | "Chat" in the bar, while it opens the lead chat in Tern | `leads.luau` |
 | What opens over a page, and the small card of a thing | `sheet.luau`, `thing.luau` |
 | How a time, a size or a count is written | `words.luau` |
@@ -77,7 +81,7 @@ the order of a list changed, and a tap that was already on its way is left out. 
 own, is for a view of the server: it is answered at once with what was read last, and a newer one follows by itself. Name it in
 `src/pane-views.mjs`, with how fresh it is kept and what of it the pane draws. `h.anew(method, done)` waits for a new reading.
 
-A card on Today is the same table with `card(state, h)` in place of `view`: one node, or nil when there is nothing to say. Its
+A card on Today or Decide is the same table with `card(state, h)` in place of `view`: one node, or nil when there is nothing to say. Its
 name goes in `cards.luau`. It writes view-only clicks as `h.act(verb, arg)`.
 
 A part of an answer that a view relies on goes in `PARTS` in `server.luau`, so that a strange answer never breaks a pane.
@@ -85,9 +89,11 @@ A part of an answer that a view relies on goes in `PARTS` in `server.luau`, so t
 
 ## How it looks
 
-"If you are taking care of it, I don't need to see or worry about it." So on top stands what needs the owner, with a button, or one
+What is taken care of needs nobody's eye. So on top stands what needs the owner, with a button, or one
 calm line: `rows.calm(h, rows.fine(n), { { text, who } })`, which opens to what is being handled and who is on it. Yellow and red
-only for what he must act on. A tap on a thing opens it in its place, with all of it and all he can do with it. Draw with Tern's
+only for what he must act on. A tap on a thing opens it in its place, with all of it and all he can do with it, and does nothing else:
+nothing moves, disappears or changes its state by being opened. What is new loses its mark in place and moves at the earliest at the next
+visit; moving something is a button of its own, with Undo. Draw with Tern's
 own kinds and tones, no colors or styles of our own: `tern docs guides/design`.
 
 Three questions for every page before it goes live. Does he know after three seconds whether all is well? Is there something he
@@ -100,7 +106,8 @@ nothing of ours opens a browser or a page of its own. The kinds and what each ne
 opened by `look.luau`.
 
 **Talking about it.** In the sheet every thing has its talk (`talk.luau`, `src/talks.mjs`). A page only offers the way there:
-`h.talk_button("request:r-000002")`, or `h.card(id)`, which opens the same. What the lead answers stands above every page until it is read.
+`h.talk_button("request:r-000002")`, or `h.card(id)`, which opens the same. What the lead answers stands on Today until it is read,
+and what was talked about in the last days is found there again. `forYou` of an answer says what is left for them to do.
 
 **What the lead wrote** is drawn with `h.said(text)`, or `h.said(text, true)` where it is no Markdown: a thing it names as `[[request:r-000002]]` stands there by its
 title, with its card below. Never use it for other people's words.
@@ -110,7 +117,8 @@ your `tap` answers with `h.post(name, where, function(text) return body end, don
 the draft (also when the pane is closed), says "Sending…", and puts the words back with "Try again" when they did not arrive.
 On the Mac Return sends; on a phone it is a new line. What decides something, like the answer to a need, gets `tap = true`: any
 program can press keys, only the owner can tap. In a talk also `talk = true`, and `h.posted(name, there)` at its end.
-While they write on a phone, dragging the page scrolls it and a tap on it puts the keyboard away.
+With `along = true` it has the + for photos and files (`along.luau`, `src/along.mjs`): they reach your tap on the server below the
+words in `text` or `words`, and `h.mine(text)` draws both. While they write on a phone, dragging the page scrolls it and a tap on it puts the keyboard away.
 
 On a phone nothing may stand out to the right, at 360 points and with large text: let rows of buttons wrap, give text
 beside a button `grow = 1, basis = 0`, and put a field that shares a row into such a column. A test measures every page.

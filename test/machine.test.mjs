@@ -370,6 +370,24 @@ test('the monitor keeps what it found, calls once for something urgent and never
   assert.equal((await later.view()).handled.length, 1, 'kept over a restart');
 });
 
+test('a simulator an agent started is shut down after 20 idle minutes; one in use, or that may be the owner\'s, is not', async t => {
+  const start = Date.now() - MINUTE;
+  const shutDown = async ({startedBy = 'agent', state = 'idle', idle = 25, later = {}, silent = false}) => {
+    const ran = [];
+    const device = {platform: 'ios', id: UDID, startedBy, state, owner: null, lastUsedAt: start - idle * MINUTE};
+    const probe = async () => ({
+      ...sample(0, [proc(20, 1, `launchd_sim /x/CoreSimulator/Devices/${UDID}/data/x`, {memory: 5 * GB})], {
+        simulators: {[UDID]: 'garden-x'}, simdeck: {devices: [device]},
+      }), at: start,
+    });
+    const machine = createMachine({areas: () => AREAS, probe, folder: temp(t), home: HOME, simdeck: async () => (silent ? null : {devices: [{...device, ...later}]}), shutdown: async (...args) => void ran.push(args.flat().at(-1))});
+    await machine.look();
+    return [(await machine.endIdleDevices()).length, ran];
+  };
+  assert.deepEqual(await shutDown({}), [1, [UDID]]);
+  for (const other of [{idle: 10}, {state: 'in use'}, {startedBy: 'unknown'}, {silent: true}, {later: {state: 'in use'}}, {later: {lastUsedAt: start}}, {later: {startedBy: 'owner'}}]) assert.deepEqual(await shutDown(other), [0, []], JSON.stringify(other));
+});
+
 test('the watch routine wakes the lead once for a lasting problem, at once when it is urgent', async t => {
   let found = [{key: 'machine:memory', text: 'Memory is critically short', action: 'Start nothing heavy', urgent: true}];
   const sent = [];

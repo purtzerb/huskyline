@@ -18,10 +18,10 @@ local VIEWS: { [string]: View } = {
 	lead = { title = "Lead chat", icon = "sparkle", chat = true },
 	pane = { title = naming.app, icon = "husky" },
 	today = { title = "Today", icon = "globe", at = "today" },
-	needs = { title = "Needs you", icon = "bell", at = "needs" },
+	needs = { title = "Decide", icon = "bell", at = "needs" },
 	ideas = { title = "Ideas", icon = "sparkle", at = "ideas" },
-	requests = { title = "Requests", icon = "check", at = "requests" },
-	jobs = { title = "Work", icon = "check", at = "jobs" },
+	requests = { title = "Work", icon = "check", at = "requests" },
+	jobs = { title = "Running", icon = "check", at = "jobs" },
 	agents = { title = "Agents", icon = "list", at = "agents" },
 	releases = { title = "Releases", icon = "globe", at = "releases" },
 	chats = { title = "Chats", icon = "list", at = "chats" },
@@ -127,6 +127,103 @@ tern.route.link(function(link, cx)
 		open(cx, VIEWS.lead, link.pane)
 	end
 	return { handled = true }
+end)
+
+-- Files dropped on the outer third of a pane: Tern takes them only in the middle, and opens them beside the pane anywhere else. On Husky's
+-- pane they belong to its talk as well. Nothing names the pane they were dropped on, but Tern splits just that one: so alone in its tab the pane
+-- is known at once, else the files open first, and the neighbor of what opened says whose they are.
+local DROP_MS = 2_000
+local dropped: { { path: string, at: number } } = {}
+local opened: { [number]: boolean } = {}
+
+local function husky(cx, id: number?): boolean
+	local pane = id and cx.session:pane(id)
+	return pane ~= nil and pane.kind == "plugin" and pane.block ~= "huskyline.lead" and string.sub(pane.block or "", 1, 10) == "huskyline."
+end
+
+local function take(cx, pane: number, paths: { string })
+	cx.hosts:send(nil, { op = "dropped", pane = pane, paths = tern.json.array(paths) })
+	cx.layout:focus(pane)
+end
+
+local function holds(tree, pane: number): boolean
+	return if tree.pane then tree.pane == pane else holds(tree[1], pane) or holds(tree[2], pane)
+end
+
+--- The one pane in `tree` beside those that just opened: nil when there is none, false when there are several.
+local function only(tree): any
+	if tree.pane then
+		return if opened[tree.pane] then nil else tree.pane
+	end
+	local first, second = only(tree[1]), only(tree[2])
+	if first == nil then
+		return second
+	end
+	return if second == nil then first else false
+end
+
+--- The pane that was split for `pane`.
+local function split_for(tree, pane: number): number?
+	local others = {}
+	while not tree.pane do
+		local first = holds(tree[1], pane)
+		table.insert(others, if first then tree[2] else tree[1])
+		tree = if first then tree[1] else tree[2]
+	end
+	for i = #others, 1, -1 do
+		local one = only(others[i])
+		if one ~= nil then
+			return one or nil
+		end
+	end
+	return nil
+end
+
+tern.route.open(function(req, cx)
+	if req.origin ~= "drop" or req.how ~= "split" then
+		return nil
+	end
+	local focused = cx.session:focused()
+	local tab = focused and cx.session:tab_of(focused)
+	local layout = tab and cx.session:layout(tab)
+	if layout and layout.root.pane and #layout.floats == 0 and husky(cx, layout.root.pane) then
+		take(cx, layout.root.pane, { req.path })
+		return { handled = true }
+	end
+	table.insert(dropped, { path = req.path, at = tern.now() })
+	return nil
+end)
+
+tern.on("pane_created", function(ev, cx)
+	while dropped[1] and tern.now() - dropped[1].at > DROP_MS do
+		table.remove(dropped, 1)
+	end
+	local info = #dropped > 0 and cx.session:pane(ev.pane)
+	if not info or info.kind ~= "file" then
+		return
+	end
+	opened[ev.pane] = true
+	local count = 0
+	for _ in opened do
+		count += 1
+	end
+	if count < #dropped then
+		return
+	end
+	local tab = cx.session:tab_of(ev.pane)
+	local layout = tab and cx.session:layout(tab)
+	local pane = layout and holds(layout.root, ev.pane) and split_for(layout.root, ev.pane)
+	if pane and husky(cx, pane) then
+		local paths = {}
+		for i, one in dropped do
+			paths[i] = one.path
+		end
+		for id in opened do
+			cx.layout:close(id)
+		end
+		take(cx, pane, paths)
+	end
+	dropped, opened = {}, {}
 end)
 
 -- Tell the host half which native blocks are visible vs hidden in this window,
